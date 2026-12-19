@@ -312,6 +312,19 @@ int main(int argc, char **argv)
     cJSON_Delete(v);
     g_layout->night_mode = true;
     feed(); run(300); save("p3n.ppm");
+    {   /* the rebuild for night mode must refresh the page indicator at once */
+        lv_obj_t *top = lv_layer_top();
+        const char *ind = lv_label_get_text(lv_obj_get_child(top, 0));
+        assert(strstr(ind, g_layout->pages[g_layout->current].title));
+        g_layout->current = 0;   /* page change and palette change in the same tick */
+        g_layout->night_mode = false;
+        run(100);
+        ind = lv_label_get_text(lv_obj_get_child(top, 0));
+        assert(strstr(ind, g_layout->pages[0].title) && strstr(ind, "1/4"));
+        g_layout->current = 3;
+        g_layout->night_mode = true;
+        run(300);
+    }
 
     printf("tap SAIL button -> goto sail\n");
     widget_center("back", &x, &y);

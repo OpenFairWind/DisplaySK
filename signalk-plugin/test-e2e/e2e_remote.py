@@ -3,7 +3,7 @@
 import json, os, time, urllib.request
 from playwright.sync_api import sync_playwright
 
-BASE = 'http://localhost:3000'
+BASE = 'http://localhost:' + __import__('os').environ.get('SK_PORT', '3000')
 def sk(path):
     return json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/' + path.replace('.', '/')))
 def page_of(d):

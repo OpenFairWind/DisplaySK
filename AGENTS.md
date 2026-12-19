@@ -1,0 +1,76 @@
+# AGENTS.md
+
+Guidance for coding agents (Codex, Claude Code, Copilot, Cursor and others) working
+in this repository. The full maintainer brief, with the risk register and the debugging
+playbook, is [CLAUDE.md](CLAUDE.md); this file is the short, tool-neutral version.
+When they disagree, CLAUDE.md wins: fix this file.
+
+## Project in one paragraph
+
+ESP32-P4 firmware (C, ESP-IDF 5.5, LVGL 9.6) drives sunlight-readable HDMI touch
+panels on a sailing yacht. A Signal K server plugin (Node.js) compiles layouts written
+in MDL into JSON and serves any number of displays; a visual editor and a phone remote
+(vanilla JS web apps) manage them. All traffic is standard Signal K deltas and PUTs.
+Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/data-flow.md) first.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `sk_client.c` WebSocket, `net.c`, `touch.c`, `hid_touch_desc.c` (portable) |
+| `firmware/profiles/` | Board profiles `olimex_p4_pc`, `waveshare_p4_module_devkit`; chip revisions |
+| `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
+| `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
+| `signalk-plugin/public/` | Layout editor web app |
+| `signalk-remote/public/` | Display Remote web app |
+| `host-test/` | Host C tests and the LVGL simulator (`sim/`) |
+| `docs/` | Architecture, data flow, examples, reproducibility, JSON Schemas, generated figures |
+| `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases |
+
+## Commands
+
+```sh
+cd signalk-plugin && node test.js                                   # compiler + plugin
+cd host-test && cc -Wall -Wextra -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c -o t && ./t
+cd host-test/sim && ./run.sh test                                   # UI simulator (fetches LVGL 9.6.0, cJSON 1.7.19)
+cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c \
+   ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o l && ./l    # layout model
+python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
+cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/
+```
+
+The end-to-end tests (real signalk-server 2.38.0 and headless Chromium) and the firmware
+builds are described step by step in [docs/reproducibility.md](docs/reproducibility.md) §3.5–3.6.
+Pass `SK_PORT` if port 3000 is busy.
+
+## Rules
+
+1. **Run the tests before and after every change.** Firmware changes: the host tests and the
+   simulator, and `idf.py build` for **both** profiles when ESP-IDF is available.
+   Web app or plugin API changes: the e2e tests.
+2. **Change contracts on both sides.** Layout JSON (`mdl.js compile` ↔ `layout.c layout_parse`),
+   unit formatting (`mdl.js format` ↔ `layout.c unit_format`), Signal K paths (plugin ↔ firmware ↔ remote),
+   limits (`mdl.js LIMITS` ↔ `layout.h`), display-id rules (Kconfig, `index.js`, `app.js`, `remote.js`).
+   Update `docs/schemas/`, `docs/data-flow.md` and regenerate `host-test/example_layout.json`.
+3. **Keep `public/mdl.js` isomorphic**: UMD, no `require`, no Node-only or browser-only APIs.
+4. **Firmware concurrency**: touch `g_layout` only under `g_layout_mtx`, never hold it across
+   `sk_client_set_page`, `update_indicator` or `show_page`, and touch LVGL objects only in the LVGL task.
+5. **Fail safe, never stop**: at sea, prefer `--`, keeping the last layout and reconnecting forever
+   to `assert` or `ESP_ERROR_CHECK` at runtime. Treat every value from the network as hostile
+   (NaN, Infinity, huge numbers, oversized strings).
+6. **Write a failing test first** for a bug: a host test, a simulator scenario (`host-test/sim/sim.c`;
+   the stub mutex has a `sim_on_give` hook for forcing interleavings), a `test.js` case or an e2e step.
+7. **Generated files**: never hand-edit `firmware/main/fonts/*.c` (lv_font_conv), `docs/display-*.png`,
+   `docs/pages/` (`figures.sh`) or `docs/screenshots/` (e2e tests).
+8. **No secrets in git.** `sdkconfig` holds the Wi-Fi password and the Signal K token and is ignored;
+   commit only `sdkconfig.defaults` and `profiles/*.defaults`.
+9. **Documentation follows behaviour**: README.md, MDL.md, `signalk-remote/README.md`, `docs/` and the
+   verification table in CLAUDE.md §2 / `docs/reproducibility.md` §5. Say what you actually ran.
+10. **Small, focused diffs**; one root cause per change.
+
+## Verification status (short)
+
+Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.38.0, security off),
+`ui.c`/`layout.c`/HID parser (host + simulator). **Not verified**: any ESP-IDF build, `sk_client.c`,
+`net.c`, `touch.c`, `main.c` on a real compiler, any hardware, Signal K with security on.
+Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/OpenFairWind/DisplaySK/docs/schemas/layout-v2.schema.json",
+  "title": "Mast Display layout JSON, version 2",
+  "description": "Produced by signalk-plugin/public/mdl.js compile().layout and published by the plugin as the value of displays.<id>.config (with rot added). Parsed by firmware/main/layout.c layout_parse(). String limits are the firmware buffer sizes minus the terminating NUL; they are counted in UTF-8 bytes by the firmware.",
+  "type": "object",
+  "required": ["v", "w", "h", "pages"],
+  "properties": {
+    "v": { "const": 2 },
+    "w": { "type": "integer", "minimum": 100, "maximum": 4096, "description": "Logical width in px (720 portrait, 1280 landscape by default)" },
+    "h": { "type": "integer", "minimum": 100, "maximum": 4096, "description": "Logical height in px; h > w means portrait" },
+    "orientation": { "enum": ["portrait", "landscape"], "description": "Informative; the firmware derives it from w and h" },
+    "rot": { "enum": [0, 90, 180, 270], "description": "Added by the plugin per display: screen rotation (portrait 90, upside-down mounting adds 180). Default h > w ? 90 : 0" },
+    "swipe": { "enum": ["horizontal", "vertical", "off"], "default": "horizontal" },
+    "indicator": { "enum": ["top", "bottom", "off"], "default": "top" },
+    "tapnext": { "type": "boolean", "default": false },
+    "stale": { "type": "integer", "minimum": 0, "maximum": 3600, "default": 5, "description": "Seconds after which a value shows --; 0 = never stale" },
+    "themes": {
+      "type": "object",
+      "properties": {
+        "day": { "$ref": "#/$defs/theme" },
+        "night": { "$ref": "#/$defs/theme" }
+      }
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/page" }
+    }
+  },
+  "$defs": {
+    "hex": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+    "color": {
+      "description": "A theme slot name or a literal #rrggbb (literal colours are turned dark red at night)",
+      "anyOf": [
+        { "$ref": "#/$defs/hex" },
+        { "enum": ["bg", "fg", "dim", "accent", "panel", "port", "stbd", "line"] }
+      ]
+    },
+    "theme": {
+      "type": "object",
+      "propertyNames": { "enum": ["bg", "fg", "dim", "accent", "panel", "port", "stbd", "line"] },
+      "additionalProperties": { "$ref": "#/$defs/hex" }
+    },
+    "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,14}$" },
+    "path": { "type": "string", "maxLength": 95, "description": "Signal K path relative to vessels.self" },
+    "page": {
+      "type": "object",
+      "required": ["id", "widgets"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "maxLength": 23 },
+        "widgets": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/$defs/widget" } }
+      }
+    },
+    "widget": {
+      "type": "object",
+      "required": ["id", "t", "x", "y", "w", "h"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "t": { "enum": ["value", "text", "button", "bar", "dial", "slider", "led"], "description": "Unknown types are skipped by the firmware, so newer plugins stay compatible" },
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "maxLength": 15 },
+        "text": { "type": "string", "maxLength": 31 },
+        "path": { "$ref": "#/$defs/path" },
+        "state": { "$ref": "#/$defs/path" },
+        "unit": { "enum": ["raw", "kn", "m/s", "km/h", "deg", "angle", "bearing", "m", "ft", "nm", "C", "V", "A", "%"] },
+        "dec": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "min": { "type": "number", "description": "Range start, display units" },
+        "max": { "type": "number", "description": "Range end, display units; must be greater than min" },
+        "sweep": { "type": "integer", "minimum": 10, "maximum": 360 },
+        "rot": { "type": "integer", "minimum": 0, "maximum": 359, "description": "Dial start angle (MDL: rotation); not the screen rotation" },
+        "ticks": { "type": "integer", "minimum": 2, "maximum": 121 },
+        "major": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "labels": { "type": "boolean" },
+        "font": { "enum": [20, 28, 40, 48] },
+        "align": { "enum": ["left", "center", "right"] },
+        "color": { "$ref": "#/$defs/color" },
+        "bg": { "$ref": "#/$defs/color" },
+        "oncolor": { "$ref": "#/$defs/color" },
+        "offcolor": { "$ref": "#/$defs/color" },
+        "radius": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "sep": { "type": "boolean", "description": "Separator line under the widget (stack pages without gap)" },
+        "ev": { "type": "array", "items": { "enum": ["click", "long", "press", "release", "change"] }, "uniqueItems": true },
+        "goto": { "type": "string", "description": "Page id, next or prev" }
+      }
+    }
+  }
+}

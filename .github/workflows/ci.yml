@@ -1,0 +1,193 @@
+# Continuous integration and delivery for the Mast Display project.
+# Each job reproduces one section of docs/reproducibility.md (section 3).
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 3.1 + 3.3: compiler and plugin unit tests, schema conformance
+  unit:
+    name: Plugin and compiler (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node test.js
+        working-directory: signalk-plugin
+      - run: python -m pip install 'jsonschema>=4.18'
+      - run: python docs/schemas/validate.py
+
+  # 3.2 + 3.4: host C tests, LVGL simulator scenarios, documentation figures
+  host:
+    name: Host C tests and LVGL simulator
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pillow
+      - name: Cache LVGL and cJSON builds
+        uses: actions/cache@v4
+        with:
+          path: host-test/sim/.build
+          key: sim-${{ runner.os }}-${{ hashFiles('host-test/sim/run.sh') }}
+      - name: HID descriptor parser
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c -o test_touch
+          ./test_touch
+      - name: UI simulator scenarios
+        working-directory: host-test/sim
+        run: ./run.sh test
+      - name: Layout model
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o test_layout
+          ./test_layout
+      - name: Documentation figures
+        working-directory: host-test/sim
+        run: ./figures.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: display-figures
+          path: |
+            docs/display-*.png
+            docs/pages/
+            host-test/sim/*.png
+
+  # 3.5: editor and remote against a real Signal K server in headless Chromium
+  e2e:
+    name: End-to-end (signalk-server 2.38.0)
+    runs-on: ubuntu-24.04
+    needs: unit
+    env:
+      SK_PORT: '3000'
+      CONF: ${{ github.workspace }}/../skconf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install signalk-server and Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/sk" && cd "$RUNNER_TEMP/sk"
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund signalk-server@2.38.0 ws
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Editor
+        working-directory: signalk-plugin/test-e2e
+        run: |
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"
+          sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
+          python e2e.py
+      - name: Display Remote
+        working-directory: signalk-plugin/test-e2e
+        run: |
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"
+          sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
+          python e2e_remote.py
+      - name: Server and display logs
+        if: always()
+        working-directory: signalk-plugin/test-e2e
+        run: tail -n 50 "$CONF/sk.log" ./*.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: signalk-plugin/test-e2e/*.png
+
+  # 3.6: firmware for both board profiles. Never built successfully yet, so a failure
+  # is reported but does not fail the workflow (see docs/reproducibility.md section 5).
+  firmware:
+    name: Firmware (${{ matrix.profile }})
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    container: espressif/idf:release-v5.5
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [olimex_p4_pc, waveshare_p4_module_devkit]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Olimex BSP (LT8912B HDMI)
+        run: git clone --depth 1 https://github.com/OLIMEX/ESP32-P4-PC.git "$GITHUB_WORKSPACE/../ESP32-P4-PC"
+      - name: Build
+        working-directory: firmware
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py --version
+          idf.py -B build/${{ matrix.profile }} -DMAST_BOARD=${{ matrix.profile }} set-target esp32p4
+          idf.py -B build/${{ matrix.profile }} build
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: firmware-${{ matrix.profile }}
+          path: |
+            firmware/build/${{ matrix.profile }}/*.bin
+            firmware/build/${{ matrix.profile }}/bootloader/bootloader.bin
+            firmware/build/${{ matrix.profile }}/partition_table/partition-table.bin
+            firmware/build/${{ matrix.profile }}/flasher_args.json
+            firmware/dependencies.lock
+
+  # Delivery: on a tag v*, publish the plugin and remote packages and any firmware that built.
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    needs: [unit, host, e2e, firmware]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pack the Signal K plugin and the remote
+        run: |
+          mkdir -p dist
+          (cd signalk-plugin && npm pack --pack-destination ../dist)
+          (cd signalk-remote && npm pack --pack-destination ../dist)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: firmware-*
+          path: dist/firmware
+      - name: Zip firmware per profile
+        run: |
+          cd dist/firmware 2>/dev/null || exit 0
+          for d in */; do (cd "$d" && zip -qr "../../${d%/}.zip" .); done
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.tgz dist/*.zip)
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${files[@]}"

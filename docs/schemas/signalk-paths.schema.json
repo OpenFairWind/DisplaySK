@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/OpenFairWind/DisplaySK/docs/schemas/signalk-paths.schema.json",
+  "title": "Mast Display Signal K values",
+  "description": "Values exchanged under vessels.self.displays.*. Each definition names the path, the producer and the consumer. Implemented by signalk-plugin/index.js, firmware/main/sk_client.c and signalk-remote/public/remote.js.",
+  "$defs": {
+    "displayId": { "type": "string", "pattern": "^[a-z0-9_]{1,15}$", "not": { "enum": ["announce", "list", "scene", "scenes", "activescene", "all"] } },
+    "announce": {
+      "description": "PUT displays.announce, display -> plugin, on connect and every 60 s",
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/displayId" },
+        "fw": { "type": "string", "maxLength": 40 },
+        "w": { "type": "number", "description": "Native (unrotated) panel width, e.g. 1280" },
+        "h": { "type": "number", "description": "Native panel height, e.g. 720" },
+        "touch": { "type": "boolean" },
+        "board": { "type": "string", "maxLength": 48 },
+        "net": { "enum": ["ethernet", "wifi", "none"] },
+        "rssi": { "type": "number", "description": "Wi-Fi signal in dBm, only on Wi-Fi" }
+      }
+    },
+    "config": {
+      "description": "Delta displays.<id>.config, plugin -> display: the compiled layout plus rot",
+      "$ref": "layout-v2.schema.json"
+    },
+    "page": {
+      "description": "displays.<id>.page: delta plugin -> display (index); PUT from display, remote or third parties (index, page id, next, prev)",
+      "anyOf": [
+        { "type": "integer", "minimum": 0 },
+        { "type": "string" }
+      ]
+    },
+    "night": { "description": "displays.<id>.night, both ways; global to all displays", "type": "boolean" },
+    "command": {
+      "description": "Delta displays.<id>.command, plugin -> display. seq de-duplicates cached deltas. PUT accepts the Nextion-style text form, e.g. bsp.text=\"hi\"; dpt.visible=0; page wind",
+      "type": "object",
+      "required": ["seq", "cmds"],
+      "properties": {
+        "seq": { "type": "number" },
+        "cmds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "prop", "value"],
+            "properties": {
+              "id": { "type": "string" },
+              "prop": { "enum": ["text", "color", "bg", "visible", "value"] },
+              "value": {}
+            }
+          }
+        }
+      }
+    },
+    "eventPut": {
+      "description": "PUT displays.<id>.event, display -> plugin",
+      "type": "object",
+      "required": ["id", "event"],
+      "properties": {
+        "page": { "type": "string" },
+        "id": { "type": "string" },
+        "event": { "enum": ["click", "long", "press", "release", "change"] },
+        "value": { "type": "number", "description": "SI value, sliders only" }
+      }
+    },
+    "eventDelta": {
+      "description": "Delta displays.<id>.event, plugin -> anyone (Node-RED, KIP...): the PUT re-published",
+      "allOf": [{ "$ref": "#/$defs/eventPut" }],
+      "properties": { "display": { "$ref": "#/$defs/displayId" }, "time": { "type": "string", "format": "date-time" } }
+    },
+    "list": {
+      "description": "Delta displays.list, plugin -> remote",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "online", "page", "pageId", "pages"],
+        "properties": {
+          "id": { "$ref": "#/$defs/displayId" },
+          "name": { "type": "string" },
+          "configured": { "type": "boolean" },
+          "online": { "type": "boolean" },
+          "orientation": { "enum": ["portrait", "landscape"] },
+          "layout": { "type": "string" },
+          "page": { "type": "integer" },
+          "pageId": { "type": "string" },
+          "pages": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } } } },
+          "net": { "enum": ["ethernet", "wifi", "none"] },
+          "rssi": { "type": "number" },
+          "night": { "type": "boolean" }
+        }
+      }
+    },
+    "scenes": {
+      "description": "displays.scenes: delta plugin -> remote; PUT the whole list to replace it (saved in the plugin configuration)",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,24}$" },
+          "name": { "type": "string", "maxLength": 40 },
+          "icon": { "type": "string", "maxLength": 8 },
+          "pages": { "type": "object", "propertyNames": { "$ref": "#/$defs/displayId" }, "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
+    "scene": { "description": "PUT displays.scene: a scene id or name; every display in it jumps to its page", "type": "string" },
+    "activeScene": {
+      "description": "Delta displays.activeScene: the last scene applied",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "time": { "type": "string", "format": "date-time" },
+        "applied": { "type": "integer" },
+        "skipped": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

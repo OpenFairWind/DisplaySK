@@ -1,6 +1,8 @@
 # Mast display: ESP32-P4-PC + Signal K
 
-A portrait, touch-enabled mast display that works like a Nextion display, but runs over Signal K:
+[![CI](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml)
+
+A portrait or landscape, touch-enabled mast display that works like a Nextion display, but runs over Signal K:
 
 * **Pages and widgets** are designed in a **visual editor** (a Signal K web app) or written in a small text language, [MDL](MDL.md), and change at runtime.
 * **Several displays** (mast, helm, cockpit…) can share one Signal K server. Each one has its own layout and current page.
@@ -20,13 +22,34 @@ A portrait, touch-enabled mast display that works like a Nextion display, but ru
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
-![preview](preview.png)
+## Screens
 
-*These images come from the real firmware UI code (LVGL 9.6) running in the host simulator. They show the example layout's pages: Sail, Wind, Nav, Boat and Boat at night.*
+The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9.6) running in the host simulator, from the two example layouts. Regenerate them with `host-test/sim/figures.sh`.
 
-![landscape](docs/landscape.png)
+**Portrait** (`examples/default.mdl`, the layout new displays receive): Sail, Wind, Nav and Boat.
 
-*The landscape example (`examples/landscape.mdl`) on the same firmware: Sail, Wind and Boat.*
+![Portrait display, day palette](docs/display-portrait.png)
+
+![Portrait display, night palette](docs/display-portrait-night.png)
+
+**Landscape** (`examples/landscape.mdl`, e.g. a helm or nav-station display): Sail, Wind and Boat.
+
+![Landscape display, day palette](docs/display-landscape.png)
+
+![Landscape display, night palette](docs/display-landscape-night.png)
+
+*Day and night palettes. In the night palette everything is red on black, to keep night vision.*
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | How the system is built: components, deployment, firmware tasks, design decisions |
+| [docs/data-flow.md](docs/data-flow.md) | Every Signal K path and message, with sequence diagrams |
+| [docs/examples.md](docs/examples.md) | Worked examples: MDL source next to the rendered screens, commands, scenes, curl |
+| [docs/reproducibility.md](docs/reproducibility.md) | How to reproduce every test, figure and screenshot, and what is verified |
+| [MDL.md](MDL.md) | The layout language |
+| [docs/schemas/](docs/schemas/) | JSON Schemas of the layout document and the `displays.*` values |
 
 ## 1. Signal K plugin and visual editor (`signalk-plugin/`)
 
@@ -41,7 +64,7 @@ sudo systemctl restart signalk
 
 Enable **Mast Display** in Admin → Plugin Config. Then open **Webapps → Mast Display Editor**. If Signal K security is on, you need to be logged in as an administrator.
 
-![editor](docs/editor-page.png)
+![Mast Display Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
 
 The editor has three tabs.
 
@@ -64,7 +87,9 @@ The editor has three tabs.
 * **Preview**: shows live Signal K values, or demo values. It has a **Night** palette preview, and errors appear in a banner as you type.
 * **Editing**: undo/redo (Ctrl+Z / Ctrl+Y), duplicate (Ctrl+D), Delete, save (Ctrl+S).
 
-![touch widgets](docs/editor-touch-widgets.png)
+![Grid page with touch widgets and the Touch section of the inspector](docs/screenshots/editor-touch-widgets.png)
+
+![A landscape layout in the editor](docs/screenshots/editor-landscape-layout.png)
 
 **Displays** lists every display:
 
@@ -77,7 +102,7 @@ The editor has three tabs.
 * A **command line** sends Nextion-style commands to a display.
 * New displays appear by themselves when they connect. Until you add them, they show the first layout.
 
-![displays](docs/editor-displays.png)
+![Displays tab: three displays, one portrait, one landscape mounted upside down, one newly detected](docs/screenshots/editor-displays.png)
 
 **MDL source** shows the same layout as text ([MDL.md](MDL.md)). Edit it there and press Apply. Comments are not kept when the visual editor rewrites the text.
 
@@ -87,7 +112,14 @@ The editor has three tabs.
 
 **Display Remote** is a separate web app, made for a phone in the cockpit. It uses only standard Signal K paths and PUT requests, so crew users with write access can use it without administrator rights. See [signalk-remote/README.md](signalk-remote/README.md).
 
-![remote](docs/remote.png)
+<p>
+  <img src="docs/screenshots/remote-displays.png" width="230" alt="Display Remote: displays and pages">
+  <img src="docs/screenshots/remote-scene-applied.png" width="230" alt="Display Remote: scene applied">
+  <img src="docs/screenshots/remote-edit-scene.png" width="230" alt="Display Remote: creating a scene">
+  <img src="docs/screenshots/remote-night.png" width="230" alt="Display Remote: night palette">
+</p>
+
+*Display Remote on a phone: displays and their pages, the Anchoring scene applied, creating a scene, and the night palette.*
 
 * **Displays**: whether each display is online, its orientation, all its pages and the page it shows now. Tap a page to show it on that display.
 * **Scenes**: named display→page sets, for example ⚓ Anchoring, 🧭 Navigation, ⛵ Sailing, 🏁 Starting, ⬆️ Windward or ⬇️ Running. One tap applies a scene to every display.
@@ -220,9 +252,10 @@ cd sim
                                  # commands, portrait/landscape, upside down (touch mapped like the real port),
                                  # a new layout arriving mid page change; LVGL stops on any NULL object
 ./run.sh preview my_layout.mdl   # renders every page of YOUR layout, day and night, to PNG
+./figures.sh                     # regenerates the figures in docs/ from the example layouts
 ```
 
-`run.sh` downloads LVGL 9.6 and cJSON the first time. It needs gcc, git, node and, optionally, Python with Pillow for PNG output. The layout model test (`test_layout.c`) uses the same cJSON: see the comment at the top of the file.
+`run.sh` downloads LVGL 9.6.0 and cJSON 1.7.19 the first time. It needs gcc, git, node and, optionally, Python with Pillow for PNG output. The layout model test (`test_layout.c`) uses the same cJSON: see the comment at the top of the file.
 
 ## 3. Power and wiring (PoE+)
 

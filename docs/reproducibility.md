@@ -1,0 +1,240 @@
+# Replicability and reproducibility
+
+This document lets an independent reader (a) **reproduce** every result reported for
+this repository (tests, simulator scenarios, figures and screenshots) from the
+source, and (b) **replicate** the system on their own hardware. It also states
+clearly what has *not* been verified.
+
+We use the ACM terminology. A result is **reproducible** if a different team, using
+the authors' artefacts, obtains the same result. A system is **replicable** if a
+different team can build it from the description and obtain consistent behaviour.
+
+## 1. Artefacts
+
+| Artefact | Path | Produced by |
+|---|---|---|
+| Firmware source (two board profiles) | `firmware/` | — |
+| Signal K plugin, MDL compiler, editor | `signalk-plugin/` | — |
+| Display Remote | `signalk-remote/` | — |
+| Unit tests (compiler, plugin) | `signalk-plugin/test.js` | `node test.js` |
+| Host C tests (layout model, HID parser) | `host-test/test_layout.c`, `host-test/test_touch.c` | gcc |
+| UI simulator and scenarios | `host-test/sim/` | `run.sh test` |
+| End-to-end tests | `signalk-plugin/test-e2e/` | `reset.sh`, `e2e.py`, `e2e_remote.py` |
+| Interface schemas | `docs/schemas/*.schema.json` | written from `mdl.js`, `index.js` |
+| Schema conformance check | `docs/schemas/validate.py` | Python + Node |
+| Display figures | `docs/display-*.png`, `docs/pages/` | `host-test/sim/figures.sh` |
+| Web-app screenshots | `docs/screenshots/` | the e2e tests (see §3.5) |
+| Continuous integration | `.github/workflows/ci.yml` | GitHub Actions |
+
+## 2. Computational environment
+
+The results in this repository were produced with the versions below. Exact
+versions matter for the pinned items; for the others, any version in the stated
+range is expected to give the same results.
+
+| Component | Version used | Pinned? | Required range |
+|---|---|---|---|
+| Host OS | macOS 26.6 (arm64); CI: Ubuntu 24.04 (x86-64) | — | any POSIX system with gcc or clang |
+| C compiler | Apple clang 21.0; CI: gcc 13 | — | C11 |
+| Node.js | 26.15; CI: 20 and 22 | — | ≥ 18 |
+| Python | 3.12 | — | ≥ 3.9 |
+| Pillow | 13.0 | — | any (PNG output only) |
+| jsonschema (Python) | 4.26 | — | ≥ 4.18 (draft 2020-12) |
+| LVGL (simulator) | **v9.6.0** | yes, `run.sh` | exactly 9.6.x: the UI uses setters new in 9.6 |
+| cJSON (host tests) | **v1.7.19** | yes, `run.sh` | 1.7.x |
+| signalk-server (e2e) | **2.38.0** | yes, in the commands below | only 2.38.0 tested |
+| Playwright (Python) | 1.64 | — | ≥ 1.40 |
+| Chromium / Chrome | Chrome 159 (local); Playwright's Chromium (CI) | — | any current |
+| ESP-IDF (firmware) | not yet built | — | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
+| Olimex BSP | OLIMEX/ESP32-P4-PC `main` | no | pins `lvgl/lvgl 9.6.0~1`, `esp_lvgl_port 2.7.0` (vendored), `esp_video 1.4.1` |
+
+**Determinism.** The unit, host and simulator tests are deterministic: the
+simulator drives LVGL with a virtual clock (`sim_now_us`, 10 ms ticks) and a
+scripted touch device, so the same inputs produce the same events and the same
+pixels. Display figures depend only on the example MDL files and the pinned LVGL
+and fonts. The e2e screenshots use live sample NMEA data from signalk-server, so
+the numbers shown differ between runs; the assertions do not depend on them.
+
+## 3. Reproducing the results
+
+All commands start at the repository root. Steps 3.1–3.4 need no network access
+after the first simulator build, which downloads LVGL and cJSON.
+
+### 3.1 Compiler and plugin unit tests
+
+```sh
+cd signalk-plugin && node test.js
+```
+
+Expected output: `compiler + plugin tests passed`. This covers MDL parsing, the
+print/compile round trip, layout modes, validation messages, unit formatting
+(including hostile values such as NaN and `1e20` rad), multiple displays, events,
+commands, scenes and the REST API (with a mocked Signal K app).
+
+### 3.2 Host C tests
+
+```sh
+cd host-test
+cc -Wall -Wextra -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c -o test_touch && ./test_touch
+cd sim && ./run.sh test && cd ..          # first run also fetches LVGL v9.6.0 and cJSON v1.7.19
+cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o test_layout && ./test_layout
+```
+
+Expected output: `touch descriptor + gesture tests passed`, `UI simulation passed`
+and `layout tests passed`, with no compiler warnings.
+
+The simulator compiles the unmodified `ui.c` and `layout.c` against LVGL 9.6, with
+FreeRTOS and `esp_timer` replaced by small stubs (`host-test/sim/stub/`). LVGL is
+built with `LV_CHECK_ARG_ASSERT_ON_FAIL`, so any NULL object the UI hands to LVGL
+stops the run instead of being silently ignored. The scenarios are:
+
+| # | Scenario | Assertion |
+|---|---|---|
+| 1 | Swipe left, twice more | page index 1, then 3; page PUT sent |
+| 2 | Tap a toggle button | event `boat/navl/click`; no page change |
+| 3 | Press and release a momentary button | `press` then `release` |
+| 4 | Swipe that starts on a button | no click; page changes |
+| 5 | Drag a slider to 80 % | one `change` event with value in (0.7, 0.9); no page change |
+| 6 | Commands and night mode | text override applied; indicator refreshed at once after the rebuild |
+| 7 | Goto button | jumps to the target page |
+| 8 | Page change from Signal K | screen follows `current` |
+| 9 | Values older than `stale` | `--` |
+| 10 | Portrait at rotation 270° (upside down) | the tap still hits the NAV button (touch mapped through `lv_draw_sw_rotate`, as on the device) |
+| 11 | Landscape at 0° and 180° | swipe and tap work in both |
+| 12 | New layout during a page change | no access to the old layout's widgets (regression test) |
+
+### 3.3 Interface conformance
+
+```sh
+python3 docs/schemas/validate.py
+```
+
+Compiles both example layouts and validates them, together with
+`host-test/example_layout.json`, against `layout-v2.schema.json`.
+
+### 3.4 Display figures
+
+```sh
+cd host-test/sim && ./figures.sh
+```
+
+This regenerates `docs/display-portrait.png`, `docs/display-portrait-night.png`,
+`docs/display-landscape.png`, `docs/display-landscape-night.png` and every page
+in `docs/pages/`. The values are demo values (middle of each range, switches on), so
+the figures are identical from run to run on the same LVGL version.
+
+### 3.5 End-to-end tests and web-app screenshots
+
+These run the editor and the remote in headless Chromium against a real Signal K
+server with simulated displays (`fake_display.js` speaks the same protocol as
+the firmware).
+
+```sh
+python3 -m pip install playwright && python3 -m playwright install chromium
+mkdir -p /tmp/sk && (cd /tmp/sk && npm init -y >/dev/null && npm i signalk-server@2.38.0 ws)
+cd signalk-plugin/test-e2e
+export SK=/tmp/sk/node_modules/.bin/signalk-server CONF=/tmp/skconf \
+       WS_MODULE=/tmp/sk/node_modules/ws SK_PORT=3000
+rm -rf $CONF && sh reset.sh && python3 e2e.py          # editor: prints E2E PASSED
+sh reset.sh && python3 e2e_remote.py                   # remote (needs a fresh reset): REMOTE E2E PASSED
+pkill -f "signalk-server -c $CONF"; pkill -f 'node fake_display.js'
+```
+
+If port 3000 is busy, choose another `SK_PORT`; every script reads it. Set
+`CHROME=/path/to/chrome` to use an installed browser instead of Playwright's.
+The tests write screenshots into `test-e2e/`; the documentation uses:
+
+| Test file | Screenshot | Documentation file |
+|---|---|---|
+| `e2e.py` | `01_sail.png` | `screenshots/editor-stack-page.png` |
+| `e2e.py` | `03_wind_drag.png` | `screenshots/editor-free-layout.png` |
+| `e2e.py` | `04_grid_page.png` | `screenshots/editor-touch-widgets.png` |
+| `e2e.py` | `06_displays_after.png` | `screenshots/editor-displays.png` |
+| `e2e.py` | `08_landscape_layout.png` | `screenshots/editor-landscape-layout.png` |
+| `e2e_remote.py` | `r1_start.png` | `screenshots/remote-displays.png` |
+| `e2e_remote.py` | `r2_edit_Anchoring.png` | `screenshots/remote-edit-scene.png` |
+| `e2e_remote.py` | `r3_anchoring.png` | `screenshots/remote-scene-applied.png` |
+| `e2e_remote.py` | `r4_night.png` | `screenshots/remote-night.png` |
+
+### 3.6 Firmware build
+
+```sh
+git clone https://github.com/OLIMEX/ESP32-P4-PC.git ../ESP32-P4-PC     # next to this repository
+cd firmware
+idf.py -B build/pc -DMAST_BOARD=olimex_p4_pc set-target esp32p4 && idf.py -B build/pc build
+idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4 && idf.py -B build/ws build
+```
+
+Use ESP-IDF 5.5.x (`. $IDF_PATH/export.sh`). The CI workflow runs the same two
+builds in the `espressif/idf:release-v5.5` container. They are marked as allowed to fail
+until the first successful build (see §5).
+
+### 3.7 Everything at once
+
+The CI workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs
+§3.1–3.6 on every push and pull request and keeps the simulator images, e2e
+screenshots and firmware binaries as downloadable artefacts. A green run on a commit
+is the reference reproduction of that commit.
+
+## 4. Replicating the hardware
+
+### 4.1 Bill of materials
+
+| Item | Example part | Notes |
+|---|---|---|
+| Controller, option A | Olimex ESP32-P4-PC | LT8912B HDMI, Ethernet, 4 USB-A behind a hub; no radio |
+| Controller, option B | Waveshare ESP32-P4-Module-DEV-KIT + Olimex MIPI-HDMI | Ethernet and Wi-Fi 6 (ESP32-C6); USB jumpers set to HOST |
+| Display | 10.1" 1920×1200 IP65 sunlight-readable HDMI panel with USB HID touch | about 19 W at full brightness |
+| Power over Ethernet | 802.3at (PoE+) injector or switch, 12–24 V DC input | 802.3bt for headroom |
+| At the display | Isolated PoE+ splitter, 12 V out; 12→5 V 2 A buck converter | Do not use a non-isolated module |
+| Cable | Outdoor, UV-resistant, shielded Cat6 | One cable up the mast |
+| Signal K server | Raspberry Pi 4/5 or any computer running signalk-server ≥ 2.38 | Sample data is enough for testing |
+
+### 4.2 Procedure
+
+1. Install signalk-server, then the plugin and the remote (README §1). Enable **Mast Display**.
+2. Build and flash the firmware for your profile (§3.6, then `idf.py -B build/<p> flash monitor`).
+   In menuconfig, set the display id and, if needed, Wi-Fi and the Signal K token.
+3. Connect HDMI and the touch USB cable. Power the board.
+4. Expected log sequence (`idf.py monitor`): network up (`ethernet IP …` or `wifi IP …`),
+   `found Signal K server by mDNS`, `connected`, `subscribed to N paths`, `new layout: P pages, W widgets`.
+5. Expected behaviour: the built-in Sail page, then the layout from the plugin within about a
+   second of connecting. The display appears as online in the editor's Displays tab.
+6. For each symptom that differs, use the debugging playbook in
+   [`CLAUDE.md` §8](../CLAUDE.md#8-debugging-playbook-symptom--where-to-look).
+
+## 5. Verification status
+
+Readers should weigh results by how they were obtained. As of this revision:
+
+| Claim | Evidence | Status |
+|---|---|---|
+| MDL compiler, plugin logic, scenes, commands | Unit tests (§3.1) | verified |
+| Editor and remote behaviour | E2E against signalk-server 2.38.0, security **off** (§3.5) | verified |
+| Firmware UI, layout model, HID parser | Host tests and simulator with real LVGL 9.6 (§3.2) | verified on the host |
+| Wire format | Schema conformance (§3.3) | verified for the examples |
+| `sk_client.c`, `net.c`, `touch.c`, `main.c` | Code review only; never compiled with ESP-IDF | **not verified** |
+| Firmware build for either profile | CI job (§3.6), allowed to fail | **not verified** |
+| Behaviour on real hardware (HDMI, touch, Ethernet/Wi-Fi failover, C6 firmware) | — | **not verified** |
+| Signal K with security on; other server versions | — | **not verified** |
+
+### Threats to validity
+
+* **Simulation fidelity.** The simulator uses LVGL's software renderer with stubs for
+  FreeRTOS and the ESP-IDF timer. The stub mutex does not block, so concurrency is
+  tested by forcing specific interleavings (a hook on the mutex release), not by real
+  pre-emption. Timing, frame rate and memory pressure on the ESP32-P4 are not modelled.
+* **Fake displays.** The e2e displays (`fake_display.js`) implement the protocol from the
+  specification rather than running the firmware, so they share any misunderstanding of
+  the specification.
+* **Single server version.** PUT reply semantics vary between Signal K server versions;
+  only 2.38.0 has been exercised.
+* **Sample data.** E2E tests use signalk-server's bundled NMEA 0183 sample. Behaviour with
+  NMEA 2000 sources, high update rates or missing paths is covered only by unit tests.
+
+## 6. Reporting a reproduction
+
+When you report a reproduction (or a failure to reproduce), include the commit hash,
+the output of `node --version`, `cc --version` and `python3 --version`, the
+signalk-server version, and for hardware the board profile, chip revision and the
+first 200 lines of `idf.py monitor`.

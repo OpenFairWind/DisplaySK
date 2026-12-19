@@ -11,7 +11,7 @@ ROOT=$HERE/../..
 WORK=$HERE/.build
 mkdir -p "$WORK"
 [ -d "$WORK/lvgl" ] || git clone -q --depth 1 --branch v9.6.0 https://github.com/lvgl/lvgl.git "$WORK/lvgl"
-[ -d "$WORK/cJSON" ] || git clone -q --depth 1 https://github.com/DaveGamble/cJSON.git "$WORK/cJSON"
+[ -d "$WORK/cJSON" ] || git clone -q --depth 1 --branch v1.7.19 https://github.com/DaveGamble/cJSON.git "$WORK/cJSON"
 
 # The checks make LVGL stop (LV_ASSERT_HANDLER) when the UI passes it a NULL object,
 # instead of quietly ignoring the call: sim.c reports it as a failure.

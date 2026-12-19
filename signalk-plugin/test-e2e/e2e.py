@@ -1,7 +1,7 @@
 import json, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 
-BASE = 'http://localhost:3000'
+BASE = 'http://localhost:' + __import__('os').environ.get('SK_PORT', '3000')
 def state():
     return json.load(urllib.request.urlopen(BASE + '/plugins/signalk-mast-display/api/state'))
 

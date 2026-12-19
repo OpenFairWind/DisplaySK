@@ -1,0 +1,33 @@
+#!/bin/sh
+# Regenerate the display figures in docs/ from the real firmware UI code.
+#
+#   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png
+#                           and docs/pages/<layout>/<page>{,_night}.png (full size)
+#
+# Every image is rendered by ui.c + layout.c + LVGL 9.6 in the host simulator
+# (run.sh preview) from the example layouts in signalk-plugin/examples/, with
+# demo values (middle of each range, switches on). Needs what run.sh needs, plus
+# Python with Pillow.
+set -e
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$HERE/../..
+DOCS=$ROOT/docs
+TMP=$HERE/.build/figures
+rm -rf "$TMP"
+mkdir -p "$TMP"
+
+render() {   # $1 = example name, $2 = MDL file
+  rm -f "$HERE"/page*.png
+  "$HERE/run.sh" preview "$2" > /dev/null
+  mkdir -p "$TMP/$1" "$DOCS/pages/$1"
+  mv "$HERE"/page*.png "$TMP/$1/"
+  cp "$TMP/$1"/*.png "$DOCS/pages/$1/"
+}
+
+render portrait "$ROOT/signalk-plugin/examples/default.mdl"
+render landscape "$ROOT/signalk-plugin/examples/landscape.mdl"
+
+python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait.png" 640 "$TMP/portrait" day
+python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait-night.png" 640 "$TMP/portrait" night
+python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape.png" 360 "$TMP/landscape" day
+python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape-night.png" 360 "$TMP/landscape" night

@@ -1,0 +1,276 @@
+# System architecture
+
+This document describes the structure of the Mast Display system: the problem it
+addresses, the decomposition into components, the deployment on board, the
+concurrency model of the firmware and the design decisions that shape it. The
+wire-level contracts are specified separately in [data-flow.md](data-flow.md),
+and the procedure for reproducing every result is in
+[reproducibility.md](reproducibility.md).
+
+## 1. Problem statement
+
+Instrument displays on sailing yachts are usually closed, single-vendor units
+whose pages are fixed in firmware. Signal K provides an open, vendor-neutral data
+model for the vessel, but on-board displays that consume it are mostly
+general-purpose tablets or computers. Those are poorly suited to a mast or cockpit
+location: they are fragile, hard to read in direct sunlight, and power-hungry.
+
+The system combines three ideas:
+
+1. **A dedicated, low-power renderer.** An ESP32-P4 microcontroller drives a sunlight-readable
+   IP65 HDMI panel. It has no operating system or browser to maintain on the device itself.
+2. **Declarative layouts.** Pages and widgets are described in a small domain-specific
+   language, MDL (Mast Display Language). The plugin compiles MDL to a compact JSON
+   document, in the same spirit as a Nextion HMI file.
+3. **Signal K as the only bus.** Layout delivery, live values, touch events, page
+   changes and remote commands all travel as standard Signal K deltas and PUT requests.
+   As a result, the displays need no proprietary protocol, and any Signal K client
+   (Node-RED, KIP, WilhelmSK) can observe or drive them.
+
+## 2. Components
+
+| Component | Location | Technology | Responsibility |
+|---|---|---|---|
+| Firmware | `firmware/` | C, ESP-IDF 5.5, LVGL 9.6, FreeRTOS | Renders the layout and keeps values fresh; turns touch into events; sends announce, event and page messages |
+| Layout model | `firmware/main/layout.c` | Portable C + cJSON | Parses layout JSON v2, converts units, formats values, applies commands (host-testable) |
+| Signal K plugin | `signalk-plugin/index.js` | Node.js | Configuration, multiple displays, PUT handlers, event actions, scenes, REST API |
+| MDL compiler | `signalk-plugin/public/mdl.js` | UMD JavaScript (Node and browser) | MDL parse, print and compile; unit formatting identical to `layout.c` |
+| Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management |
+| Display Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
+| Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
+
+```mermaid
+flowchart LR
+  subgraph Server["Signal K server (below deck)"]
+    direction TB
+    SK[(Signal K data model<br/>vessels.self)]
+    P[signalk-mast-display plugin<br/>index.js]
+    C[MDL compiler<br/>mdl.js]
+    E[Layout editor<br/>web app]
+    R[Display Remote<br/>web app]
+    P --- C
+    E -- "REST (admin)" --> P
+    E -. "uses" .-> C
+    R -- "PUT / deltas" --> SK
+    P -- "deltas, PUT handlers" --> SK
+  end
+  subgraph Display["Display (mast / helm / cockpit)"]
+    direction TB
+    FW[sk_client.c<br/>WebSocket]
+    LM[layout.c<br/>model]
+    UI[ui.c<br/>LVGL renderer]
+    T[touch.c<br/>USB HID]
+    N[net.c<br/>Ethernet / Wi-Fi]
+    FW --> LM --> UI
+    T --> UI
+    UI -- "events, page" --> FW
+    N --- FW
+  end
+  SK <== "WebSocket: deltas in,<br/>PUT out" ==> FW
+  Third["Node-RED, KIP,<br/>WilhelmSK …"] <-- "standard paths" --> SK
+```
+
+*Figure 1. Component view. Thick arrows carry the single WebSocket per display.
+Dashed arrows are code reuse, not communication.*
+
+## 3. Deployment
+
+Two board profiles share one firmware source tree (`firmware/profiles/`):
+
+| | Olimex ESP32-P4-PC (`olimex_p4_pc`) | Waveshare ESP32-P4-Module-DEV-KIT (`waveshare_p4_module_devkit`) |
+|---|---|---|
+| HDMI | LT8912B on the board | Olimex MIPI-HDMI module (LT8912B) on the 15-pin DSI connector |
+| Network | Ethernet (IP101) | Ethernet (IP101GRI) and Wi-Fi 6 through an ESP32-C6 (ESP-Hosted over SDIO) |
+| Touch | 4 USB-A behind an FE1.1s hub | 1 USB-A (jumpers set to HOST) |
+| Silicon (default) | ESP32-P4 v1.x | ESP32-P4 v3.x |
+
+```mermaid
+flowchart LR
+  subgraph Below["Below deck"]
+    PI["Signal K server<br/>(e.g. Raspberry Pi)"]
+    SW["PoE+ switch / injector<br/>12–24 V DC"]
+    NMEA["NMEA 0183 / 2000<br/>gateways"]
+    NMEA --> PI
+    PI --- SW
+  end
+  subgraph Mast["At the display"]
+    SPL["Isolated PoE+ splitter<br/>12 V out"]
+    BUCK["12 → 5 V buck"]
+    BRD["ESP32-P4 board"]
+    PAN["10.1&quot; 1920×1200 IP65 panel<br/>HDMI + USB touch"]
+    SPL --> BUCK --> BRD
+    SPL -- "12 V" --> PAN
+    BRD -- "HDMI 1280×720" --> PAN
+    PAN -- "USB HID touch" --> BRD
+  end
+  SW == "one Cat6 cable<br/>(data + 25.5 W)" ==> SPL
+  PHONE["Phone<br/>Display Remote"] -. "Wi-Fi" .-> PI
+```
+
+*Figure 2. Physical deployment of the Olimex profile over PoE+. On the Waveshare
+profile, Wi-Fi can replace the data cable, so only power has to reach the display.*
+
+The power budget is set by the panel (about 19 W), the board (about 1.5 W) and the
+conversion losses. The total, about 23–24 W, is just inside the 25.5 W of IEEE
+802.3at; 802.3bt gives headroom. See the README, section 3.
+
+## 4. Firmware structure
+
+### 4.1 Start-up sequence
+
+`main.c` brings the subsystems up in an order chosen so that the screen shows
+something useful as early as possible and every later failure is survivable:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant M as app_main
+  participant S as sk_client
+  participant D as BSP / LVGL
+  participant U as ui.c
+  participant N as net.c
+  participant T as touch.c
+  M->>S: sk_client_init() — g_layout in PSRAM, built-in "Sail" layout
+  M->>D: bsp_display_start() — LT8912B, DSI, HDMI 1280×720
+  M->>U: ui_create() — screens from the built-in layout
+  M->>T: touch_create_indev() — LVGL pointer
+  M->>N: net_start() — Ethernet and/or Wi-Fi in the background
+  M->>S: sk_client_start() — mDNS or fixed host, WebSocket
+  M->>T: touch_start() — USB host, HID driver
+  Note over U: The display is usable (built-in page, "NO SIGNAL K")<br/>before any network exists
+```
+
+*Figure 3. Start-up order (`firmware/main/main.c`).*
+
+### 4.2 Tasks and shared state
+
+The firmware runs several FreeRTOS tasks. All of them share one layout model,
+`g_layout` (a `layout_t` of about 45 KB, measured on the 64-bit host; two copies live in PSRAM), protected by one mutex,
+`g_layout_mtx`.
+
+```mermaid
+flowchart TB
+  subgraph LVGL["LVGL task (esp_lvgl_port)"]
+    RF["refresh() every 100 ms<br/>rebuild on new gen / palette<br/>update visible page only"]
+    EV["event callbacks<br/>swipe, click, slider"]
+  end
+  subgraph WS["websocket task (esp_websocket_client)"]
+    RX["ws_event → handle_message<br/>apply_layout · apply_commands<br/>layout_set_path"]
+  end
+  subgraph TX["sk_tx task (8 KB)"]
+    LOOP["subscribe, announce every 60 s<br/>send page and event PUTs<br/>reconnect on route loss / mDNS"]
+  end
+  subgraph USB["usb_lib + HID tasks"]
+    HID["iface_cb: tip switch, X/Y"]
+  end
+  G[("g_layout<br/>+ g_layout_mtx")]
+  Q[["event queue (16)"]]
+  RX -- "lock" --> G
+  RF -- "lock" --> G
+  EV -- "lock (copy widget)" --> G
+  EV -- "sk_client_send_event" --> Q --> LOOP
+  EV -- "sk_client_set_page" --> LOOP
+  HID -- "volatile x, y, down" --> LVGL
+```
+
+*Figure 4. Task model. Arrows marked "lock" take `g_layout_mtx`.*
+
+The discipline that makes this safe is short (CLAUDE.md §6.5):
+
+* **Read or write `g_layout` only under `g_layout_mtx`.** Never hold the mutex across a
+  call that takes it again (`sk_client_set_page`, `update_indicator`, `show_page`).
+* **Only the LVGL task touches LVGL objects.** Widget callbacks copy what they need
+  out of the model and release the lock before sending anything.
+* **New layouts replace the model atomically.** `apply_layout()` parses into a second
+  buffer (`s_tmp`) without the lock, then swaps the pointers under it and increments
+  `gen`. `refresh()` sees the new `gen` and rebuilds every screen. If the swap happens
+  while `refresh()` has released the lock around a page change, `refresh()` returns
+  and rebuilds on the next tick, because its per-widget state belongs to the old layout.
+  The simulator scenario "new layout arrives while a page change from Signal K is
+  being shown" checks this path.
+
+### 4.3 Rendering model
+
+Each page is an LVGL screen built once per layout (or palette) generation.
+Widgets are absolute rectangles, because the compiler has already resolved the
+stack, grid and free layouts to pixels. Only the visible page is refreshed, and
+each widget redraws only when its formatted text, on/off state or quantised value
+changes. A value is *fresh* if it arrived less than `stale` seconds ago;
+otherwise the widget shows `--` in the `line` colour. This makes a dead sensor
+visible, where a frozen number would look current.
+
+Portrait and landscape share one code path. The plugin sends a screen rotation
+`rot` with every layout: 90° for portrait, 0° for landscape, plus 180° for a display
+mounted upside down. `ui.c` applies `lv_display_set_rotation()`, and LVGL rotates
+the touch points with the same transform, so touch alignment follows rotation
+without separate calibration.
+
+### 4.4 Fail-safe behaviour
+
+A display on a mast must never stop at sea. The firmware therefore prefers
+degraded operation to stopping:
+
+| Condition | Behaviour |
+|---|---|
+| No plugin answer yet | Built-in "Sail" page with the four primary values |
+| Signal K unreachable | "NO SIGNAL K" indicator; the client reconnects every 3 s; after 60 s without mDNS success it searches again |
+| Link carrying the traffic lost | The WebSocket restarts at once over the remaining link (`net_route_losses()`); silent failures are caught by a 20 s pong timeout |
+| Stale or non-finite value | `--` (NaN, ±Infinity and absurd magnitudes cannot hang the formatter) |
+| Malformed or oversized layout | Rejected; the previous layout stays |
+| Unknown widget type in a newer layout | Skipped; the rest of the page renders |
+| Touch controller without X/Y | Tap = next page, long press = previous page |
+
+## 5. Server side
+
+The plugin keeps a *library* of layouts and a list of displays. Each display is
+assigned one layout and has its own current page. Displays that announce
+themselves but are not configured get the first layout, which makes first
+installation self-service.
+
+```mermaid
+flowchart LR
+  MDL["MDL text<br/>(editor or config)"] --> PARSE["parse()<br/>tokenise, statements"]
+  PARSE --> DOC["document<br/>display, themes, pages"]
+  DOC --> PRINT["print()<br/>(round trip to text)"]
+  DOC --> COMPILE["compile()<br/>validate, limits,<br/>stack / grid / free → x y w h"]
+  COMPILE --> LAYOUT["layout JSON v2"]
+  COMPILE --> ACTIONS["actions<br/>widget → put / emit / toggle"]
+  LAYOUT --> PUB["publish displays.ID.config<br/>+ rot"]
+  ACTIONS --> HANDLE["handleEvent()<br/>event → PUT or delta"]
+```
+
+*Figure 5. The MDL compilation pipeline (`public/mdl.js`) and how the plugin
+uses its two outputs.*
+
+The compiler is *isomorphic*: the same file runs in Node inside the plugin, in the
+browser inside the editor, and in the build of the host simulator. Validation, the
+error messages and unit formatting are therefore identical in all three places. The
+firmware re-implements only the formatting, and the contract tests keep the two
+implementations equal (`test.js` and `test_layout.c`).
+
+The **Display Remote** web app deliberately uses only standard Signal K paths
+(`displays.list`, `displays.scenes`, `displays.scene`, `displays.activeScene`) and
+PUT requests. Crew members can therefore control the displays with an ordinary
+write-capable account, without administrator rights, and the same capability is
+open to any other Signal K client.
+
+## 6. Design decisions and trade-offs
+
+| Decision | Rationale | Cost |
+|---|---|---|
+| Compile on the server, render on the device | The device stays small and stable; errors appear in the editor with line numbers, not at sea | The firmware must track the JSON contract (`layout-v2.schema.json`) |
+| Signal K as the only transport | No custom protocol; third parties can observe and drive displays; one socket per display | PUT reply semantics differ between server versions (handled in `handleEvent()`) |
+| Software rotation in LVGL | Portrait and landscape from one panel and one code path; touch follows automatically | CPU cost of rotating 1280×720 RGB888 frames (hardware PPA rotation is future work) |
+| `policy: instant` subscriptions | A silent sensor becomes `--` after `stale` seconds instead of showing a cached value | Values are blank until the first delta after a reconnect |
+| Absolute widget geometry in JSON | Trivial renderer, pixel-identical between editor preview, simulator and device | Layouts are tied to a logical size (720×1280 or 1280×720); other sizes are centred |
+| One global night palette | Night vision is a property of the cockpit, not of one display | `displays.<id>.night` looks per-display but is global |
+
+## 7. Limitations
+
+* The full firmware has not yet been built with ESP-IDF or run on hardware; see
+  the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
+* There is no TLS: the firmware supports `ws://` only.
+* Wi-Fi credentials and the Signal K token are compiled in through menuconfig; there is no
+  provisioning or OTA update yet.
+* Command overrides (text, colour, visibility) are not kept across a layout
+  change or a display reboot.

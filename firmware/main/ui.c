@@ -569,11 +569,13 @@ static void refresh(lv_timer_t *t)
     int64_t now = now_ms();
     if (xSemaphoreTake(g_layout_mtx, pdMS_TO_TICKS(5)) != pdTRUE) return;
     const layout_t *L = g_layout;
+    bool rebuilt = false;
 
     if (L->gen != s_gen || (int)L->night_mode != s_night) {
         s_gen = L->gen;
         s_night = L->night_mode;
         build(L);
+        rebuilt = true;
     }
     int cur = L->current, shown = s_shown, swipe = L->swipe;
     if (cur != shown) {   /* changed from Signal K */
@@ -594,8 +596,10 @@ static void refresh(lv_timer_t *t)
     }
     unlock();
 
+    /* after a rebuild the indicator still shows the old page title and palette:
+       update it now (it takes g_layout_mtx, so only after the unlock above) */
     static int64_t last_ind;
-    if (now - last_ind > 1000) {
+    if (rebuilt || now - last_ind > 1000) {
         last_ind = now;
         update_indicator();
     }

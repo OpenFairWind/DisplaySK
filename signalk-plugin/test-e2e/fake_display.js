@@ -1,7 +1,7 @@
 // Pretends to be an ESP32 display: announces itself, subscribes, logs what it gets.
 const WebSocket = require(process.env.WS_MODULE || 'ws')
 const id = process.argv[2] || 'mast'
-const ws = new WebSocket('ws://localhost:3000/signalk/v1/stream?subscribe=none')
+const ws = new WebSocket(`ws://localhost:${process.env.SK_PORT || 3000}/signalk/v1/stream?subscribe=none`)
 let n = 0
 const put = (path, value) => ws.send(JSON.stringify({ context: 'vessels.self', requestId: id + '-' + (++n), put: { path, value } }))
 ws.on('open', () => {
