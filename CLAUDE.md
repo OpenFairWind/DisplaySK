@@ -19,7 +19,7 @@ The project is a sailing **mast and cockpit display system** that works like a N
    * Serves many displays: one layout and one current page per display.
    * Runs widget actions (PUT or delta), handles Nextion-style commands, scenes and a REST API.
    * `public/` contains the visual editor (pages, widgets, drag and resize, inspector, MDL source view).
-3. **Display Remote web app** (`signalk-remote/`, vanilla JS, phone-first)
+3. **DisplaySK Remote web app** (`signalk-remote/`, vanilla JS, phone-first)
    * Lists displays and their pages, sets the page on a display, and manages named **scenes** (anchoring, sailing, starting…).
    * Uses standard Signal K paths and PUT only. No admin rights needed.
 
@@ -109,7 +109,7 @@ signalk-plugin/
   test-e2e/               reset.sh, fake_display.js, e2e.py (editor), e2e_remote.py (remote)
 
 signalk-remote/
-  public/index.html, remote.js, remote.css   Display Remote web app
+  public/index.html, remote.js, remote.css   DisplaySK Remote web app
 ```
 
 ---
@@ -268,7 +268,7 @@ What remains:
 | Shows "Sail" page only | The plugin never answered: check `displays.<id>.config` in the Signal K data browser and the plugin status |
 | "NO SIGNAL K" | `sk` log lines: mDNS not found (server mDNS disabled? TLS on? **server in Docker Desktop**: multicast stays in the container, set a fixed host), wrong host, token rejected (401) |
 | "APPROVE THIS DISPLAY IN SIGNAL K ADMIN" | Security is on: approve "Mast display …" with Read/Write in Security → Access Requests. "Access denied"/"read-only": Settings → Request Signal K access again |
-| `PUT refused (405) PUT not supported for displays.announce` | The `signalk-mast-display` plugin is not installed or not enabled on that server |
+| `PUT refused (405) PUT not supported for displays.announce` | The `displaysk-editor` plugin is not installed or not enabled on that server |
 | Values show `--` | Stale after `stale` seconds (instant subscription). Is the path present in the data browser? Is the unit correct? |
 | Touch does nothing | `touch` log: HID interface found? `has_xy`? Waveshare: USB jumpers set to HOST? Olimex: hub reset GPIO21 |
 | Taps work, a 3 s hold does nothing | The controller is in mouse mode (releases after ~0.6 s): check the log for "feature report N: read"; an unknown controller may need its own feature report |

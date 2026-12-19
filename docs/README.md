@@ -9,7 +9,7 @@
 | [schemas/](schemas/) | JSON Schemas (draft 2020-12) for the layout document and every `displays.*` value, plus `validate.py` |
 | [../MDL.md](../MDL.md) | MDL language reference |
 | [../README.md](../README.md) | Installation and user guide |
-| [../signalk-remote/README.md](../signalk-remote/README.md) | Display Remote |
+| [../signalk-remote/README.md](../signalk-remote/README.md) | DisplaySK Remote |
 | [../AGENTS.md](../AGENTS.md), [../CLAUDE.md](../CLAUDE.md) | Guides for coding agents and maintainers: contracts, ground rules, known risks |
 
 ## Figures

@@ -36,7 +36,7 @@ The system combines three ideas:
 | Signal K plugin | `signalk-plugin/index.js` | Node.js | Configuration, multiple displays, PUT handlers, event actions, scenes, REST API |
 | MDL compiler | `signalk-plugin/public/mdl.js` | UMD JavaScript (Node and browser) | MDL parse, print and compile; unit formatting identical to `layout.c` |
 | Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management |
-| Display Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
+| DisplaySK Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
 | Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
 
 ```mermaid
@@ -44,10 +44,10 @@ flowchart LR
   subgraph Server["Signal K server (below deck)"]
     direction TB
     SK[(Signal K data model<br/>vessels.self)]
-    P[signalk-mast-display plugin<br/>index.js]
+    P[displaysk-editor plugin<br/>index.js]
     C[MDL compiler<br/>mdl.js]
     E[Layout editor<br/>web app]
-    R[Display Remote<br/>web app]
+    R[DisplaySK Remote<br/>web app]
     P --- C
     E -- "REST (admin)" --> P
     E -. "uses" .-> C
@@ -104,7 +104,7 @@ flowchart LR
     PAN -- "USB HID touch" --> BRD
   end
   SW == "one Cat6 cable<br/>(data + 25.5 W)" ==> SPL
-  PHONE["Phone<br/>Display Remote"] -. "Wi-Fi" .-> PI
+  PHONE["Phone<br/>DisplaySK Remote"] -. "Wi-Fi" .-> PI
 ```
 
 *Figure 2. Physical deployment of the Olimex profile over PoE+. On the Waveshare
@@ -248,7 +248,7 @@ error messages and unit formatting are therefore identical in all three places. 
 firmware re-implements only the formatting, and the contract tests keep the two
 implementations equal (`test.js` and `test_layout.c`).
 
-The **Display Remote** web app deliberately uses only standard Signal K paths
+The **DisplaySK Remote** web app deliberately uses only standard Signal K paths
 (`displays.list`, `displays.scenes`, `displays.scene`, `displays.activeScene`) and
 PUT requests. Crew members can therefore control the displays with an ordinary
 write-capable account, without administrator rights, and the same capability is

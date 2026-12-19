@@ -45,7 +45,7 @@ config MAST_DISPLAY_ID
     help
         Several displays can share one Signal K server. Each one uses
         displays.<id>.* paths and gets the layout assigned to it in the
-        Mast Display Editor. New ids show up in the editor automatically.
+        DisplaySK Editor. New ids show up in the editor automatically.
 
 config MAST_SK_HOST
     string "Signal K server host or IP (empty = find it with mDNS)"

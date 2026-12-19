@@ -1,5 +1,5 @@
 /*
- * Mast Display Editor - Signal K web app for the signalk-mast-display plugin.
+ * DisplaySK Editor - Signal K web app for the displaysk-editor plugin.
  *
  * Works on a local copy of the configuration (layouts as MDL documents,
  * displays) and saves it through the plugin's REST API, which validates it,
@@ -9,7 +9,7 @@
 (function () {
   'use strict'
 
-  const API = '/plugins/signalk-mast-display/api'
+  const API = '/plugins/displaysk-editor/api'
   const $ = id => document.getElementById(id)
   const h = (tag, props, ...children) => {
     const el = document.createElement(tag)

@@ -3,7 +3,7 @@
  *
  * Connects to ws://HOST:PORT/signalk/v1/stream?subscribe=none, announces the
  * display (PUT displays.announce {id, fw, w, h, touch}), subscribes to
- * displays.<id>.* (layout, page, night, command from the signalk-mast-display
+ * displays.<id>.* (layout, page, night, command from the displaysk-editor
  * plugin) and to every path the layout uses. Touch events and page changes go
  * back as PUT requests over the same socket. Several displays with different
  * ids can share one Signal K server.

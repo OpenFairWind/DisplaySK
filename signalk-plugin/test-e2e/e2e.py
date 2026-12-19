@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 
 BASE = 'http://localhost:' + __import__('os').environ.get('SK_PORT', '3000')
 def state():
-    return json.load(urllib.request.urlopen(BASE + '/plugins/signalk-mast-display/api/state'))
+    return json.load(urllib.request.urlopen(BASE + '/plugins/displaysk-editor/api/state'))
 
 errors = []
 with sync_playwright() as p:
@@ -11,7 +11,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={'width': 1500, 'height': 900})
     pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
-    pg.goto(BASE + '/signalk-mast-display/')
+    pg.goto(BASE + '/displaysk-editor/')
     pg.wait_for_selector('.w')
     time.sleep(2.5)                       # live values arrive
     pg.screenshot(path='01_sail.png')

@@ -8,7 +8,7 @@
  * USB touch (screen's USB-A cable) -> swipe between pages, touch active widgets.
  * Ethernet and/or Wi-Fi (board profile) -> Signal K server (fixed address or mDNS).
  * Pages and widgets come from the MDL layout
- * compiled by the signalk-mast-display plugin; touch events go back to it.
+ * compiled by the displaysk-editor plugin; touch events go back to it.
  * A built-in "Sail" page is shown until the plugin answers.
  */
 #include "bsp/esp32_p4_function_ev_board.h"

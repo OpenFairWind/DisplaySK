@@ -1,6 +1,6 @@
-# Display Remote (Signal K web app)
+# DisplaySK Remote (Signal K web app)
 
-Remote control for the displays served by the **signalk-mast-display** plugin. It is made for a phone in the cockpit.
+Remote control for the displays served by the **DisplaySK Editor** plugin (`displaysk-editor`). It is made for a phone in the cockpit.
 
 * **Displays**: every display, whether it's online, portrait or landscape, all its pages and the page it shows now. Tap a page, or use ◀ ▶, to change it.
 * **Scenes**: named sets of display/page choices, for example Anchoring, Navigation, Sailing, Starting, Windward or Running. One tap switches every display in the scene.
@@ -18,7 +18,7 @@ npm install /path/to/signalk-remote
 sudo systemctl restart signalk
 ```
 
-Then open **Webapps → Display Remote**. The Mast Display plugin must be installed and enabled.
+Then open **Webapps → DisplaySK Remote** (`http://<server>:3000/displaysk-remote/`). The DisplaySK Editor plugin must be installed and enabled.
 
 ## Permissions
 

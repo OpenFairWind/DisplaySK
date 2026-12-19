@@ -22,7 +22,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
 | `signalk-plugin/public/` | Layout editor web app |
-| `signalk-remote/public/` | Display Remote web app |
+| `signalk-remote/public/` | DisplaySK Remote web app |
 | `host-test/` | Host C tests and the LVGL simulator (`sim/`) |
 | `docs/` | Architecture, data flow, examples, reproducibility, JSON Schemas, generated figures |
 | `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases |

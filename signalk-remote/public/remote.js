@@ -1,5 +1,5 @@
 /*
- * Display Remote - Signal K web app for the signalk-mast-display plugin.
+ * DisplaySK Remote - Signal K web app for the displaysk-editor plugin.
  *
  * Only standard Signal K is used, so any user with write access can use it
  * (no admin rights needed):
@@ -111,7 +111,7 @@
     const n = $('notice')
     n.replaceChildren(kind === 'login'
       ? h('span', {}, 'Signal K needs you to log in with a user that has write access. ', h('a', { href: '/admin/#/login' }, 'Log in'))
-      : h('span', {}, 'No displays found: is the "Mast Display" plugin installed and enabled?'))
+      : h('span', {}, 'No displays found: is the "DisplaySK Editor" plugin installed and enabled?'))
     n.classList.remove('hidden')
   }
 

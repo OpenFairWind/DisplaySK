@@ -115,7 +115,7 @@ jobs:
           export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"
           sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
           python e2e.py
-      - name: Display Remote
+      - name: DisplaySK Remote
         working-directory: signalk-plugin/test-e2e
         run: |
           export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"

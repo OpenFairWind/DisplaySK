@@ -15,7 +15,7 @@ different team can build it from the description and obtain consistent behaviour
 |---|---|---|
 | Firmware source (two board profiles) | `firmware/` | — |
 | Signal K plugin, MDL compiler, editor | `signalk-plugin/` | — |
-| Display Remote | `signalk-remote/` | — |
+| DisplaySK Remote | `signalk-remote/` | — |
 | Unit tests (compiler, plugin) | `signalk-plugin/test.js` | `node test.js` |
 | Host C tests (layout model, HID parser) | `host-test/test_layout.c`, `host-test/test_touch.c` | gcc |
 | UI simulator and scenarios | `host-test/sim/` | `run.sh test` |

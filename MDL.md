@@ -4,13 +4,13 @@ MDL describes the display's **pages and widgets**. Like a Nextion HMI file, it s
 what each page shows and which widgets react to touch. Unlike Nextion, widgets
 bind straight to Signal K paths, and touch events go back to Signal K.
 
-The **signalk-mast-display** plugin turns the MDL text into compact JSON, checking
+The **displaysk-editor** plugin turns the MDL text into compact JSON, checking
 it as it goes and reporting errors with their line numbers. The displays only ever
 receive that JSON. The plugin keeps a library of layouts, and each display shows one of them.
 
 You can edit a layout in two ways:
 
-* **Visually**, in the **Mast Display Editor** web app (Signal K → Webapps). It reads and writes MDL for you.
+* **Visually**, in the **DisplaySK Editor** web app (Signal K → Webapps). It reads and writes MDL for you.
 * **As text**, in the editor's **MDL source** tab. The text can also be edited in Admin → Plugin Config.
 
 Displays update as soon as you save, without reflashing.

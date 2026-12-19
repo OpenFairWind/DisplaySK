@@ -174,7 +174,7 @@ A scene is a named mapping from display ids to page ids, for example
 
 ```mermaid
 sequenceDiagram
-  participant R as Display Remote (phone)
+  participant R as DisplaySK Remote (phone)
   participant P as Plugin
   participant M as mast
   participant K as cockpit

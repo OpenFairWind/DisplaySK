@@ -1,5 +1,5 @@
 /*
- * signalk-mast-display
+ * displaysk-editor
  *
  * Serves any number of ESP32-P4 touch displays from one Signal K server.
  * Each display has an id (set in its firmware) and shows one layout from the
@@ -19,7 +19,7 @@
  *   anyone -> server (PUT)
  *     displays.<id>.page | night | command
  *
- * Remote control (Display Remote web app, Node-RED, KIP…), standard Signal K,
+ * Remote control (DisplaySK Remote web app, Node-RED, KIP…), standard Signal K,
  * no admin rights needed (PUT needs a user with write access):
  *     displays.list         [{id, name, online, orientation, page, pageId, pages:[{id,title}]}]
  *     displays.scenes       [{id, name, icon, pages:{displayId: pageId}}]   PUT: replace all
@@ -27,10 +27,10 @@
  *     displays.activeScene  {id, name, time, skipped}  last scene applied
  *
  * REST API for the editor (admin only when security is on):
- *   GET  /plugins/signalk-mast-display/api/state
- *   PUT  /plugins/signalk-mast-display/api/config
- *   POST /plugins/signalk-mast-display/api/compile
- *   POST /plugins/signalk-mast-display/api/displays/:id/(page|night|command)
+ *   GET  /plugins/displaysk-editor/api/state
+ *   PUT  /plugins/displaysk-editor/api/config
+ *   POST /plugins/displaysk-editor/api/compile
+ *   POST /plugins/displaysk-editor/api/displays/:id/(page|night|command)
  */
 
 const fs = require('fs')
@@ -48,8 +48,8 @@ const VERSION = require('./package.json').version
 
 module.exports = function (app) {
   const plugin = {
-    id: 'signalk-mast-display',
-    name: 'Mast Display',
+    id: 'displaysk-editor',
+    name: 'DisplaySK Editor',
     description: 'Touch displays (ESP32-P4) with pages and widgets: layouts, events and commands over Signal K'
   }
 
@@ -69,7 +69,7 @@ module.exports = function (app) {
 
   plugin.schema = {
     type: 'object',
-    description: 'Use the "Mast Display Editor" web app (Webapps menu) to edit displays, layouts, pages and widgets visually.',
+    description: 'Use the "DisplaySK Editor" web app (Webapps menu) to edit displays, layouts, pages and widgets visually.',
     properties: {
       nightMode: { type: 'string', title: 'Night palette', enum: ['auto', 'day', 'night'], default: 'auto', description: 'auto follows environment.mode (signalk-derived-data)' },
       displays: {
@@ -89,7 +89,7 @@ module.exports = function (app) {
       },
       scenes: {
         type: 'array',
-        title: 'Scenes (edit them in the Display Remote web app)',
+        title: 'Scenes (edit them in the DisplaySK Remote web app)',
         items: {
           type: 'object',
           required: ['id', 'name'],

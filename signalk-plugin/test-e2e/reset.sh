@@ -2,7 +2,7 @@
 # Start a throw-away Signal K server with sample data, the plugin, the remote and three fake displays.
 #   SK=/path/to/signalk-server  CONF=/tmp/skconf  WS_MODULE=/path/to/node_modules/ws  [SK_PORT=3000]  ./reset.sh
 # then: CHROME=/path/to/chrome python3 e2e.py          editor     (pip install playwright)
-#       CHROME=/path/to/chrome python3 e2e_remote.py   Display Remote (run after a fresh reset)
+#       CHROME=/path/to/chrome python3 e2e_remote.py   DisplaySK Remote (run after a fresh reset)
 # Pass the same SK_PORT to the e2e scripts. It stops only the server that uses this CONF
 # and the fake displays started from this folder, then starts fresh ones.
 SK=${SK:-signalk-server}
@@ -13,10 +13,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 pkill -f 'node fake_display.js'; pkill -f "signalk-server -c $CONF"; sleep 1
 mkdir -p "$CONF/plugin-config-data"
 [ -f "$CONF/package.json" ] || {
-  echo "{\"name\":\"skconf\",\"version\":\"1.0.0\",\"dependencies\":{\"signalk-mast-display\":\"file:$HERE/..\",\"signalk-mast-display-remote\":\"file:$HERE/../../signalk-remote\"}}" > "$CONF/package.json"
+  echo "{\"name\":\"skconf\",\"version\":\"1.0.0\",\"dependencies\":{\"displaysk-editor\":\"file:$HERE/..\",\"displaysk-remote\":\"file:$HERE/../../signalk-remote\"}}" > "$CONF/package.json"
   (cd "$CONF" && npm i --no-audit --no-fund)
 }
-echo '{"enabled":true,"configuration":{}}' > "$CONF/plugin-config-data/signalk-mast-display.json"
+echo '{"enabled":true,"configuration":{}}' > "$CONF/plugin-config-data/displaysk-editor.json"
 (cd "$CONF" && PORT=$SK_PORT nohup "$SK" -c "$CONF" --sample-nmea0183-data --override-timestamps > "$CONF/sk.log" 2>&1 &)
 # wait until the server answers (up to 60 s), instead of a fixed sleep
 i=0

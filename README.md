@@ -6,7 +6,7 @@ A portrait or landscape, touch-enabled mast display that works like a Nextion di
 
 * **Pages and widgets** are designed in a **visual editor** (a Signal K web app) or written in a small text language, [MDL](MDL.md), and change at runtime.
 * **Several displays** (mast, helm, cockpit…) can share one Signal K server. Each one has its own layout and current page.
-* **Remote control and scenes**: a second web app, **Display Remote**, shows every display with its pages and the page it shows now. From your phone you can switch any display to any page, or apply a named **scene** (anchoring, sailing, starting…) that sets several displays in one tap.
+* **Remote control and scenes**: a second web app, **DisplaySK Remote**, shows every display with its pages and the page it shows now. From your phone you can switch any display to any page, or apply a named **scene** (anchoring, sailing, starting…) that sets several displays in one tap.
 * **Portrait or landscape**: each layout is one or the other, and the display rotates itself to match. A display can also be marked as mounted upside down.
 * **Swipe** to change pages. **Touch** buttons, sliders and other active widgets.
 * **Touch events** go back to Signal K, and the plugin can turn them into PUTs (switches, autopilot) or deltas.
@@ -15,7 +15,7 @@ A portrait or landscape, touch-enabled mast display that works like a Nextion di
 ```
  Signal K server (Pi, below deck)                Mast, helm, cockpit…
  ┌──────────────────────────────┐   Cat6 + PoE+   ┌──────────────────────────────┐
- │ signalk-mast-display plugin  │ ─────────────── │ PoE+ splitter (isolated)     │
+ │ displaysk-editor plugin      │ ─────────────── │ PoE+ splitter (isolated)     │
  │  editor web app, MDL → JSON  │  config, page,  │  12 V → Sailproof 10.1" HDMI │
  │  events → PUT / deltas       │  night, command │  12→5 V → ESP32-P4-PC (USB-C)│
  │  commands → display          │ ◀── events ──── │  USB touch → board USB port  │
@@ -58,13 +58,15 @@ Install it on the Signal K server:
 ```sh
 cd ~/.signalk
 npm install /path/to/signalk-plugin
-npm install /path/to/signalk-remote      # optional: the Display Remote web app
+npm install /path/to/signalk-remote      # optional: the DisplaySK Remote web app
 sudo systemctl restart signalk
 ```
 
-Enable **Mast Display** in Admin → Plugin Config. Then open **Webapps → Mast Display Editor**. If Signal K security is on, you need to be logged in as an administrator.
+Enable **DisplaySK Editor** in Admin → Plugin Config. Then open **Webapps → DisplaySK Editor** (`http://<server>:3000/displaysk-editor/`); the remote is at `/displaysk-remote/`. If Signal K security is on, you need to be logged in as an administrator.
 
-![Mast Display Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
+> **Upgrading from `signalk-mast-display`**: the packages were renamed `displaysk-editor` and `displaysk-remote`, which changes the web app paths and the plugin id. Uninstall the old packages (`npm uninstall signalk-mast-display signalk-mast-display-remote` in `~/.signalk`), install the new ones, and keep your layouts and scenes by renaming `~/.signalk/plugin-config-data/signalk-mast-display.json` to `displaysk-editor.json` before restarting.
+
+![DisplaySK Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
 
 The editor has three tabs.
 
@@ -110,16 +112,16 @@ The editor has three tabs.
 
 ### Remote control and scenes (`signalk-remote/`)
 
-**Display Remote** is a separate web app, made for a phone in the cockpit. It uses only standard Signal K paths and PUT requests, so crew users with write access can use it without administrator rights. See [signalk-remote/README.md](signalk-remote/README.md).
+**DisplaySK Remote** is a separate web app, made for a phone in the cockpit. It uses only standard Signal K paths and PUT requests, so crew users with write access can use it without administrator rights. See [signalk-remote/README.md](signalk-remote/README.md).
 
 <p>
-  <img src="docs/screenshots/remote-displays.png" width="230" alt="Display Remote: displays and pages">
-  <img src="docs/screenshots/remote-scene-applied.png" width="230" alt="Display Remote: scene applied">
-  <img src="docs/screenshots/remote-edit-scene.png" width="230" alt="Display Remote: creating a scene">
-  <img src="docs/screenshots/remote-night.png" width="230" alt="Display Remote: night palette">
+  <img src="docs/screenshots/remote-displays.png" width="230" alt="DisplaySK Remote: displays and pages">
+  <img src="docs/screenshots/remote-scene-applied.png" width="230" alt="DisplaySK Remote: scene applied">
+  <img src="docs/screenshots/remote-edit-scene.png" width="230" alt="DisplaySK Remote: creating a scene">
+  <img src="docs/screenshots/remote-night.png" width="230" alt="DisplaySK Remote: night palette">
 </p>
 
-*Display Remote on a phone: displays and their pages, the Anchoring scene applied, creating a scene, and the night palette.*
+*DisplaySK Remote on a phone: displays and their pages, the Anchoring scene applied, creating a scene, and the night palette.*
 
 * **Displays**: whether each display is online, its orientation, all its pages and the page it shows now. Tap a page to show it on that display.
 * **Scenes**: named display→page sets, for example ⚓ Anchoring, 🧭 Navigation, ⛵ Sailing, 🏁 Starting, ⬆️ Windward or ⬇️ Running. One tap applies a scene to every display.
@@ -159,7 +161,7 @@ Every display runs the same firmware with its own **display id**, set in menucon
 
 These routes are admin-only when security is on:
 
-* `GET /plugins/signalk-mast-display/api/state`
+* `GET /plugins/displaysk-editor/api/state`
 * `PUT …/api/config`
 * `POST …/api/compile`
 * `POST …/api/displays/<id>/page|night|command`
@@ -176,7 +178,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * saving and checking that the displays receive the new layout
   * adding a newly detected display and assigning it a layout
   * live page control and the MDL source round trip
-  * `e2e_remote.py` tests Display Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
+  * `e2e_remote.py` tests DisplaySK Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
 
 ## 2. Firmware (`firmware/`)
@@ -184,8 +186,8 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
 The firmware uses ESP-IDF **v5.5.x**, the toolchain Olimex validated. HDMI support comes from Olimex's LT8912B BSP, so clone their repo next to this folder:
 
 ```sh
-git clone https://github.com/OLIMEX/ESP32-P4-PC.git     # next to mast-display/
-cd mast-display/firmware
+git clone https://github.com/OLIMEX/ESP32-P4-PC.git     # next to DisplaySK/
+cd DisplaySK/firmware
 
 # Olimex ESP32-P4-PC
 idf.py -B build/pc -DMAST_BOARD=olimex_p4_pc set-target esp32p4
