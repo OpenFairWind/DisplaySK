@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml)
 
-A portrait or landscape, touch-enabled mast display that works like a Nextion display, but runs over Signal K:
+A portrait or landscape, touch-enabled mast display that works like a smart display, but runs over Signal K:
 
 * **Pages and widgets** are designed in a **visual editor** (a Signal K web app) or written in a small text language, [MDL](MDL.md), and change at runtime.
 * **Several displays** (mast, helm, cockpit…) can share one Signal K server. Each one has its own layout and current page.
