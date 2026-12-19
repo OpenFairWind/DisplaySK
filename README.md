@@ -1,4 +1,4 @@
-# Mast display: ESP32-P4-PC + Signal K
+# Boat display: RISC-V ESP32-P4 + Signal K
 
 [![CI](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml)
 
