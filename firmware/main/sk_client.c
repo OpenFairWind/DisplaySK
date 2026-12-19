@@ -1,0 +1,480 @@
+/*
+ * Signal K WebSocket client.
+ *
+ * Connects to ws://HOST:PORT/signalk/v1/stream?subscribe=none, announces the
+ * display (PUT displays.announce {id, fw, w, h, touch}), subscribes to
+ * displays.<id>.* (layout, page, night, command from the signalk-mast-display
+ * plugin) and to every path the layout uses. Touch events and page changes go
+ * back as PUT requests over the same socket. Several displays with different
+ * ids can share one Signal K server.
+ */
+#include "sk_client.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "cJSON.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_websocket_client.h"
+#include "mdns.h"
+#include "net.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+static const char *TAG = "sk";
+
+#define RX_MAX        (96 * 1024)
+#define FW_VERSION    "0.3.0"
+#define ANNOUNCE_MS   60000
+#define EVQ_LEN       16
+
+layout_t *g_layout;
+SemaphoreHandle_t g_layout_mtx;
+
+static layout_t *s_tmp;            /* parse target for new layouts */
+static esp_websocket_client_handle_t s_ws;
+static char *s_rx;
+static size_t s_rx_len;
+static volatile bool s_connected;
+static volatile bool s_resubscribe;
+static volatile int s_page_to_send = -1;
+static uint32_t s_req_id;
+static QueueHandle_t s_evq;
+
+typedef struct {
+    char page[L_ID], id[L_ID], event[10];
+    bool has_value;
+    double value;
+} ev_msg_t;
+
+static int s_panel_w = 1280, s_panel_h = 720;
+static char s_base[40];           /* "displays.<id>." */
+static char s_path[64];
+
+static const char *P(const char *suffix)
+{
+    snprintf(s_path, sizeof(s_path), "%s%s", s_base, suffix);
+    return s_path;
+}
+
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+static void lock(void) { xSemaphoreTake(g_layout_mtx, portMAX_DELAY); }
+static void unlock(void) { xSemaphoreGive(g_layout_mtx); }
+
+bool sk_client_connected(void) { return s_connected; }
+
+void sk_client_set_panel(int w, int h)
+{
+    s_panel_w = w;
+    s_panel_h = h;
+}
+
+void sk_client_init(void)
+{
+    snprintf(s_base, sizeof(s_base), "displays.%s.", CONFIG_MAST_DISPLAY_ID);
+    g_layout_mtx = xSemaphoreCreateMutex();
+    g_layout = heap_caps_calloc(1, sizeof(layout_t), MALLOC_CAP_SPIRAM);
+    s_tmp = heap_caps_calloc(1, sizeof(layout_t), MALLOC_CAP_SPIRAM);
+    s_rx = heap_caps_malloc(RX_MAX, MALLOC_CAP_SPIRAM);
+    s_evq = xQueueCreate(EVQ_LEN, sizeof(ev_msg_t));
+    assert(g_layout && s_tmp && s_rx && s_evq && g_layout_mtx);
+    layout_default(g_layout);
+}
+
+/* ---------------------------------------------------------------- layout -- */
+
+static void apply_layout(const cJSON *val)
+{
+    char *txt = cJSON_PrintUnformatted(val);
+    if (!txt) return;
+    uint32_t h = layout_hash(txt);
+    cJSON_free(txt);
+
+    lock();
+    bool same = h == g_layout->hash;
+    unlock();
+    if (same) return;   /* periodic republish / cached value after resubscribe */
+
+    char err[80];
+    if (!layout_parse(s_tmp, val, err, sizeof(err))) {
+        ESP_LOGW(TAG, "layout rejected: %s", err);
+        return;
+    }
+    lock();
+    s_tmp->hash = h;
+    s_tmp->night_mode = g_layout->night_mode;
+    s_tmp->current = g_layout->current < s_tmp->npages ? g_layout->current : 0;
+    s_tmp->gen = g_layout->gen + 1;
+    s_tmp->cmd_seq = g_layout->cmd_seq;
+    layout_t *swap = g_layout;
+    g_layout = s_tmp;
+    s_tmp = swap;
+    unlock();
+    ESP_LOGI(TAG, "new layout: %d pages, %d widgets, %d paths",
+             g_layout->npages, g_layout->nwidgets, g_layout->npaths);
+    s_resubscribe = true;
+}
+
+static void apply_commands(const cJSON *val)
+{
+    const cJSON *seq = cJSON_GetObjectItem(val, "seq");
+    if (!cJSON_IsNumber(seq)) return;
+    lock();
+    if (seq->valuedouble <= g_layout->cmd_seq) { unlock(); return; }   /* already applied */
+    g_layout->cmd_seq = seq->valuedouble;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItem(val, "cmds")) {
+        const cJSON *id = cJSON_GetObjectItem(c, "id");
+        const cJSON *prop = cJSON_GetObjectItem(c, "prop");
+        if (cJSON_IsString(id) && cJSON_IsString(prop)) {
+            layout_command(g_layout, id->valuestring, prop->valuestring, cJSON_GetObjectItem(c, "value"));
+        }
+    }
+    unlock();
+}
+
+/* ------------------------------------------------------------ outgoing -- */
+
+static void send_json(cJSON *root)
+{
+    char *txt = cJSON_PrintUnformatted(root);
+    if (txt && s_ws && esp_websocket_client_is_connected(s_ws)) {
+        esp_websocket_client_send_text(s_ws, txt, strlen(txt), pdMS_TO_TICKS(2000));
+    }
+    cJSON_free(txt);
+}
+
+static cJSON *put_msg(const char *path, cJSON **value_parent)
+{
+    cJSON *root = cJSON_CreateObject();
+    char id[24];
+    snprintf(id, sizeof(id), "mast-%lu", (unsigned long)++s_req_id);
+    cJSON_AddStringToObject(root, "context", "vessels.self");
+    cJSON_AddStringToObject(root, "requestId", id);
+    cJSON *put = cJSON_AddObjectToObject(root, "put");
+    cJSON_AddStringToObject(put, "path", path);
+    *value_parent = put;
+    return root;
+}
+
+static void add_sub(cJSON *arr, const char *path, int min_period)
+{
+    cJSON *s = cJSON_CreateObject();
+    cJSON_AddStringToObject(s, "path", path);
+    cJSON_AddStringToObject(s, "policy", "instant");
+    if (min_period) cJSON_AddNumberToObject(s, "minPeriod", min_period);
+    cJSON_AddItemToArray(arr, s);
+}
+
+static void send_subscriptions(void)
+{
+    cJSON *un = cJSON_CreateObject();
+    cJSON_AddStringToObject(un, "context", "*");
+    cJSON *all = cJSON_CreateObject();
+    cJSON_AddStringToObject(all, "path", "*");
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(un, "unsubscribe"), all);
+    send_json(un);
+    cJSON_Delete(un);
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "context", "vessels.self");
+    cJSON *arr = cJSON_AddArrayToObject(root, "subscribe");
+    add_sub(arr, P("*"), 0);
+    /* "instant": no cached re-sends, so a dead sensor shows "--" after the stale time */
+    lock();
+    int n = g_layout->npaths;
+    for (int i = 0; i < n; i++) add_sub(arr, g_layout->paths[i].path, 200);
+    unlock();
+    send_json(root);
+    cJSON_Delete(root);
+    ESP_LOGI(TAG, "subscribed to %d paths", n);
+}
+
+void sk_client_set_page(int index)
+{
+    lock();
+    if (index >= 0 && index < g_layout->npages) g_layout->current = index;
+    unlock();
+    s_page_to_send = index;
+}
+
+void sk_client_page_step(int delta)
+{
+    lock();
+    int n = g_layout->npages > 0 ? g_layout->npages : 1;
+    int idx = ((g_layout->current + delta) % n + n) % n;
+    unlock();
+    sk_client_set_page(idx);
+}
+
+void sk_client_send_event(const char *page_id, const char *widget_id, const char *event,
+                          bool has_value, double value)
+{
+    ev_msg_t m = { .has_value = has_value, .value = value };
+    snprintf(m.page, sizeof(m.page), "%s", page_id);
+    snprintf(m.id, sizeof(m.id), "%s", widget_id);
+    snprintf(m.event, sizeof(m.event), "%s", event);
+    if (xQueueSend(s_evq, &m, 0) != pdTRUE) ESP_LOGW(TAG, "event queue full, dropped %s.%s", widget_id, event);
+}
+
+static void send_event(const ev_msg_t *m)
+{
+    cJSON *put;
+    cJSON *root = put_msg(P("event"), &put);
+    cJSON *v = cJSON_AddObjectToObject(put, "value");
+    cJSON_AddStringToObject(v, "page", m->page);
+    cJSON_AddStringToObject(v, "id", m->id);
+    cJSON_AddStringToObject(v, "event", m->event);
+    if (m->has_value) cJSON_AddNumberToObject(v, "value", m->value);
+    send_json(root);
+    cJSON_Delete(root);
+}
+
+/* -------------------------------------------------------------- deltas -- */
+
+static void handle_value(const char *path, const cJSON *val)
+{
+    size_t bl = strlen(s_base);
+    if (strncmp(path, s_base, bl) == 0) {
+        const char *k = path + bl;
+        if (!strcmp(k, "config") && cJSON_IsObject(val)) apply_layout(val);
+        else if (!strcmp(k, "command") && cJSON_IsObject(val)) apply_commands(val);
+        else if (!strcmp(k, "page") && cJSON_IsNumber(val)) {
+            lock();
+            if (val->valueint >= 0 && val->valueint < g_layout->npages) g_layout->current = val->valueint;
+            unlock();
+        } else if (!strcmp(k, "night")) {
+            lock();
+            g_layout->night_mode = cJSON_IsTrue(val);
+            unlock();
+        }
+        return;
+    }
+    int64_t t = now_ms();
+    lock();
+    if (cJSON_IsNumber(val)) layout_set_path(g_layout, path, V_NUM, val->valuedouble, NULL, t);
+    else if (cJSON_IsBool(val)) layout_set_path(g_layout, path, V_BOOL, cJSON_IsTrue(val), NULL, t);
+    else if (cJSON_IsString(val)) layout_set_path(g_layout, path, V_STR, 0, val->valuestring, t);
+    unlock();
+}
+
+static void handle_message(const char *txt, size_t len)
+{
+    cJSON *root = cJSON_ParseWithLength(txt, len);
+    if (!root) return;
+    const cJSON *u;
+    cJSON_ArrayForEach(u, cJSON_GetObjectItem(root, "updates")) {
+        const cJSON *v;
+        cJSON_ArrayForEach(v, cJSON_GetObjectItem(u, "values")) {
+            const cJSON *path = cJSON_GetObjectItem(v, "path");
+            if (cJSON_IsString(path)) handle_value(path->valuestring, cJSON_GetObjectItem(v, "value"));
+        }
+    }
+    const cJSON *state = cJSON_GetObjectItem(root, "state");   /* PUT reply */
+    const cJSON *code = cJSON_GetObjectItem(root, "statusCode");
+    if (cJSON_IsString(state) && cJSON_IsNumber(code) && code->valueint >= 400) {
+        const cJSON *msg = cJSON_GetObjectItem(root, "message");
+        ESP_LOGW(TAG, "PUT refused (%d) %s - plugin enabled? write access for the display token?",
+                 code->valueint, cJSON_IsString(msg) ? msg->valuestring : "");
+    }
+    cJSON_Delete(root);
+}
+
+static void ws_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    esp_websocket_event_data_t *d = data;
+    switch (id) {
+    case WEBSOCKET_EVENT_CONNECTED:
+        ESP_LOGI(TAG, "connected");
+        s_connected = true;
+        s_resubscribe = true;
+        break;
+    case WEBSOCKET_EVENT_DISCONNECTED:
+    case WEBSOCKET_EVENT_CLOSED:
+        ESP_LOGW(TAG, "disconnected");
+        s_connected = false;
+        break;
+    case WEBSOCKET_EVENT_DATA:
+        if (d->op_code != 0x01 && d->op_code != 0x00) break;
+        if (d->payload_offset == 0) s_rx_len = 0;
+        if (d->payload_len >= RX_MAX || d->payload_offset + d->data_len >= RX_MAX) {
+            ESP_LOGW(TAG, "message too large (%d), dropped", d->payload_len);
+            s_rx_len = 0;
+            break;
+        }
+        memcpy(s_rx + d->payload_offset, d->data_ptr, d->data_len);
+        s_rx_len = d->payload_offset + d->data_len;
+        if (s_rx_len >= (size_t)d->payload_len) {
+            handle_message(s_rx, s_rx_len);
+            s_rx_len = 0;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void send_announce(void)
+{
+    cJSON *put;
+    cJSON *root = put_msg("displays.announce", &put);
+    cJSON *v = cJSON_AddObjectToObject(put, "value");
+    cJSON_AddStringToObject(v, "id", CONFIG_MAST_DISPLAY_ID);
+    cJSON_AddStringToObject(v, "fw", FW_VERSION);
+    cJSON_AddNumberToObject(v, "w", s_panel_w);   /* native (unrotated) panel size */
+    cJSON_AddNumberToObject(v, "h", s_panel_h);
+    cJSON_AddStringToObject(v, "board", CONFIG_MAST_BOARD_NAME);
+    cJSON_AddStringToObject(v, "net", net_active());
+    if (net_wifi_rssi()) cJSON_AddNumberToObject(v, "rssi", net_wifi_rssi());
+#ifdef CONFIG_MAST_TOUCH
+    cJSON_AddBoolToObject(v, "touch", true);
+#else
+    cJSON_AddBoolToObject(v, "touch", false);
+#endif
+    send_json(root);
+    cJSON_Delete(root);
+}
+
+static char s_uri[160];
+static void resolve_uri(void);
+static void start_ws(void);
+
+static void client_task(void *arg)
+{
+    resolve_uri();
+    start_ws();
+    int64_t last_announce = 0;
+    int64_t down_since = 0;
+    unsigned losses = net_route_losses();
+    for (;;) {
+        /* the interface under the socket went away (cable pulled, Wi-Fi dropped): don't
+           wait for the pong timeout, reconnect now over whatever link is left */
+        unsigned l = net_route_losses();
+        if (l != losses) {
+            losses = l;
+            if (s_connected && net_up()) {
+                ESP_LOGW(TAG, "network route lost (now %s): reconnecting", net_active());
+                esp_websocket_client_stop(s_ws);
+                s_connected = false;
+                esp_websocket_client_start(s_ws);
+            }
+        }
+        /* found by mDNS and gone for a minute (server moved to another address?): look again */
+        if (!s_connected && strlen(CONFIG_MAST_SK_HOST) == 0) {
+            if (!down_since) down_since = now_ms();
+            if (now_ms() - down_since > 60000) {
+                esp_websocket_client_stop(s_ws);
+                resolve_uri();
+                esp_websocket_client_set_uri(s_ws, s_uri);
+                esp_websocket_client_start(s_ws);
+                down_since = 0;
+            }
+        } else {
+            down_since = 0;
+        }
+        if (s_connected && s_resubscribe) {
+            s_resubscribe = false;
+            send_subscriptions();
+            send_announce();   /* the plugin answers with this display's layout */
+            last_announce = now_ms();
+        }
+        if (s_connected && now_ms() - last_announce > ANNOUNCE_MS) {
+            send_announce();
+            last_announce = now_ms();
+        }
+        int page = s_page_to_send;
+        if (page >= 0) {
+            s_page_to_send = -1;
+            if (s_connected) {
+                cJSON *put;
+                cJSON *root = put_msg(P("page"), &put);
+                cJSON_AddNumberToObject(put, "value", page);
+                send_json(root);
+                cJSON_Delete(root);
+            }
+        }
+        ev_msg_t m;
+        while (xQueueReceive(s_evq, &m, 0) == pdTRUE) {
+            if (s_connected) send_event(&m);
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+/* ---------------------------------------------------- server address -- */
+
+/* Signal K announces itself as _signalk-ws._tcp; take the first IPv4 answer. */
+static bool discover(char *host, size_t n, int *port)
+{
+    mdns_result_t *res = NULL;
+    if (mdns_query_ptr("_signalk-ws", "_tcp", 3000, 4, &res) != ESP_OK || !res) return false;
+    bool found = false;
+    for (mdns_result_t *r = res; r && !found; r = r->next) {
+        for (mdns_ip_addr_t *a = r->addr; a && !found; a = a->next) {
+            if (a->addr.type == ESP_IPADDR_TYPE_V4) {
+                snprintf(host, n, IPSTR, IP2STR(&a->addr.u_addr.ip4));
+                *port = r->port ? r->port : 3000;
+                found = true;
+            }
+        }
+    }
+    mdns_query_results_free(res);
+    return found;
+}
+
+/* Fixed host from menuconfig, or wait for the network and find the server. */
+static void resolve_uri(void)
+{
+    if (strlen(CONFIG_MAST_SK_HOST) > 0) {
+        snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", CONFIG_MAST_SK_HOST, CONFIG_MAST_SK_PORT);
+        return;
+    }
+    static bool mdns_ready;
+    for (;;) {
+        if (net_up()) {
+            if (!mdns_ready) mdns_ready = mdns_init() == ESP_OK;
+            char host[40];
+            int port;
+            if (mdns_ready && discover(host, sizeof(host), &port)) {
+                snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", host, port);
+                ESP_LOGI(TAG, "found Signal K server by mDNS: %s:%d", host, port);
+                return;
+            }
+            ESP_LOGW(TAG, "no Signal K server found by mDNS yet");
+        }
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+}
+
+static void start_ws(void)
+{
+    static char headers[300];
+    headers[0] = 0;
+    if (strlen(CONFIG_MAST_SK_TOKEN) > 0) {
+        snprintf(headers, sizeof(headers), "Authorization: Bearer %s\r\n", CONFIG_MAST_SK_TOKEN);
+    }
+    esp_websocket_client_config_t cfg = {
+        .uri = s_uri,
+        .headers = headers[0] ? headers : NULL,
+        .buffer_size = 4096,
+        .task_stack = 8192,
+        .reconnect_timeout_ms = 3000,
+        .network_timeout_ms = 10000,
+        .ping_interval_sec = 10,
+        /* no pong for 20 s = dead link (the component default is much longer, so a pulled
+           cable or a dropped AP would freeze the values for minutes before reconnecting) */
+        .pingpong_timeout_sec = 20,
+    };
+    ESP_LOGI(TAG, "Signal K at %s", s_uri);
+    s_ws = esp_websocket_client_init(&cfg);
+    esp_websocket_register_events(s_ws, WEBSOCKET_EVENT_ANY, ws_event, NULL);
+    esp_websocket_client_start(s_ws);
+}
+
+void sk_client_start(void)
+{
+    xTaskCreate(client_task, "sk_tx", 8192, NULL, 5, NULL);
+}

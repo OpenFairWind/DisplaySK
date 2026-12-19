@@ -1,0 +1,171 @@
+import json, sys, time, urllib.request
+from playwright.sync_api import sync_playwright
+
+BASE = 'http://localhost:' + __import__('os').environ.get('SK_PORT', '3000')
+def state():
+    return json.load(urllib.request.urlopen(BASE + '/plugins/signalk-mast-display/api/state'))
+
+errors = []
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME') or None, args=['--no-sandbox'])
+    pg = b.new_page(viewport={'width': 1500, 'height': 900})
+    pg.on('pageerror', lambda e: errors.append(str(e)))
+    pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    pg.goto(BASE + '/signalk-mast-display/')
+    pg.wait_for_selector('.w')
+    time.sleep(2.5)                       # live values arrive
+    pg.screenshot(path='01_sail.png')
+
+    # select the TWA widget on the canvas
+    pg.click('.w[data-id="twa"]')
+    assert pg.locator('.inspector h2').inner_text() == 'twa'
+    pg.screenshot(path='02_select.png')
+
+    # wind page (free layout): drag the dial, resize it
+    pg.click('#sidebar .list >> nth=1 >> li >> nth=1')
+    pg.wait_for_selector('.w[data-id="awa"]')
+    box = pg.locator('.w[data-id="awa"]').bounding_box()
+    pg.mouse.move(box['x'] + 60, box['y'] + 60); pg.mouse.down()
+    pg.mouse.move(box['x'] + 80, box['y'] + 100, steps=8); pg.mouse.up()
+    S = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
+    print('dial after drag', S['x'], S['y'])
+    assert (S['x'], S['y']) != ('60', '70')
+    hl = pg.locator('.w[data-id="awa"] .handle'); hl.wait_for(state='visible')
+    handle = hl.bounding_box()
+    pg.mouse.move(handle['x'] + 5, handle['y'] + 5); pg.mouse.down()
+    pg.mouse.move(handle['x'] - 40, handle['y'] - 40, steps=6); pg.mouse.up()
+    S = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
+    print('dial after resize', S['w'], S['h'])
+    pg.screenshot(path='03_wind_drag.png')
+
+    # undo twice restores position and size
+    pg.click('#undo'); pg.click('#undo')
+    S = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
+    assert (S['x'], S['y'], S['w'], S['h']) == ('60', '70', '600', '600'), S
+    pg.click('#redo')
+
+    # add a page, switch it to grid, add widgets
+    pg.click('text=+ Page')
+    pg.select_option('.inspector select >> nth=0', 'grid')
+    pg.fill('.inspector input[type=number] >> nth=0', '2')
+    pg.fill('.inspector input[type=number] >> nth=1', '3')
+    for t in ['button', 'button', 'led', 'slider']:
+        pg.click(f'#palette button[title="Add a {t}"]')
+    # configure the first button as a toggle switch
+    pg.click('.w[data-id="button"]')
+    pg.fill('.inspector input >> nth=1', 'LIGHTS')           # text
+    pg.select_option('.inspector select >> nth=-2', 'put') if False else None
+    action = pg.locator('.inspector select', has=pg.locator('option[value=put]'))
+    action.select_option('put')
+    pg.fill('.inspector input[list=sk-paths] >> nth=-1', 'electrical.switches.deck.state')
+    pg.check('.inspector label:has-text("send the opposite") input')
+    pg.screenshot(path='04_grid_page.png')
+    src = pg.evaluate('MDL.print(window.__editor.cfg.layouts[0].doc)')
+    print([l for l in src.splitlines() if 'LIGHTS' in l])
+    assert 'put=electrical.switches.deck.state' in src and 'toggle' in src
+
+    # reorder in grid by dragging button2 onto button
+    # bounding_box() does not wait, and the canvas is redrawn after each change: wait first
+    w2, w1 = pg.locator('.w[data-id="button2"]'), pg.locator('.w[data-id="button"]')
+    w2.wait_for(state='visible'); w1.wait_for(state='visible')
+    a = w2.bounding_box(); bb = w1.bounding_box()
+    pg.mouse.move(a['x'] + 30, a['y'] + 30); pg.mouse.down()
+    pg.mouse.move(bb['x'] + 30, bb['y'] + 30, steps=10); pg.mouse.up()
+    order = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[2].widgets.map(w=>w.id)')
+    print('order after drag', order)
+    assert order[0] == 'button2'
+
+    # an invalid value shows an error banner, fixing it clears it
+    pg.click('.w[data-id="slider"]')
+    mn = pg.locator('.inspector .field:has(label[title=max]) input')
+    mn.fill('-5')
+    assert pg.locator('#compile-error').is_visible()
+    mn.fill('100')
+    assert not pg.locator('#compile-error').is_visible()
+
+    # save -> server -> displays get the new layout
+    pg.click('#save')
+    time.sleep(3)
+    st = state()
+    pages = [p['id'] for p in st['displays'][0]['pages']]
+    print('server pages', pages)
+    assert len(pages) == 5
+
+    # displays tab: detected display "cockpit" -> add, assign a new layout
+    pg.click('button[data-view=displays]')
+    pg.wait_for_selector('table.grid')
+    time.sleep(1)
+    pg.screenshot(path='05_displays_before.png')
+    pg.click('tr.detected:has(td b:text-is("cockpit")) button:has-text("Add")')
+    pg.click('button[data-view=layouts]')
+    pg.click('text=+ New')
+    pg.fill('#new-layout-name', 'Cockpit')
+    pg.select_option('#sidebar .row select', 'landscape')
+    pg.click('#sidebar button:has-text("Create")')
+    time.sleep(0.5)
+    L = pg.evaluate('MDL.compile(window.__editor.cfg.layouts.find(l=>l.id==="cockpit").doc).layout')
+    assert (L['w'], L['h'], L['orientation']) == (1280, 720, 'landscape'), (L['w'], L['h'])
+    pg.screenshot(path='08_landscape_layout.png')
+    pg.click('button[data-view=displays]')
+    row = pg.locator("tr:has(td b:text-is(\"cockpit\"))")
+    row.locator('select').first.select_option('cockpit')
+    row.locator('select').nth(1).select_option('flip')      # mounted upside down
+    pg.click('#save'); time.sleep(3)
+    st = state()
+    disp = {d['id']: d for d in st['displays']}
+    print({k: (v['layout'], v['online'], v['configured']) for k, v in disp.items()})
+    assert disp['cockpit']['layout'] == 'cockpit' and disp['cockpit']['configured']
+    assert disp['cockpit']['orientation'] == 'landscape' and disp['cockpit']['flip'] and disp['cockpit']['rot'] == 180
+    assert disp['mast']['orientation'] == 'portrait' and disp['mast']['rot'] == 90
+    time.sleep(1)
+    log = open('cockpit.log').read().strip().splitlines()
+    last_cfg = [l for l in log if '.config' in l][-1]
+    print('cockpit receives:', last_cfg)
+    assert '1280x720 rot 180' in last_cfg
+    # live page control
+    pg.locator('tr:has(td b:text-is("mast")) button[title="Next page"]').click()
+    time.sleep(1)
+    pg.click('#tabs button[data-view=displays]')
+    time.sleep(1)
+    pg.screenshot(path='06_displays_after.png')
+    assert state()['displays'][0]['page'] == 1
+
+    # switch the default layout to landscape: free pages are scaled; undo restores
+    pg.click('button[data-view=layouts]')
+    pg.click('#sidebar .list >> nth=0 >> li >> nth=0')
+    pg.click('text=Screen, swipe & colors')
+    pg.select_option('.inspector select >> nth=0', 'landscape')
+    time.sleep(0.5)
+    L = pg.evaluate('window.__editor.compiled.layout')
+    assert (L['w'], L['h']) == (1280, 720)
+    dial = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
+    print('dial in landscape', dial['x'], dial['y'], dial['w'], dial['h'])
+    assert int(dial['w']) == int(dial['h']) and int(dial['x']) + int(dial['w']) <= 1280 and int(dial['y']) + int(dial['h']) <= 720
+    pg.click('#sidebar .list >> nth=1 >> li >> nth=1')
+    time.sleep(0.5)
+    pg.screenshot(path='09_switched_landscape.png')
+    pg.click('#undo')
+    assert pg.evaluate('window.__editor.compiled.layout.w') == 720
+
+    # source view round trip (on the default layout)
+    pg.click('button[data-view=layouts]')
+    pg.click('#sidebar .list >> nth=0 >> li >> nth=0')
+    pg.click('button[data-view=source]')
+    txt = pg.input_value('#source')
+    assert txt.startswith('display') or txt.startswith('page')
+    pg.fill('#source', txt.replace('label=BSP', 'label=SPEED'))
+    pg.click('#source-apply')
+    pg.click('button[data-view=layouts]')
+    pg.click('#sidebar .list >> nth=0 >> li >> nth=0')
+    pg.click('#sidebar .list >> nth=1 >> li >> nth=0')
+    time.sleep(0.5)
+    assert 'SPEED' in pg.locator('.w[data-id="bsp"]').inner_text()
+    pg.check('#preview-night')
+    pg.click('#sidebar .list >> nth=1 >> li >> nth=3')
+    time.sleep(0.5)
+    pg.screenshot(path='07_night_boat.png')
+    b.close()
+
+print('JS errors:', errors)
+assert not [e for e in errors if 'favicon' not in e]
+print('E2E PASSED')

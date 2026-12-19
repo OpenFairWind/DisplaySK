@@ -1,0 +1,668 @@
+/*
+ * signalk-mast-display
+ *
+ * Serves any number of ESP32-P4 touch displays from one Signal K server.
+ * Each display has an id (set in its firmware) and shows one layout from the
+ * layout library. Layouts are written in MDL (Mast Display Language) or with
+ * the visual editor web app shipped in public/.
+ *
+ * Per display <id>:
+ *   server -> display (deltas)
+ *     displays.<id>.config     compiled layout JSON (v2)
+ *     displays.<id>.page       current page index
+ *     displays.<id>.night      night palette on/off
+ *     displays.<id>.command    {seq, cmds:[{id, prop, value}]}
+ *   display -> server (PUT)
+ *     displays.announce        {id, fw, w, h, touch, board, net, rssi}   on connect + every minute
+ *     displays.<id>.event      {page, id, event, value?}  touch events
+ *     displays.<id>.page       page index after a swipe / goto
+ *   anyone -> server (PUT)
+ *     displays.<id>.page | night | command
+ *
+ * Remote control (Display Remote web app, Node-RED, KIP…), standard Signal K,
+ * no admin rights needed (PUT needs a user with write access):
+ *     displays.list         [{id, name, online, orientation, page, pageId, pages:[{id,title}]}]
+ *     displays.scenes       [{id, name, icon, pages:{displayId: pageId}}]   PUT: replace all
+ *     displays.scene        PUT a scene id or name -> every display jumps to its page
+ *     displays.activeScene  {id, name, time, skipped}  last scene applied
+ *
+ * REST API for the editor (admin only when security is on):
+ *   GET  /plugins/signalk-mast-display/api/state
+ *   PUT  /plugins/signalk-mast-display/api/config
+ *   POST /plugins/signalk-mast-display/api/compile
+ *   POST /plugins/signalk-mast-display/api/displays/:id/(page|night|command)
+ */
+
+const fs = require('fs')
+const path = require('path')
+const mdl = require('./public/mdl.js')
+
+const DEFAULT_MDL = fs.readFileSync(path.join(__dirname, 'examples', 'default.mdl'), 'utf8')
+const PROPS = ['text', 'color', 'bg', 'visible', 'value']
+const DISPLAY_ID = /^[a-z0-9_]{1,15}$/
+const RESERVED_IDS = ['announce', 'list', 'scene', 'scenes', 'activescene', 'all']
+const SCENE_ID = /^[a-z0-9_-]{1,24}$/
+const LAYOUT_ID = /^[a-z0-9_-]{1,24}$/
+const ONLINE_MS = 150 * 1000
+const VERSION = require('./package.json').version
+
+module.exports = function (app) {
+  const plugin = {
+    id: 'signalk-mast-display',
+    name: 'Mast Display',
+    description: 'Touch displays (ESP32-P4) with pages and widgets: layouts, events and commands over Signal K'
+  }
+
+  /* state that survives plugin restarts (saving from the editor restarts the plugin) */
+  const pageOf = {}            // display id -> page index
+  const status = {}            // display id -> {lastSeen, fw, w, h, touch}
+  let night = false
+
+  /* per-run state */
+  let cfg = null               // normalised configuration
+  let compiled = {}            // layout id -> compile result
+  let layoutErrors = {}        // layout id -> message
+  let handled = new Set()      // display ids with PUT handlers in this run
+  let timers = []
+  let unsubs = []
+  let restartPlugin = null
+
+  plugin.schema = {
+    type: 'object',
+    description: 'Use the "Mast Display Editor" web app (Webapps menu) to edit displays, layouts, pages and widgets visually.',
+    properties: {
+      nightMode: { type: 'string', title: 'Night palette', enum: ['auto', 'day', 'night'], default: 'auto', description: 'auto follows environment.mode (signalk-derived-data)' },
+      displays: {
+        type: 'array',
+        title: 'Displays',
+        items: {
+          type: 'object',
+          required: ['id', 'layout'],
+          properties: {
+            id: { type: 'string', title: 'Display id (as set in the firmware)', pattern: '^[a-z0-9_]{1,15}$' },
+            name: { type: 'string', title: 'Name' },
+            layout: { type: 'string', title: 'Layout id' },
+            flip: { type: 'boolean', title: 'Mounted upside down (rotate 180°)', default: false },
+            autoCycleSeconds: { type: 'number', title: 'Auto-cycle pages every N seconds (0 = off)', default: 0 }
+          }
+        }
+      },
+      scenes: {
+        type: 'array',
+        title: 'Scenes (edit them in the Display Remote web app)',
+        items: {
+          type: 'object',
+          required: ['id', 'name'],
+          properties: {
+            id: { type: 'string', title: 'Scene id', pattern: '^[a-z0-9_-]{1,24}$' },
+            name: { type: 'string', title: 'Name' },
+            icon: { type: 'string', title: 'Icon (emoji)' },
+            pages: { type: 'object', title: 'Display id -> page id', additionalProperties: { type: 'string' } }
+          }
+        }
+      },
+      layouts: {
+        type: 'array',
+        title: 'Layouts',
+        items: {
+          type: 'object',
+          required: ['id', 'mdl'],
+          properties: {
+            id: { type: 'string', title: 'Layout id', pattern: '^[a-z0-9_-]{1,24}$' },
+            name: { type: 'string', title: 'Name' },
+            mdl: { type: 'string', title: 'MDL' }
+          }
+        }
+      }
+    }
+  }
+  plugin.uiSchema = { layouts: { items: { mdl: { 'ui:widget': 'textarea', 'ui:options': { rows: 20 } } } } }
+
+  /* ----------------------------------------------------------- config -- */
+
+  // v0.1/v0.2 single-display settings become layout "default" on display "mast"
+  function normalise (opts = {}) {
+    let layouts = Array.isArray(opts.layouts) ? opts.layouts.filter(l => l && l.id) : []
+    let displays = Array.isArray(opts.displays) ? opts.displays.filter(d => d && d.id) : []
+    if (layouts.length === 0) {
+      let src = DEFAULT_MDL
+      try {
+        if (opts.layoutFile) src = fs.readFileSync(opts.layoutFile, 'utf8')
+        else if (opts.layout && opts.layout.trim()) src = opts.layout
+        else if (Array.isArray(opts.pages) && opts.pages.length) src = mdl.fromSimplePages(opts.pages)
+      } catch (e) {
+        app.error(`cannot read layout: ${e.message}`)
+      }
+      layouts = [{ id: 'default', name: 'Default', mdl: src }]
+    }
+    if (displays.length === 0) {
+      displays = [{ id: 'mast', name: 'Mast', layout: layouts[0].id, autoCycleSeconds: opts.autoCycleSeconds || 0 }]
+    }
+    return {
+      scenes: normaliseScenes(opts.scenes),
+      nightMode: ['auto', 'day', 'night'].includes(opts.nightMode) ? opts.nightMode : 'auto',
+      layouts: layouts.map(l => ({ id: l.id, name: l.name || l.id, mdl: String(l.mdl || '') })),
+      displays: displays.map(d => ({ id: d.id, name: d.name || d.id, layout: d.layout || layouts[0].id, flip: d.flip === true, autoCycleSeconds: d.autoCycleSeconds > 0 ? d.autoCycleSeconds : 0 }))
+    }
+  }
+
+  function normaliseScenes (list) {
+    return (Array.isArray(list) ? list : []).filter(sc => sc && sc.id).map(sc => ({
+      id: String(sc.id),
+      name: String(sc.name || sc.id).slice(0, 40),
+      icon: sc.icon ? String(sc.icon).slice(0, 8) : '',
+      pages: Object.fromEntries(Object.entries(sc.pages || {}).filter(([k, v]) => typeof v === 'string' && v).map(([k, v]) => [k, v]))
+    }))
+  }
+
+  function validateScenes (list) {
+    const errors = []
+    if (!Array.isArray(list)) return [{ where: 'scenes', message: 'must be an array' }]
+    if (list.length > 50) errors.push({ where: 'scenes', message: 'max 50 scenes' })
+    const ids = new Set()
+    for (const sc of list) {
+      const w = `scene ${sc && sc.id}`
+      if (!sc || typeof sc !== 'object') { errors.push({ where: 'scenes', message: 'each scene must be an object' }); continue }
+      if (!SCENE_ID.test(sc.id || '')) errors.push({ where: w, message: 'id: a-z, 0-9, _ and -, max 24' })
+      else if (ids.has(sc.id)) errors.push({ where: w, message: 'duplicate scene id' })
+      ids.add(sc.id)
+      if (!sc.name || typeof sc.name !== 'string') errors.push({ where: w, message: 'name is required' })
+      if (sc.pages !== undefined && (typeof sc.pages !== 'object' || Array.isArray(sc.pages))) errors.push({ where: w, message: 'pages must be {displayId: pageId}' })
+      for (const [k, v] of Object.entries(sc.pages || {})) {
+        if (!DISPLAY_ID.test(k)) errors.push({ where: w, message: `bad display id "${k}"` })
+        if (typeof v !== 'string') errors.push({ where: w, message: `page for ${k} must be a page id` })
+      }
+    }
+    return errors
+  }
+
+  // full check before saving; returns a list of {where, message}
+  function validate (c) {
+    const errors = []
+    if (!c || !Array.isArray(c.layouts) || !Array.isArray(c.displays)) return [{ where: 'config', message: 'layouts and displays must be arrays' }]
+    if (c.layouts.length === 0) errors.push({ where: 'layouts', message: 'at least one layout is needed' })
+    const lids = new Set()
+    for (const l of c.layouts) {
+      if (!LAYOUT_ID.test(l.id || '')) errors.push({ where: `layout ${l.id}`, message: 'id: a-z, 0-9, _ and -, max 24' })
+      else if (lids.has(l.id)) errors.push({ where: `layout ${l.id}`, message: 'duplicate layout id' })
+      lids.add(l.id)
+      try {
+        mdl.compile(l.mdl || '')
+      } catch (e) {
+        errors.push({ where: `layout ${l.id}`, layout: l.id, message: e.message })
+      }
+    }
+    const dids = new Set()
+    for (const d of c.displays) {
+      if (!DISPLAY_ID.test(d.id || '')) errors.push({ where: `display ${d.id}`, message: 'id: a-z, 0-9 and _, max 15' })
+      else if (RESERVED_IDS.includes(d.id)) errors.push({ where: `display ${d.id}`, message: `"${d.id}" is reserved, choose another id` })
+      else if (dids.has(d.id)) errors.push({ where: `display ${d.id}`, message: 'duplicate display id' })
+      dids.add(d.id)
+      if (!lids.has(d.layout)) errors.push({ where: `display ${d.id}`, message: `layout "${d.layout}" does not exist` })
+      if (d.flip !== undefined && typeof d.flip !== 'boolean') errors.push({ where: `display ${d.id}`, message: 'flip must be true or false' })
+    }
+    if (c.nightMode !== undefined && !['auto', 'day', 'night'].includes(c.nightMode)) errors.push({ where: 'nightMode', message: 'auto, day or night' })
+    if (c.scenes !== undefined) errors.push(...validateScenes(c.scenes))
+    return errors
+  }
+
+  function compileAll () {
+    compiled = {}
+    layoutErrors = {}
+    for (const l of cfg.layouts) {
+      try {
+        compiled[l.id] = mdl.compile(l.mdl)
+      } catch (e) {
+        layoutErrors[l.id] = e.message
+        compiled[l.id] = mdl.compile(DEFAULT_MDL)
+      }
+    }
+  }
+
+  /* --------------------------------------------------------- displays -- */
+
+  function publish (p, value) {
+    app.handleMessage(plugin.id, { updates: [{ values: [{ path: p, value }] }] })
+  }
+
+  function displayCfg (id) { return cfg.displays.find(d => d.id === id) }
+  // unknown displays that announce themselves get the first layout until configured
+  function layoutIdOf (id) { const d = displayCfg(id); return d ? d.layout : cfg.layouts[0].id }
+  function compiledOf (id) { return compiled[layoutIdOf(id)] }
+  function known (id) { return !!displayCfg(id) || !!status[id] }
+
+  function pageIndex (id, v) {
+    const pages = compiledOf(id).layout.pages
+    const n = pages.length
+    const cur = pageOf[id] || 0
+    if (v === 'next') return (cur + 1) % n
+    if (v === 'prev') return (cur - 1 + n) % n
+    if (Number.isInteger(v) && v >= 0 && v < n) return v
+    if (typeof v === 'string') {
+      const i = pages.findIndex(p => p.id === v)
+      if (i >= 0) return i
+      if (/^\d+$/.test(v) && +v < n) return +v
+    }
+    return -1
+  }
+
+  function setPage (id, v) {
+    const i = pageIndex(id, v)
+    if (i < 0) return false
+    pageOf[id] = i
+    publish(`displays.${id}.page`, i)
+    publishList()
+    return true
+  }
+
+  function setNight (v) {
+    night = !!v
+    for (const id of activeIds()) publish(`displays.${id}.night`, night)
+    publishList()
+  }
+
+  /* --------------------------------------------- remote control: list -- */
+
+  function isOnline (id) { return !!status[id] && Date.now() - status[id].lastSeen < ONLINE_MS }
+
+  function listValue () {
+    return activeIds().map(id => {
+      const d = displayCfg(id)
+      const L = compiledOf(id).layout
+      const page = Math.min(pageOf[id] || 0, L.pages.length - 1)
+      return {
+        id,
+        name: d ? d.name : id,
+        configured: !!d,
+        online: isOnline(id),
+        orientation: L.h > L.w ? 'portrait' : 'landscape',
+        layout: layoutIdOf(id),
+        page,
+        pageId: L.pages[page].id,
+        pages: L.pages.map(p => ({ id: p.id, title: p.title })),
+        net: status[id] ? status[id].net : undefined,
+        rssi: status[id] ? status[id].rssi : undefined,
+        night
+      }
+    })
+  }
+
+  let lastList = ''
+  function publishList (force) {
+    if (!cfg) return
+    const v = listValue()
+    const j = JSON.stringify(v)
+    if (!force && j === lastList) return
+    lastList = j
+    publish('displays.list', v)
+  }
+
+  /* -------------------------------------------- remote control: scenes -- */
+
+  let activeScene = null
+
+  function publishScenes () {
+    publish('displays.scenes', cfg.scenes)
+  }
+
+  function findScene (v) {
+    if (typeof v !== 'string') return null
+    const key = v.trim().toLowerCase()
+    return cfg.scenes.find(sc => sc.id === key) || cfg.scenes.find(sc => sc.name.toLowerCase() === key) || null
+  }
+
+  // every display in the scene jumps to its page; unknown displays/pages are reported, not fatal
+  function applyScene (v) {
+    const sc = findScene(v)
+    if (!sc) throw new Error(`unknown scene "${v}"`)
+    const skipped = []
+    let applied = 0
+    for (const [id, pageId] of Object.entries(sc.pages)) {
+      if (!known(id)) { skipped.push(`${id}: display unknown`); continue }
+      if (!compiledOf(id).layout.pages.some(p => p.id === pageId)) { skipped.push(`${id}: no page "${pageId}" in its layout`); continue }
+      setPage(id, pageId)
+      applied++
+    }
+    activeScene = { id: sc.id, name: sc.name, time: new Date().toISOString(), applied, skipped }
+    publish('displays.activeScene', activeScene)
+    return activeScene
+  }
+
+  function saveScenes (list) {
+    const errors = validateScenes(list)
+    if (errors.length) throw new Error(errors.map(e => `${e.where}: ${e.message}`).join('; '))
+    cfg.scenes = normaliseScenes(list)
+    publishScenes()
+    // persist without restarting: scenes do not change what the displays show
+    const toSave = Object.assign({}, cfg)
+    app.savePluginOptions(toSave, err => { if (err) app.error(`cannot save scenes: ${err}`) })
+  }
+
+  /* Rotation the display applies to its landscape HDMI panel:
+     portrait layouts turn it by 90°, "upside down" mounting adds 180°. */
+  function rotOf (id) {
+    const L = compiledOf(id).layout
+    const d = displayCfg(id)
+    return ((L.h > L.w ? 90 : 0) + (d && d.flip ? 180 : 0)) % 360
+  }
+
+  // how the layout fits the panel the display reported (native size, e.g. 1280x720)
+  function fitOf (id) {
+    const s = status[id]
+    if (!s || !s.w || !s.h) return null
+    const L = compiledOf(id).layout
+    const portrait = L.h > L.w
+    const sw = portrait ? Math.min(s.w, s.h) : Math.max(s.w, s.h)
+    const sh = portrait ? Math.max(s.w, s.h) : Math.min(s.w, s.h)
+    if (sw === L.w && sh === L.h) return 'exact'
+    return L.w <= sw && L.h <= sh ? 'smaller' : 'larger'
+  }
+
+  function publishDisplay (id) {
+    const c = compiledOf(id)
+    if ((pageOf[id] || 0) >= c.layout.pages.length) pageOf[id] = 0
+    publish(`displays.${id}.config`, Object.assign({}, c.layout, { rot: rotOf(id) }))
+    publish(`displays.${id}.page`, pageOf[id] || 0)
+    publish(`displays.${id}.night`, night)
+  }
+
+  function activeIds () {
+    const ids = new Set(cfg.displays.map(d => d.id))
+    for (const [id, s] of Object.entries(status)) if (Date.now() - s.lastSeen < 10 * ONLINE_MS) ids.add(id)
+    return [...ids]
+  }
+
+  function seen (id, info) {
+    status[id] = Object.assign(status[id] || {}, info || {}, { lastSeen: Date.now() })
+  }
+
+  /* ---------------------------------------------- commands to display -- */
+
+  // "sog.text=\"hi\"; dpt.visible=0; page wind; night on"
+  function parseCommands (id, input) {
+    const list = []
+    const items = typeof input === 'string'
+      ? input.split(/[;\n]/).map(s => s.trim()).filter(Boolean)
+      : (Array.isArray(input) ? input : [input])
+    for (const it of items) {
+      if (typeof it === 'object' && it) {
+        for (const prop of PROPS) if (prop in it) list.push({ id: it.id, prop, value: it[prop] })
+        if ('page' in it) list.push({ page: it.page })
+        if ('night' in it) list.push({ night: it.night })
+        continue
+      }
+      let m
+      if ((m = /^page\s+(\S+)$/i.exec(it))) { list.push({ page: m[1] }); continue }
+      if ((m = /^night\s+(on|off|1|0|true|false)$/i.exec(it))) { list.push({ night: /^(on|1|true)$/i.test(m[1]) }); continue }
+      if ((m = /^([A-Za-z_]\w*)\.(\w+)\s*=\s*(.*)$/.exec(it))) {
+        let v = m[3].trim()
+        if (/^".*"$/.test(v)) v = v.slice(1, -1)
+        else if (v !== '' && Number.isFinite(Number(v))) v = Number(v)
+        list.push({ id: m[1], prop: m[2], value: v })
+        continue
+      }
+      throw new Error(`cannot parse command "${it}"`)
+    }
+    const ids = new Set(compiledOf(id).layout.pages.flatMap(p => p.widgets.map(w => w.id)))
+    for (const c of list) {
+      if (c.prop === undefined) continue
+      if (!ids.has(c.id)) throw new Error(`unknown widget "${c.id}"`)
+      if (!PROPS.includes(c.prop)) throw new Error(`unknown property "${c.prop}" (${PROPS.join(', ')})`)
+      if (c.prop === 'visible') c.value = !['0', 'false', 'off', 0, false].includes(c.value)
+      if (c.prop === 'value' && typeof c.value !== 'number') throw new Error(`${c.id}.value must be a number (Signal K units)`)
+      if (c.prop === 'text') c.value = String(c.value).slice(0, 31)
+    }
+    return list
+  }
+
+  function runCommands (id, input) {
+    const list = parseCommands(id, input)
+    const toDisplay = []
+    for (const c of list) {
+      if (c.page !== undefined) { if (!setPage(id, c.page)) throw new Error(`unknown page "${c.page}"`) } else if (c.night !== undefined) setNight(c.night)
+      else toDisplay.push({ id: c.id, prop: c.prop, value: c.value })
+    }
+    if (toDisplay.length) publish(`displays.${id}.command`, { seq: Date.now(), cmds: toDisplay })
+    return list.length
+  }
+
+  /* ----------------------------------------------- events from display -- */
+
+  function currentValue (p) {
+    const node = app.getSelfPath && app.getSelfPath(p)
+    return node && typeof node === 'object' && 'value' in node ? node.value : node
+  }
+
+  async function handleEvent (id, ev) {
+    if (!ev || typeof ev !== 'object' || typeof ev.id !== 'string' || typeof ev.event !== 'string') {
+      throw new Error('event must be {page, id, event, value?}')
+    }
+    seen(id)
+    publish(`displays.${id}.event`, { display: id, page: ev.page, id: ev.id, event: ev.event, value: ev.value, time: new Date().toISOString() })
+
+    const a = compiledOf(id).actions[ev.id]
+    if (!a || !(ev.event in a.triggers)) return
+    let value = a.triggers[ev.event]
+    if (value === undefined) {
+      if (a.toggle) value = !currentValue(a.state)
+      else if (ev.value !== undefined) value = ev.value
+      else value = true
+    }
+    if (a.emit) publish(a.emit, value)
+    if (a.put) {
+      await new Promise(resolve => {
+        const done = reply => {
+          if (reply && reply.state === 'PENDING') return
+          if (reply && reply.statusCode && reply.statusCode >= 300) {
+            app.error(`PUT ${a.put}=${JSON.stringify(value)} failed: ${reply.message || reply.statusCode}`)
+          }
+          resolve()
+        }
+        try {
+          const r = app.putSelfPath(a.put, value, done)
+          if (r && r.state && r.state !== 'PENDING') done(r)
+          else if (r && typeof r.then === 'function') r.then(done, e => { app.error(`PUT ${a.put}: ${e.message}`); resolve() })
+        } catch (e) {
+          app.error(`PUT ${a.put} failed: ${e.message}`)
+          resolve()
+        }
+      })
+    }
+  }
+
+  /* ----------------------------------------------------- PUT handlers -- */
+
+  const ok = { state: 'COMPLETED', statusCode: 200 }
+  const bad = (msg, code = 400) => ({ state: 'COMPLETED', statusCode: code, message: msg })
+
+  function ensureHandlers (id) {
+    if (handled.has(id)) return
+    handled.add(id)
+    const ctx = 'vessels.self'
+    const base = `displays.${id}`
+    const gone = () => !known(id)
+    app.registerPutHandler(ctx, `${base}.page`, (c, p, v) => {
+      if (gone()) return bad('unknown display', 404)
+      seen(id)
+      return setPage(id, v) ? ok : bad('page index, page id, "next" or "prev"')
+    })
+    app.registerPutHandler(ctx, `${base}.night`, (c, p, v) => { setNight(v); return ok })
+    app.registerPutHandler(ctx, `${base}.command`, (c, p, v) => {
+      if (gone()) return bad('unknown display', 404)
+      try { runCommands(id, v); return ok } catch (e) { return bad(e.message) }
+    })
+    app.registerPutHandler(ctx, `${base}.event`, (c, p, v, cb) => {
+      if (gone()) return bad('unknown display', 404)
+      handleEvent(id, v).then(() => cb(ok), e => cb(bad(e.message)))
+      return { state: 'PENDING' }
+    })
+  }
+
+  function announce (v) {
+    if (!v || typeof v !== 'object' || !DISPLAY_ID.test(v.id || '')) return bad('announce needs {id} (a-z, 0-9, _)')
+    if (RESERVED_IDS.includes(v.id)) return bad(`display id "${v.id}" is reserved`)
+    const fresh = !status[v.id]
+    seen(v.id, {
+      fw: typeof v.fw === 'string' ? v.fw.slice(0, 40) : undefined,
+      w: Number.isFinite(v.w) ? v.w : undefined,
+      h: Number.isFinite(v.h) ? v.h : undefined,
+      touch: typeof v.touch === 'boolean' ? v.touch : undefined,
+      board: typeof v.board === 'string' ? v.board.slice(0, 48) : undefined,
+      net: ['ethernet', 'wifi', 'none'].includes(v.net) ? v.net : undefined,
+      rssi: Number.isFinite(v.rssi) ? v.rssi : undefined
+    })
+    if (fresh && !displayCfg(v.id)) app.debug && app.debug(`new display "${v.id}" shows layout ${layoutIdOf(v.id)}`)
+    ensureHandlers(v.id)
+    publishDisplay(v.id)
+    publishList()
+    updateStatus()
+    return ok
+  }
+
+  function updateStatus () {
+    if (!app.setPluginStatus) return
+    const online = activeIds().filter(id => status[id] && Date.now() - status[id].lastSeen < ONLINE_MS).length
+    const errs = Object.keys(layoutErrors)
+    const msg = `${cfg.displays.length} display(s), ${online} online, ${cfg.layouts.length} layout(s)`
+    if (errs.length && app.setPluginError) app.setPluginError(`${msg} - error in layout ${errs[0]}: ${layoutErrors[errs[0]]}`)
+    else app.setPluginStatus(msg)
+  }
+
+  /* ------------------------------------------------------------- REST -- */
+
+  function stateJson () {
+    const ids = [...new Set([...cfg.displays.map(d => d.id), ...Object.keys(status)])]
+    return {
+      version: VERSION,
+      night,
+      config: cfg,
+      activeScene,
+      layoutErrors,
+      displays: ids.map(id => {
+        const d = displayCfg(id)
+        const s = status[id] || {}
+        const c = compiledOf(id)
+        return {
+          id,
+          name: d ? d.name : id,
+          configured: !!d,
+          layout: layoutIdOf(id),
+          orientation: c.layout.h > c.layout.w ? 'portrait' : 'landscape',
+          size: [c.layout.w, c.layout.h],
+          flip: d ? d.flip : false,
+          rot: rotOf(id),
+          fit: fitOf(id),
+          autoCycleSeconds: d ? d.autoCycleSeconds : 0,
+          online: !!s.lastSeen && Date.now() - s.lastSeen < ONLINE_MS,
+          lastSeen: s.lastSeen ? new Date(s.lastSeen).toISOString() : null,
+          fw: s.fw,
+          w: s.w,
+          h: s.h,
+          touch: s.touch,
+          board: s.board,
+          net: s.net,
+          rssi: s.rssi,
+          page: pageOf[id] || 0,
+          pages: c.layout.pages.map(p => ({ id: p.id, title: p.title }))
+        }
+      })
+    }
+  }
+
+  plugin.registerWithRouter = function (router) {
+    const body = req => req.body || {}
+    const need = res => { if (!cfg) { res.status(503).json({ error: 'plugin not started' }); return true } return false }
+
+    router.get('/api/state', (req, res) => { if (!need(res)) res.json(stateJson()) })
+    router.get('/api/example', (req, res) => res.type('text/plain').send(DEFAULT_MDL))
+
+    router.post('/api/compile', (req, res) => {
+      try {
+        const r = mdl.compile(String(body(req).mdl || ''))
+        res.json({ ok: true, layout: r.layout, warnings: r.warnings, paths: r.paths })
+      } catch (e) {
+        res.json({ ok: false, error: e.message })
+      }
+    })
+
+    router.put('/api/config', (req, res) => {
+      if (need(res)) return
+      const next = Object.assign({}, body(req))
+      if (next.scenes === undefined) next.scenes = cfg.scenes   // the layout editor does not edit scenes
+      const errors = validate(next)
+      if (errors.length) return res.status(400).json({ ok: false, errors })
+      const clean = normalise(next)
+      res.json({ ok: true })
+      // restart applies the new configuration (handlers, timers, publication)
+      if (restartPlugin) restartPlugin(clean)
+      else app.savePluginOptions(clean, () => { plugin.stop(); plugin.start(clean) })
+    })
+
+    router.post('/api/displays/:id/:what', (req, res) => {
+      if (need(res)) return
+      const { id, what } = req.params
+      if (!known(id)) return res.status(404).json({ ok: false, error: 'unknown display' })
+      const v = body(req).value
+      try {
+        if (what === 'page') { if (!setPage(id, v)) throw new Error('bad page') } else if (what === 'night') setNight(v)
+        else if (what === 'command') runCommands(id, v)
+        else return res.status(404).json({ ok: false, error: 'unknown action' })
+        res.json({ ok: true })
+      } catch (e) {
+        res.status(400).json({ ok: false, error: e.message })
+      }
+    })
+  }
+
+  /* -------------------------------------------------------- lifecycle -- */
+
+  plugin.start = function (opts, restart) {
+    restartPlugin = typeof restart === 'function' ? restart : null
+    cfg = normalise(opts)
+    compileAll()
+    handled = new Set()
+    if (cfg.nightMode !== 'auto') night = cfg.nightMode === 'night'
+
+    app.registerPutHandler('vessels.self', 'displays.announce', (c, p, v) => announce(v))
+    app.registerPutHandler('vessels.self', 'displays.scene', (c, p, v) => {
+      try {
+        const r = applyScene(v)
+        return r.applied || !r.skipped.length ? ok : bad(`nothing applied: ${r.skipped.join('; ')}`)
+      } catch (e) { return bad(e.message, 404) }
+    })
+    app.registerPutHandler('vessels.self', 'displays.scenes', (c, p, v) => {
+      try { saveScenes(v); return ok } catch (e) { return bad(e.message) }
+    })
+    for (const id of activeIds()) {
+      ensureHandlers(id)
+      publishDisplay(id)
+    }
+
+    if (cfg.nightMode === 'auto' && app.streambundle) {
+      unsubs.push(app.streambundle.getSelfStream('environment.mode').onValue(mode => {
+        const n = mode === 'night'
+        if (n !== night) setNight(n)
+      }))
+    }
+    for (const d of cfg.displays) {
+      if (d.autoCycleSeconds) timers.push(setInterval(() => setPage(d.id, 'next'), d.autoCycleSeconds * 1000))
+    }
+    timers.push(setInterval(() => { for (const id of activeIds()) publishDisplay(id); publishList(true); publishScenes(); updateStatus() }, 30000))
+    timers.push(setInterval(() => publishList(), 5000))   // online/offline changes
+    publishList(true)
+    publishScenes()
+    if (activeScene) publish('displays.activeScene', activeScene)
+    updateStatus()
+  }
+
+  plugin.stop = function () {
+    timers.forEach(clearInterval)
+    timers = []
+    unsubs.forEach(u => typeof u === 'function' && u())
+    unsubs = []
+  }
+
+  // for tests
+  plugin._state = () => stateJson()
+  return plugin
+}

@@ -1,0 +1,278 @@
+# Mast display: ESP32-P4-PC + Signal K
+
+[![CI](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenFairWind/DisplaySK/actions/workflows/ci.yml)
+
+A portrait or landscape, touch-enabled mast display that works like a Nextion display, but runs over Signal K:
+
+* **Pages and widgets** are designed in a **visual editor** (a Signal K web app) or written in a small text language, [MDL](MDL.md), and change at runtime.
+* **Several displays** (mast, helm, cockpit…) can share one Signal K server. Each one has its own layout and current page.
+* **Remote control and scenes**: a second web app, **Display Remote**, shows every display with its pages and the page it shows now. From your phone you can switch any display to any page, or apply a named **scene** (anchoring, sailing, starting…) that sets several displays in one tap.
+* **Portrait or landscape**: each layout is one or the other, and the display rotates itself to match. A display can also be marked as mounted upside down.
+* **Swipe** to change pages. **Touch** buttons, sliders and other active widgets.
+* **Touch events** go back to Signal K, and the plugin can turn them into PUTs (switches, autopilot) or deltas.
+* **Commands** from Signal K can change widget text, colors, visibility and the current page.
+
+```
+ Signal K server (Pi, below deck)                Mast, helm, cockpit…
+ ┌──────────────────────────────┐   Cat6 + PoE+   ┌──────────────────────────────┐
+ │ signalk-mast-display plugin  │ ─────────────── │ PoE+ splitter (isolated)     │
+ │  editor web app, MDL → JSON  │  config, page,  │  12 V → Sailproof 10.1" HDMI │
+ │  events → PUT / deltas       │  night, command │  12→5 V → ESP32-P4-PC (USB-C)│
+ │  commands → display          │ ◀── events ──── │  USB touch → board USB port  │
+ └──────────────────────────────┘                 └──────────────────────────────┘
+```
+
+## Screens
+
+The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9.6) running in the host simulator, from the two example layouts. Regenerate them with `host-test/sim/figures.sh`.
+
+**Portrait** (`examples/default.mdl`, the layout new displays receive): Sail, Wind, Nav and Boat.
+
+![Portrait display, day palette](docs/display-portrait.png)
+
+![Portrait display, night palette](docs/display-portrait-night.png)
+
+**Landscape** (`examples/landscape.mdl`, e.g. a helm or nav-station display): Sail, Wind and Boat.
+
+![Landscape display, day palette](docs/display-landscape.png)
+
+![Landscape display, night palette](docs/display-landscape-night.png)
+
+*Day and night palettes. In the night palette everything is red on black, to keep night vision.*
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | How the system is built: components, deployment, firmware tasks, design decisions |
+| [docs/data-flow.md](docs/data-flow.md) | Every Signal K path and message, with sequence diagrams |
+| [docs/examples.md](docs/examples.md) | Worked examples: MDL source next to the rendered screens, commands, scenes, curl |
+| [docs/reproducibility.md](docs/reproducibility.md) | How to reproduce every test, figure and screenshot, and what is verified |
+| [MDL.md](MDL.md) | The layout language |
+| [docs/schemas/](docs/schemas/) | JSON Schemas of the layout document and the `displays.*` values |
+
+## 1. Signal K plugin and visual editor (`signalk-plugin/`)
+
+Install it on the Signal K server:
+
+```sh
+cd ~/.signalk
+npm install /path/to/signalk-plugin
+npm install /path/to/signalk-remote      # optional: the Display Remote web app
+sudo systemctl restart signalk
+```
+
+Enable **Mast Display** in Admin → Plugin Config. Then open **Webapps → Mast Display Editor**. If Signal K security is on, you need to be logged in as an administrator.
+
+![Mast Display Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
+
+The editor has three tabs.
+
+**Layouts** is where you build pages:
+
+* **Layouts**: a library of layouts. Create, duplicate, rename or delete them.
+* **Pages**: add, duplicate, reorder (▲▼) and delete pages. Each page uses one layout mode:
+  * **stack**: full-width rows
+  * **grid**: columns × rows
+  * **free**: absolute positions
+* **Widgets**: add them from the palette above the preview. Click a widget in the preview to edit it in the inspector on the right.
+  * **Free layout**: drag a widget to move it, and drag its corner to resize it (10 px snap, arrow keys to nudge).
+  * **Stack and grid**: drag a widget onto another one to reorder them.
+* **Inspector**:
+  * Signal K paths autocomplete from your server.
+  * Units, decimals and ranges.
+  * **Orientation** (portrait / landscape) is set per layout, under Screen settings or the layout's own settings. Switching it re-flows stack and grid pages and scales free pages. New layouts ask for an orientation and start with a page that suits it.
+  * Colors: a theme slot or a custom color.
+  * Touch section: which events are sent, the action (PUT a path or publish a delta, toggle, value or press/release values), and goto.
+* **Preview**: shows live Signal K values, or demo values. It has a **Night** palette preview, and errors appear in a banner as you type.
+* **Editing**: undo/redo (Ctrl+Z / Ctrl+Y), duplicate (Ctrl+D), Delete, save (Ctrl+S).
+
+![Grid page with touch widgets and the Touch section of the inspector](docs/screenshots/editor-touch-widgets.png)
+
+![A landscape layout in the editor](docs/screenshots/editor-landscape-layout.png)
+
+**Displays** lists every display:
+
+* Each display shows whether it's online, its firmware, and the layout assigned to it. Each layout is marked ▯ portrait or ▭ landscape.
+* **Mounted: normal / upside down** turns the display another 180°.
+* A warning appears if the layout doesn't match the panel's size (it is then centred, or clipped).
+* **Live page control** changes the page right away.
+* **Auto-cycle** switches pages on a timer.
+* The **night palette** setting applies to all displays.
+* A **command line** sends Nextion-style commands to a display.
+* New displays appear by themselves when they connect. Until you add them, they show the first layout.
+
+![Displays tab: three displays, one portrait, one landscape mounted upside down, one newly detected](docs/screenshots/editor-displays.png)
+
+**MDL source** shows the same layout as text ([MDL.md](MDL.md)). Edit it there and press Apply. Comments are not kept when the visual editor rewrites the text.
+
+**Save** checks every layout, stores the configuration and restarts the plugin. Every display then gets its layout within a second.
+
+### Remote control and scenes (`signalk-remote/`)
+
+**Display Remote** is a separate web app, made for a phone in the cockpit. It uses only standard Signal K paths and PUT requests, so crew users with write access can use it without administrator rights. See [signalk-remote/README.md](signalk-remote/README.md).
+
+<p>
+  <img src="docs/screenshots/remote-displays.png" width="230" alt="Display Remote: displays and pages">
+  <img src="docs/screenshots/remote-scene-applied.png" width="230" alt="Display Remote: scene applied">
+  <img src="docs/screenshots/remote-edit-scene.png" width="230" alt="Display Remote: creating a scene">
+  <img src="docs/screenshots/remote-night.png" width="230" alt="Display Remote: night palette">
+</p>
+
+*Display Remote on a phone: displays and their pages, the Anchoring scene applied, creating a scene, and the night palette.*
+
+* **Displays**: whether each display is online, its orientation, all its pages and the page it shows now. Tap a page to show it on that display.
+* **Scenes**: named display→page sets, for example ⚓ Anchoring, 🧭 Navigation, ⛵ Sailing, 🏁 Starting, ⬆️ Windward or ⬇️ Running. One tap applies a scene to every display.
+  * A scene stays highlighted while it still matches what the displays show.
+  * **Edit scenes** creates a scene from the pages shown now. You can rename, change, reorder and delete scenes.
+* **🌙**: switches the night palette on all displays.
+* Scenes are stored in the plugin's configuration. Saving from the layout editor keeps them.
+* The layout editor's top bar has a **Remote ↗** link to this app.
+
+| Signal K path | |
+|---|---|
+| `displays.list` | All displays: `{id, name, online, orientation, page, pageId, pages:[{id,title}], night}` |
+| `displays.scenes` | `[{id, name, icon, pages:{displayId: pageId}}]`. PUT the whole list to change them. |
+| `displays.scene` | PUT a scene id or name to apply it. Unknown displays or missing pages are skipped and reported. |
+| `displays.activeScene` | The last scene applied: `{id, name, time, applied, skipped}` |
+
+Because scenes and pages are plain Signal K paths, Node-RED, KIP buttons or WilhelmSK can use them too. For example, Node-RED could apply "Starting" five minutes before a race.
+
+### Multiple displays
+
+Every display runs the same firmware with its own **display id**, set in menuconfig (`mast`, `helm`, `cockpit`…). Each display:
+
+* uses its own `displays.<id>.*` paths,
+* keeps its own current page,
+* runs the actions of its own layout.
+
+| Signal K path | Direction | Value |
+|---|---|---|
+| `displays.announce` | display → (PUT) | `{id, fw, w, h, touch}` on connect and every minute. Shows the display as online in the editor. |
+| `displays.<id>.config` | → display | Compiled layout for this display |
+| `displays.<id>.page` | ↔ (PUT) | Page index. Also accepts a page id, `next` or `prev`. |
+| `displays.<id>.night` | ↔ (PUT) | Night palette (applies to all displays) |
+| `displays.<id>.command` | → display (PUT) | Nextion-style commands: `bsp.text="hi"; dpt.visible=0; page wind` |
+| `displays.<id>.event` | display → | Touch events `{display, page, id, event, value, time}`, re-published as deltas for Node-RED and others |
+
+### REST API (used by the editor)
+
+These routes are admin-only when security is on:
+
+* `GET /plugins/signalk-mast-display/api/state`
+* `PUT …/api/config`
+* `POST …/api/compile`
+* `POST …/api/displays/<id>/page|night|command`
+
+Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on display `mast`.
+
+### Tests
+
+* `cd signalk-plugin && node test.js` covers the compiler, the parse/print round trip, multiple displays, events, commands and the REST API.
+* `test-e2e/` runs the editor against a real Signal K server, with sample data and two simulated displays, in headless Chrome. It needs Playwright for Python. See the comments in `reset.sh`. It covers:
+  * dragging and resizing widgets, undo and redo
+  * building a grid page with a toggle button
+  * reordering widgets, validation errors
+  * saving and checking that the displays receive the new layout
+  * adding a newly detected display and assigning it a layout
+  * live page control and the MDL source round trip
+  * `e2e_remote.py` tests Display Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
+  * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
+
+## 2. Firmware (`firmware/`)
+
+The firmware uses ESP-IDF **v5.5.x**, the toolchain Olimex validated. HDMI support comes from Olimex's LT8912B BSP, so clone their repo next to this folder:
+
+```sh
+git clone https://github.com/OLIMEX/ESP32-P4-PC.git     # next to mast-display/
+cd mast-display/firmware
+
+# Olimex ESP32-P4-PC
+idf.py -B build/pc -DMAST_BOARD=olimex_p4_pc set-target esp32p4
+idf.py -B build/pc menuconfig          # Mast display → display id, Signal K, touch
+idf.py -B build/pc build flash monitor
+
+# Waveshare ESP32-P4-Module-DEV-KIT + Olimex MIPI-HDMI
+idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4
+idf.py -B build/ws menuconfig          # Mast display → Network → Wi-Fi name and password
+idf.py -B build/ws build flash monitor
+```
+
+If the repo is somewhere else, add `-DOLIMEX_P4PC=/path/to/ESP32-P4-PC` to the build command.
+
+### Board profiles
+
+A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets everything board-specific. Each build directory keeps its own `sdkconfig`, so you can build for both boards side by side.
+
+| | Olimex ESP32-P4-PC (`olimex_p4_pc`) | Waveshare ESP32-P4-Module-DEV-KIT (`waveshare_p4_module_devkit`) |
+|---|---|---|
+| HDMI | LT8912B on the board | **Olimex MIPI-HDMI** module (also LT8912B) on the 15-pin DSI connector, with an FPC-15-1.0 cable |
+| Ethernet | IP101, address 1 | IP101GRI, address found by scanning. Same pins: MDC 31, MDIO 52, reset 51, REF_CLK 50 |
+| Wi-Fi | none (no radio on the board) | **Wi-Fi 6** through the ESP32-C6 on the module (ESP-Hosted over SDIO) |
+| USB touch | 4 USB-A behind a hub (hub reset on GPIO21) | 1 USB-A. Set its jumper caps to **HOST** mode. |
+| Chip revision (default) | ESP32-P4 v1.x | ESP32-P4 v3.x |
+
+* **One HDMI driver for both boards**: the Olimex BSP's LT8912B driver works unchanged for the MIPI-HDMI module. It uses the same bridge, I2C on GPIO7/8 (which the Waveshare board also routes to its DSI connector), 2 DSI lanes, and DSI power from the P4's LDO_VO3 at 2.5 V (Waveshare's own examples use the same).
+* **Chip revision**: ESP32-P4 boards ship with v1.x or v3.x silicon, and the firmware must be built for the right one. If the bootloader refuses your chip, rebuild with `-DMAST_CHIP_REV=v1` or `-DMAST_CHIP_REV=v3`. `idf.py monitor` shows the chip revision.
+* **Wi-Fi co-processor**: the ESP32-C6 must run **ESP-Hosted slave firmware that matches the host version** (`esp_hosted` 2.12–2.x, the same versions as Waveshare's ESP32-P4-Platform examples).
+  * If Wi-Fi doesn't start ("co-processor not answering" in the log), flash the matching C6 slave image through the board's separate C6 UART header. The ESP-Hosted repository has the images and the steps.
+  * This is the part I could not test without the hardware.
+* **Not checked**: Olimex tested the MIPI-HDMI module with its ESP32-P4-DevKit. I haven't confirmed it on the Waveshare board: the connector pins match on paper (15-pin, Raspberry Pi compatible, I2C on 7/8), but check it on your hardware first.
+* **Spare pin**: the BSP sets up GPIO23 as a backlight PWM output. On the Waveshare board that is a spare header pin, so leave it unconnected.
+
+* **Orientation**: the display is set to portrait or landscape at runtime. The panel is native 1280×720 landscape. Portrait layouts rotate it by 90°, landscape layouts don't rotate it, and "upside down" adds 180° (so 270° or 180°).
+  * The rotation comes from the plugin with each layout. Touch input follows, because LVGL rotates the touch points the same way.
+  * There is no rotation setting in the firmware any more. The only exception is `MAST_ROTATION_OFFSET`, for panels whose native orientation is portrait.
+  * A layout that isn't exactly the panel size is centred.
+* **Rendering**: the display builds LVGL screens from the layout JSON. Pages slide in when you swipe, when a goto button is pressed, or when Signal K changes the page.
+  * Before the plugin answers, the display shows a built-in Sail page.
+  * Only the visible page is refreshed, 10 times a second.
+* **Touch**: plug the screen's USB-A touch cable into any of the board's 4 USB ports.
+  * The firmware reads the controller's HID report descriptor to find the Tip Switch and the absolute X/Y. These feed an LVGL pointer, and LVGL rotates them to portrait.
+  * **Swiping** across a button doesn't click it, and dragging a slider doesn't change the page.
+  * The swipe distance, long-press time and X/Y swap or invert are set in menuconfig.
+  * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
+* **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`). Give each display on the boat its own id.
+* **Signal K**: one WebSocket handles everything. The display announces itself (`displays.announce`), values come in as deltas, and events and page changes go out as PUTs.
+  * Turning Signal K security on requires a device token in menuconfig. It needs **write** access, so the display can send events.
+* **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
+* **HDMI**: 1280×720 by default, the mode Olimex validated. The panel is 16:10. For exact proportions, try the experimental `1280x800` mode.
+* **Network**: Ethernet (IP101 PHY, DHCP) and/or **Wi-Fi** (Waveshare profile). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, and power saving is off so touches are answered quickly.
+* **Finding the server**: leave the Signal K host empty in menuconfig (the default). The display then finds the server on the network by **mDNS**, which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again. A fixed host or IP still works.
+* **Status in the editor**: each display reports its board and active network (with the Wi-Fi signal in dBm). The editor's Displays tab shows them, and so does the remote.
+* **Extra button (optional)**: a GPIO to GND gives next/previous page. Don't use BOOT (GPIO35): it is shared with Ethernet.
+
+## Testing and previewing on a PC
+
+```sh
+cd host-test
+gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out     # touch parser
+cd sim
+./run.sh test                    # real UI code + LVGL on a simulated 1280x720 panel: swipes, taps, slider,
+                                 # commands, portrait/landscape, upside down (touch mapped like the real port),
+                                 # a new layout arriving mid page change; LVGL stops on any NULL object
+./run.sh preview my_layout.mdl   # renders every page of YOUR layout, day and night, to PNG
+./figures.sh                     # regenerates the figures in docs/ from the example layouts
+```
+
+`run.sh` downloads LVGL 9.6.0 and cJSON 1.7.19 the first time. It needs gcc, git, node and, optionally, Python with Pillow for PNG output. The layout model test (`test_layout.c`) uses the same cJSON: see the comment at the top of the file.
+
+## 3. Power and wiring (PoE+)
+
+**Waveshare board**:
+
+* **Power**: 5 V through USB-C or the 5 V header. Feed it from the PoE splitter's 5 V output, or fit Waveshare's PoE module on the reserved header.
+* **MIPI-HDMI module**: powered from the 3.3 V on the DSI cable.
+* **On Wi-Fi**: only the power cable has to go up the mast.
+
+The rest of this section is about the Olimex board.
+
+
+* **Budget**: screen about 19 W, plus the board about 1.5 W, plus converter losses. That comes to about **23–24 W**, out of the **25.5 W** that 802.3at delivers. If you want headroom, use **802.3bt**.
+* **Below deck**: a 12/24 V DC PoE+ injector or switch.
+* **Up the mast**: one outdoor, UV-resistant, shielded Cat6 cable.
+* **At the display**: an **isolated** PoE+ splitter with 12 V output, plus a 12→5 V 2 A buck converter to the USB-C port.
+  * Don't use Olimex's POEv3 module. It isn't isolated, and it only powers the board.
+* While flashing over USB, unplug the 5 V buck converter so the board has a single power source.
+* **Mounting height**: to use touch, mount the screen within reach, for example on the mast just above the boom or at the mast base.
+* Cable exits should point down. Use drip loops and seal the RJ45 with a waterproof gland (IP67).

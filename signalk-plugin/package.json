@@ -1,0 +1,25 @@
+{
+  "name": "signalk-mast-display",
+  "version": "0.3.0",
+  "description": "Nextion-style touch displays (ESP32-P4) for Signal K: visual page/widget editor, multiple displays, touch events and commands",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "public",
+    "examples"
+  ],
+  "keywords": [
+    "signalk-node-server-plugin",
+    "signalk-webapp",
+    "signalk-category-instruments",
+    "signalk-category-utility"
+  ],
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "signalk": {
+    "displayName": "Mast Display Editor",
+    "appIcon": "./icon.svg"
+  }
+}

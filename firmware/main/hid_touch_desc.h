@@ -1,0 +1,42 @@
+#pragma once
+/* Minimal HID report-descriptor parser: finds the bit that says "finger down"
+   (Digitizer Tip Switch), or mouse button 1 as a fallback. Host-testable. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+    bool found;
+    uint16_t bit;      /* offset inside the report, after the ID byte */
+    uint8_t size;      /* bits */
+    int32_t lmin, lmax;
+} hid_axis_t;
+
+typedef struct {
+    bool found;
+    bool is_tip;            /* true: digitizer tip switch, false: mouse button 1 */
+    bool uses_report_ids;   /* reports start with a report-ID byte */
+    uint8_t report_id;
+    uint16_t bit_offset;    /* offset inside the report, after the ID byte */
+    bool has_xy;            /* absolute X/Y in the same report (touchscreens) */
+    hid_axis_t x, y;
+} hid_touch_field_t;
+
+bool hid_touch_parse(const uint8_t *desc, size_t len, hid_touch_field_t *out);
+
+/* 1 = pressed, 0 = released, -1 = this report does not carry the field. */
+int hid_touch_read(const hid_touch_field_t *f, const uint8_t *rep, size_t len);
+
+/* Position normalised to 0..65535 on each axis. Returns false if not in this report. */
+bool hid_touch_read_xy(const hid_touch_field_t *f, const uint8_t *rep, size_t len, uint16_t *x, uint16_t *y);
+
+/* Tap = next page, long press = previous page. Pure logic, called every ~20 ms. */
+typedef struct {
+    int min_tap_ms, long_ms, lockout_ms;
+    bool was_down, long_fired;
+    int64_t t_down, t_last_change;
+} touch_gesture_t;
+
+void touch_gesture_init(touch_gesture_t *g, int min_tap_ms, int long_ms, int lockout_ms);
+/* Returns +1 (next page), -1 (previous page) or 0. */
+int touch_gesture_step(touch_gesture_t *g, bool down, int64_t now_ms);

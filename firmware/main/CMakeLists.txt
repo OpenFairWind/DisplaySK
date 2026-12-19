@@ -1,0 +1,29 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "layout.c"
+        "sk_client.c"
+        "net.c"
+        "ui.c"
+        "touch.c"
+        "hid_touch_desc.c"
+        "fonts/font_value_220.c"
+        "fonts/font_value_160.c"
+        "fonts/font_value_120.c"
+        "fonts/font_value_80.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        esp32_p4_function_ev_board
+        esp_lvgl_port
+        esp_eth
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_timer
+        esp_driver_gpio
+        nvs_flash
+        json
+        usb
+        esp_hw_support
+)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)

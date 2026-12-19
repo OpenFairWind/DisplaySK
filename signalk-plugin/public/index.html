@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mast Display Editor</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="icon.svg" alt=""> Mast Display Editor</div>
+    <nav class="tabs" id="tabs">
+      <button data-view="layouts" class="active">Layouts</button>
+      <button data-view="displays">Displays <span id="online-badge" class="badge"></span></button>
+      <button data-view="source">MDL source</button>
+      <a class="button" href="/signalk-mast-display-remote/" target="_blank" title="Display Remote web app: switch pages and scenes">Remote ↗</a>
+    </nav>
+    <div class="actions">
+      <label class="toggle" title="Preview the night palette"><input type="checkbox" id="preview-night"> Night</label>
+      <label class="toggle" title="Show live Signal K values in the preview"><input type="checkbox" id="live" checked> Live data</label>
+      <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="redo" title="Redo (Ctrl+Y)">↷</button>
+      <span id="save-status" class="muted"></span>
+      <button id="save" class="primary" title="Save and publish to the displays (Ctrl+S)">Save</button>
+    </div>
+  </header>
+
+  <main id="view-layouts" class="view">
+    <aside class="sidebar" id="sidebar"></aside>
+    <section class="center">
+      <div class="palette" id="palette"></div>
+      <div class="banner error hidden" id="compile-error"></div>
+      <div class="banner warn hidden" id="compile-warn"></div>
+      <div class="stage" id="stage"></div>
+    </section>
+    <aside class="inspector" id="inspector"></aside>
+  </main>
+
+  <main id="view-displays" class="view hidden">
+    <section class="page-pad" id="displays"></section>
+  </main>
+
+  <main id="view-source" class="view hidden">
+    <section class="page-pad source">
+      <div class="row">
+        <h2 id="source-title">MDL source</h2>
+        <span class="spacer"></span>
+        <button id="source-example">Load example</button>
+        <button id="source-apply" class="primary">Apply to layout</button>
+      </div>
+      <p class="muted">Edit the layout as text (see MDL.md). Comments are not kept when the visual editor rewrites the text.</p>
+      <div class="banner error hidden" id="source-error"></div>
+      <textarea id="source" spellcheck="false"></textarea>
+    </section>
+  </main>
+
+  <div class="overlay hidden" id="login">
+    <div class="dialog">
+      <h2>Administrator login needed</h2>
+      <p>The editor changes the server configuration. Log in to Signal K as an administrator, then come back.</p>
+      <p><a class="button primary" href="/admin/#/login">Open Signal K login</a> <button id="login-retry">Retry</button></p>
+    </div>
+  </div>
+
+  <datalist id="sk-paths"></datalist>
+  <script src="mdl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

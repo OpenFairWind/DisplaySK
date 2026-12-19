@@ -1,0 +1,222 @@
+# Data flow and interface contracts
+
+All communication between the displays, the plugin and the web apps uses the Signal K
+data model of the own vessel (`vessels.self`), under the `displays` branch. This
+document specifies the messages, their order and their invariants. The
+machine-readable form is in [`schemas/`](schemas/):
+
+* [`layout-v2.schema.json`](schemas/layout-v2.schema.json) is the layout document a display receives.
+* [`signalk-paths.schema.json`](schemas/signalk-paths.schema.json) covers every other value under `displays.*`.
+
+`python3 docs/schemas/validate.py` checks that the compiler's output conforms to
+the layout schema, and the CI workflow runs it on every push.
+
+## 1. Paths
+
+| Path | Producer → consumer | Kind | Value |
+|---|---|---|---|
+| `displays.announce` | display → plugin | PUT | `{id, fw, w, h, touch, board, net, rssi}` on connect and every 60 s |
+| `displays.<id>.config` | plugin → display | delta | Layout JSON v2 plus `rot` |
+| `displays.<id>.page` | both ways | delta and PUT | Page index; PUT also accepts a page id, `next` or `prev` |
+| `displays.<id>.night` | both ways | delta and PUT | Night palette (global to all displays) |
+| `displays.<id>.command` | plugin → display | delta | `{seq, cmds:[{id, prop, value}]}`; PUT accepts Nextion-style text |
+| `displays.<id>.event` | display → plugin → anyone | PUT, then delta | `{page, id, event, value?}`, re-published with `display` and `time` |
+| `displays.list` | plugin → remote and others | delta | Every display with its pages and current page |
+| `displays.scenes` | both ways | delta and PUT | Named display→page sets |
+| `displays.scene` | anyone → plugin | PUT | Scene id or name to apply |
+| `displays.activeScene` | plugin → anyone | delta | Last scene applied, with skipped entries |
+
+Display ids match `^[a-z0-9_]{1,15}$`. The ids `announce`, `list`, `scene`,
+`scenes`, `activescene` and `all` are reserved because they would collide with
+the paths above.
+
+```mermaid
+flowchart LR
+  subgraph D["Display ID"]
+    D1[sk_client.c]
+  end
+  subgraph S["Signal K server"]
+    P[plugin]
+    M[(data model)]
+  end
+  subgraph W["Web apps and third parties"]
+    ED[Editor]
+    RM[Remote]
+    NR[Node-RED / KIP]
+  end
+  D1 -- "PUT announce, event, page" --> P
+  P -- "config, page, night, command" --> M --> D1
+  M -- "instrument values<br/>(subscribed paths)" --> D1
+  P -- "list, scenes, activeScene, event" --> M
+  M --> RM
+  M --> NR
+  RM -- "PUT page, scene, scenes, night" --> P
+  NR -- "PUT page, command, scene" --> P
+  ED -- "REST /api/* (admin)" --> P
+  P -- "PUT action paths<br/>(switches, autopilot)" --> M
+```
+
+*Figure 1. Who writes and who reads each group of paths.*
+
+## 2. Display life cycle
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant D as Display (sk_client.c)
+  participant S as Signal K server
+  participant P as Plugin (index.js)
+  D->>S: mDNS query _signalk-ws._tcp (unless a host is configured)
+  D->>S: WebSocket /signalk/v1/stream?subscribe=none [Bearer token]
+  D->>S: unsubscribe all, then subscribe displays.ID.* and every layout path (policy instant, minPeriod 200 ms)
+  D->>S: PUT displays.announce {id, fw, w, h, touch, board, net, rssi}
+  S->>P: announce handler
+  P->>P: seen(id), register PUT handlers for displays.ID.*
+  P-->>S: delta displays.ID.config (layout + rot)
+  P-->>S: delta displays.ID.page, displays.ID.night
+  S-->>D: config, page, night
+  D->>D: hash differs → parse into s_tmp → swap under mutex → gen+1
+  D->>S: re-subscribe to the new layout's paths
+  loop every delta
+    S-->>D: navigation.*, environment.* … → layout_set_path()
+  end
+  loop every 60 s
+    D->>S: PUT displays.announce (keeps the display online, ONLINE_MS = 150 s)
+  end
+```
+
+*Figure 2. Connection, announce and layout delivery.*
+
+Two invariants make this robust to repetition. First, the plugin republishes
+`config` every 30 s and on every announce, and the display ignores a layout whose
+FNV-1a hash equals the current one, so republishing costs no rebuild. Second, the
+subscription policy is `instant`, so the server never replays stale cached
+instrument values; a value that stops arriving becomes `--` after `stale` seconds.
+
+## 3. Touch events and actions
+
+A widget with `put=` or `emit=` in MDL gets an *action* in the compiled output. The
+display only reports what happened; the plugin decides what it means. As a result,
+the firmware never needs write access to switch or autopilot paths.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Crew
+  participant UI as ui.c (LVGL task)
+  participant TX as sk_tx task
+  participant P as Plugin
+  participant SK as Signal K
+  participant DEV as Switch / relay provider
+  U->>UI: tap "NAV" button
+  UI->>UI: copy widget under mutex (no swipe in progress)
+  UI->>TX: queue {page: boat, id: navl, event: click}
+  TX->>P: PUT displays.mast.event
+  P-->>SK: delta displays.mast.event {display, page, id, event, time}
+  P->>P: actions.navl = {put: …navLights.state, toggle}
+  P->>SK: PUT electrical.switches.navLights.state = !current
+  SK->>DEV: PUT handler of the provider
+  DEV-->>SK: delta …navLights.state = true
+  SK-->>UI: (via sk_client) state path → button lit
+```
+
+*Figure 3. A toggle button. The button lights from the **state** path reported by
+the device, not from the tap, so the display always shows the true state.*
+
+Action semantics (`index.js handleEvent()`):
+
+| MDL | Value sent on the trigger event |
+|---|---|
+| `toggle` | `!current value of state` |
+| `value=X` | the literal `X` (`true`, `false`, number or text) |
+| `value.press=true value.release=false` | one value per event (momentary, e.g. a horn) |
+| slider (`change`) | the slider position converted to SI units |
+| otherwise | `true` |
+
+`put=` sends a Signal K PUT, which needs a provider with a PUT handler for that path.
+`emit=` publishes a delta from the plugin, for consumers such as Node-RED.
+
+## 4. Commands
+
+Commands change a display at runtime without editing the layout, in the style of
+Nextion instructions:
+
+```text
+bsp.text="REEFED"; dpt.visible=0; soc.value=0.42; page wind; night on
+```
+
+```mermaid
+sequenceDiagram
+  participant C as Client (Node-RED, editor)
+  participant P as Plugin
+  participant D as Display
+  C->>P: PUT displays.mast.command bsp.text=REEFED + page wind
+  P->>P: parseCommands(): check widget ids and properties against the layout
+  P-->>D: delta displays.mast.page = 1
+  P-->>D: delta displays.mast.command {seq: 1734600000000, cmds: [{id: bsp, prop: text, value: REEFED}]}
+  D->>D: seq > last seq → layout_command() → widget rev+1 → redraw
+```
+
+*Figure 4. Commands are checked against the display's layout on the server; the
+display applies them once (`seq` removes duplicates when a cached delta is replayed).*
+
+| Property | Value | Effect on the display |
+|---|---|---|
+| `text` | string (≤ 31 bytes) | Replaces button or text content |
+| `color`, `bg` | slot name or `#rrggbb` | Recolours the widget |
+| `visible` | `0`/`1`, `true`/`false`, `on`/`off` | Hides or shows it |
+| `value` | number in SI units | Local value for a widget without a path |
+
+## 5. Scenes
+
+A scene is a named mapping from display ids to page ids, for example
+`anchoring → {mast: boat, cockpit: wind}`. Applying it is a single PUT:
+
+```mermaid
+sequenceDiagram
+  participant R as Display Remote (phone)
+  participant P as Plugin
+  participant M as mast
+  participant K as cockpit
+  R->>P: PUT displays.scene "anchoring"
+  P->>P: for each (display, pageId): known? page exists?
+  P-->>M: delta displays.mast.page = 3 (boat)
+  P-->>K: delta displays.cockpit.page = 1 (wind)
+  P-->>R: delta displays.activeScene {id, name, time, applied: 2, skipped: []}
+  P-->>R: delta displays.list (pageId per display)
+  R->>R: scene highlighted while every display still shows its page
+```
+
+*Figure 5. Applying a scene. Unknown displays and missing page ids are reported in
+`skipped` instead of failing the whole scene.*
+
+## 6. Units and formatting
+
+Signal K carries SI units (m/s, radians, kelvin, ratios). Conversion and formatting
+happen at the edge, in two implementations that must agree exactly:
+`mdl.js format()` (editor preview) and `layout.c unit_format()` (display).
+
+| Unit | Conversion from SI | Format rule |
+|---|---|---|
+| `kn`, `km/h`, `m/s` | × 1.943 844 492 4, × 3.6, × 1 | `dec` decimals |
+| `angle` | rad → deg, wrapped to [−180°, 180°] | absolute value with `°P` (port, red) or `°S` (starboard, green); `180°` and `0°` carry no side |
+| `bearing` | rad → deg, wrapped to [0°, 360°) | `359.7°` at `dec=0` shows `0°`, never `360°` |
+| `deg` | rad → deg | `°` suffix |
+| `C` | K − 273.15 | — |
+| `%` | ratio × 100 | — |
+| `m`, `ft`, `nm` | × 1, × 3.280 839 895, ÷ 1852 | — |
+| any | non-finite (NaN, ±∞) | `--` |
+
+Values that round to zero print as `0`, never `-0.0`. Both test suites cover these
+rules (`test.js`, `test_layout.c`), including hostile inputs such as `1e20` rad.
+
+## 7. Limits
+
+| Quantity | Limit | Where enforced |
+|---|---|---|
+| Pages per layout | 16 | `mdl.js LIMITS`, `layout.h L_MAX_PAGES` |
+| Widgets per layout / per page | 160 / 32 | both |
+| Distinct Signal K paths | 128 | both |
+| Ids, labels, text, path | 15, 15, 31, 95 | `mdl.js` counts characters, `layout.c` stores bytes: keep non-ASCII text short |
+| Page title | 23 | both |
+| WebSocket message | 96 KB | `sk_client.c RX_MAX` |

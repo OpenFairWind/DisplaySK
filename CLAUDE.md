@@ -1,0 +1,314 @@
+# CLAUDE.md: Mast Display project brief for Claude Code
+
+> Put this file at the root of the repository. Claude Code reads it at the start of every session.
+> It is a working brief for analysing, assessing, improving, debugging and fixing the project.
+> Read section 2 ("What is verified and what is not") before changing anything.
+
+---
+
+## 1. What this project is
+
+The project is a sailing **mast and cockpit display system** that works like a Nextion display over **Signal K**. It has three parts.
+
+1. **Firmware** (`firmware/`, ESP-IDF 5.5, C, LVGL 9.6)
+   * Runs on ESP32-P4 boards with HDMI output through an LT8912B bridge. The screen is a 10.1" 1920×1200 IP65 sunlight-readable panel, driven at 1280×720 or 1280×800, with USB HID touch.
+   * Renders pages and widgets from a JSON layout, handles swipes, sends touch events, and runs in portrait or landscape.
+   * Supports Ethernet, and Wi-Fi through an ESP32-C6 running ESP-Hosted. Finds the Signal K server by mDNS.
+2. **Signal K plugin and layout editor web app** (`signalk-plugin/`, Node.js plus vanilla JS)
+   * Compiles **MDL** (Mast Display Language) into layout JSON.
+   * Serves many displays: one layout and one current page per display.
+   * Runs widget actions (PUT or delta), handles Nextion-style commands, scenes and a REST API.
+   * `public/` contains the visual editor (pages, widgets, drag and resize, inspector, MDL source view).
+3. **Display Remote web app** (`signalk-remote/`, vanilla JS, phone-first)
+   * Lists displays and their pages, sets the page on a display, and manages named **scenes** (anchoring, sailing, starting…).
+   * Uses standard Signal K paths and PUT only. No admin rights needed.
+
+There are two board profiles (see `firmware/profiles/`):
+
+* `olimex_p4_pc`: Olimex ESP32-P4-PC. LT8912B on the board, IP101 Ethernet, 4 USB-A behind an FE1.1s hub. No radio.
+* `waveshare_p4_module_devkit`: Waveshare ESP32-P4-Module-DEV-KIT with the **Olimex MIPI-HDMI** module (LT8912B) on its 15-pin DSI connector. IP101GRI Ethernet, ESP32-C6 for Wi-Fi 6, one USB-A port (jumpers set to HOST).
+
+---
+
+## 2. What is verified and what is not
+
+| Area | Status |
+|---|---|
+| Plugin logic (`index.js`, `public/mdl.js`) | ✅ Unit tests in `signalk-plugin/test.js` pass |
+| Editor and remote web apps | ✅ End-to-end tests against a **real signalk-server 2.38.0** with sample NMEA data and fake displays, in headless Chrome (`test-e2e/`). Last run 2026-12-19 (port set by `SK_PORT`); the screenshots in `docs/screenshots/` come from that run. |
+| Firmware UI (`ui.c`), layout model (`layout.c`), touch descriptor parser (`hid_touch_desc.c`) | ✅ Compiled on the PC with real LVGL 9.6 in a host simulator (`host-test/sim`). Covers swipes, taps, sliders, press and release, commands, all 4 rotations, and touch mapping through `lv_draw_sw_rotate`. |
+| `sk_client.c`, `net.c`, `touch.c`, `main.c` | ✅ Compiled and linked with ESP-IDF v5.5.7 in CI for both profiles, 0 warnings (2026-12-19), including the route-loss reconnect and `pingpong_timeout_sec`. Never run. ⚠️ CI builds with an empty Wi-Fi SSID, so the compiler drops the rest of `net.c wifi_start()` after the SSID check: that code is compiled but its `esp_wifi_*` calls are not linked. |
+| Hostile values (NaN, Infinity, 1e20 on an angle path) | ✅ `test_layout.c` and `test.js`: show `--` or a wrapped angle, no hang (fixed 2026-12-19) |
+| `ui.c refresh()` with a new layout arriving during a page change | ✅ Simulator scenario; the simulator now builds LVGL with `LV_CHECK_ARG_ASSERT_ON_FAIL`, so any NULL object handed to LVGL fails the run |
+| Page indicator after a rebuild (night switch, new layout) | ✅ Simulator scenario: the indicator shows the new page title at once (it used to lag up to 1 s; fixed 2026-12-19) |
+| Layout JSON against `docs/schemas/layout-v2.schema.json` | ✅ `docs/schemas/validate.py` (both examples and `host-test/example_layout.json`) |
+| CI workflow (`.github/workflows/ci.yml`) | ✅ Runs on GitHub; every job passed on PR #1 (2026-12-19). An e2e flake there (`bounding_box()` read during a redraw) was fixed by waiting for the element. |
+| Full firmware build (`idf.py build`) for both profiles | ✅ CI, `espressif/idf:release-v5.5` (ESP-IDF v5.5.7), 0 warnings. App image 0x195aa0 bytes (Olimex) and 0x1d6640 bytes (Waveshare); 60 % and 54 % of the 4 MB partition free. A required check since 2026-12-19. |
+| Any real hardware: Olimex PC, Waveshare kit, MIPI-HDMI, the panel, USB touch, C6 Wi-Fi | ❌ **Never run** |
+| Signal K with **security enabled** (tokens, read-only users, admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
+| Other Signal K server versions | ❌ Only 2.38.0 was tested |
+
+Assumptions made from documentation or source reading that still need checking on hardware or a real build:
+
+* **Olimex BSP**: the BSP snapshot at `ESP32-P4-PC/SOFTWARE/ESP-IDF/p4_board_demo/components/esp-bsp/bsp/esp32_p4_function_ev_board` drives the MIPI-HDMI module on the Waveshare board unchanged. That means I2C on GPIO7/8, the LT8912B, 2 DSI lanes, and DSI PHY power on LDO_VO3 at 2.5 V. The 15-pin pinout matching the Raspberry Pi style is not confirmed.
+* **ESP-Hosted on IDF 5.5**: `espressif/esp_hosted` `>=2.12,<3.0` and `espressif/esp_wifi_remote` `>=1.6,<2.0` work on IDF 5.5. They **resolve and build** (2.13.1 and 1.6.5 on IDF 5.5.7, and `CONFIG_ESP_HOSTED_ENABLED` exists); whether they work on the board is unconfirmed. The C6 slave firmware version must match the host version (2.13.1 for this build).
+* **Runtime rotation**: `esp_lvgl_port` (the copy inside the Olimex BSP) handles rotation changes at runtime. It reacts to `LV_EVENT_RESOLUTION_CHANGED` and rotates with `lv_draw_sw_rotate`.
+* **mDNS**: Signal K announces `_signalk-ws._tcp` (or `_signalk-wss` when TLS is on, which the firmware doesn't support yet). mDNS can be turned off in the server settings.
+* **Ethernet PHY**: the IP101 PHY address on Waveshare is found by scanning (`MAST_ETH_PHY_ADDR=-1`).
+* **Chip revision**: Olimex defaults to ESP32-P4 v1.x and Waveshare to v3.x (`-DMAST_CHIP_REV=v1|v3`).
+
+---
+
+## 3. Repository map
+
+```
+CLAUDE.md                 this brief
+AGENTS.md                 short tool-neutral guide for coding agents (keep in sync with this file)
+.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, releases
+README.md                 user documentation (install, wiring, PoE+, editor, remote, profiles)
+MDL.md                    MDL language reference
+docs/                     architecture.md, data-flow.md, examples.md, reproducibility.md, schemas/ (JSON Schema + validate.py)
+  display-*.png, pages/   GENERATED by host-test/sim/figures.sh (do not edit)
+  screenshots/            GENERATED by the e2e tests (see docs/reproducibility.md 3.5)
+
+firmware/
+  CMakeLists.txt          board profile selection (MAST_BOARD, MAST_CHIP_REV), pulls the Olimex BSP
+  sdkconfig.defaults      common settings (HDMI 1280x720, LVGL, USB hub, mDNS)
+  profiles/*.defaults     board and chip-revision settings
+  partitions.csv
+  main/
+    main.c                startup: display -> UI -> touch indev -> network -> Signal K -> USB touch
+    layout.c/.h           layout model: parses layout JSON v2, unit conversion and formatting, commands, colours
+    ui.c/.h               LVGL renderer: screens per page, widgets, swipe and goto, events, rotation
+    sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, mDNS discovery
+    net.c/.h              Ethernet (IP101 RMII) and Wi-Fi (esp_wifi_remote); Ethernet gets the higher route priority
+    touch.c/.h            USB host + HID: finds tip switch and X/Y, LVGL pointer indev, fallback tap/long-press
+    hid_touch_desc.c/.h   pure HID report descriptor parser + tap/long-press gesture logic (host-tested)
+    Kconfig.projbuild     all MAST_* options (board, network, Signal K, touch, Ethernet pins)
+    idf_component.yml     websocket client, usb_host_hid, mdns, esp_wifi_remote, esp_hosted
+    fonts/font_value_*.c  GENERATED digit fonts (lv_font_conv, DejaVu Sans Condensed Bold). Do not edit by hand.
+
+host-test/
+  test_layout.c           layout.c tests (needs cJSON; run.sh downloads it)
+  test_touch.c            HID descriptor parser + gesture tests
+  example_layout.json     compiled examples/default.mdl, used by test_layout.c
+  sim/run.sh, sim.c       LVGL host simulator: `test` (scripted) and `preview <file.mdl>` (PNGs)
+  sim/figures.sh          regenerates the docs/ display figures (contact_sheet.py tiles the pages)
+
+signalk-plugin/
+  index.js                plugin: config, multi-display, PUT handlers, scenes, REST API
+  public/mdl.js           MDL parse/print/compile + unit formatting, UMD (used by Node AND the browser)
+  public/index.html, app.js, style.css   visual layout editor (Signal K web app)
+  examples/default.mdl, landscape.mdl
+  test.js                 unit tests (no dependencies)
+  test-e2e/               reset.sh, fake_display.js, e2e.py (editor), e2e_remote.py (remote)
+
+signalk-remote/
+  public/index.html, remote.js, remote.css   Display Remote web app
+```
+
+---
+
+## 4. Contracts that must stay in sync
+
+These are the places where a change on one side silently breaks the other. **Check all of them whenever you touch one.**
+
+### 4.1 Layout JSON v2: `mdl.js compile()` → `layout.c layout_parse()`
+
+* **Top level**: `v:2, w, h, orientation, swipe, tapnext, indicator, stale, themes{day,night}{bg,fg,dim,accent,panel,port,stbd,line}, pages[{id,title,widgets[]}]`. The plugin adds `rot` per display.
+* **Widget**: `id, t (value|text|button|bar|dial|slider|led), x, y, w, h, label, text, path, state, unit, dec, min, max, font, align, color, bg, oncolor, offcolor, radius, sep, ev[], goto, sweep, rot (dial start angle), ticks, major, labels`.
+* **Note**: `rot` means the screen rotation at the top level, but the dial start angle inside a widget. In C they are `layout_t.screen_rot` and `lwidget_t.rot`.
+* **Firmware limits** (`layout.h`): 16 pages, 160 widgets, 128 paths, id 15 chars, text 31 chars, label 15 chars, path 95 chars. They must match `LIMITS` in `mdl.js`.
+
+### 4.2 Unit formatting
+
+`mdl.js format/toDisplay/toSI` must give the same results as `layout.c unit_format/unit_to_display/unit_to_si`. That covers angle P/S sides, bearing wrap (359.7 → 0°), and no "-0.0". Both have tests: `test.js` and `test_layout.c`.
+
+### 4.3 Signal K paths (plugin ↔ firmware ↔ remote ↔ third parties)
+
+| Path | Producer → consumer |
+|---|---|
+| `displays.announce` (PUT) | firmware → plugin: `{id, fw, w, h, touch, board, net, rssi}` |
+| `displays.<id>.config` | plugin → firmware: layout + `rot` |
+| `displays.<id>.page` | both ways. PUT accepts an index, a page id, `next` or `prev`. |
+| `displays.<id>.night` | both ways (global night palette) |
+| `displays.<id>.command` | plugin → firmware: `{seq, cmds[{id,prop,value}]}`. `seq` deduplicates cached deltas. |
+| `displays.<id>.event` | firmware PUT `{page,id,event,value}` → plugin re-publishes the delta with `display`, `time` |
+| `displays.list` / `.scenes` / `.scene` / `.activeScene` | plugin ↔ remote (and Node-RED, KIP…) |
+
+Reserved display ids (would clash with paths): `announce, list, scene, scenes, activescene, all`.
+
+### 4.4 The same rules in three places
+
+* Display id regex `^[a-z0-9_]{1,15}$`: Kconfig help, `index.js`, `app.js`, `remote.js`.
+* Rotation rule: `index.js rotOf()` (portrait = 90, flip adds 180) and `layout.c` default (`h>w ? 90 : 0`).
+* `ui.c apply_rotation()` applies `MAST_ROTATION_OFFSET`.
+
+---
+
+## 5. Commands
+
+```sh
+# Plugin + MDL unit tests (Node >= 18, no npm install needed)
+cd signalk-plugin && node test.js
+
+# Host C tests
+cd host-test
+gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out
+cd sim && ./run.sh test            # first run: clones LVGL v9.6.0 + cJSON into .build/, builds once (~1 min)
+cd .. && gcc -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm && ./a.out
+cd sim && ./run.sh preview ../../signalk-plugin/examples/landscape.mdl   # PNG per page, day and night
+
+# End-to-end (real Signal K server + headless Chrome)
+npm i -g signalk-server  # or a local install; then:
+cd signalk-plugin/test-e2e
+SK=$(which signalk-server) CONF=/tmp/skconf WS_MODULE=/path/to/node_modules/ws SK_PORT=3000 sh reset.sh   # pick a free SK_PORT
+CHROME=/path/to/chrome python3 e2e.py            # editor (pip install playwright)
+sh reset.sh && CONF=/tmp/skconf CHROME=... python3 e2e_remote.py  # remote (needs a fresh reset; reads CONF)
+# Note: reset.sh stops the server that uses $CONF and every `node fake_display.js`. Pass the same SK_PORT to e2e*.py.
+
+# Interface schema and documentation figures
+python3 docs/schemas/validate.py
+cd host-test/sim && ./figures.sh
+
+# Firmware (ESP-IDF v5.5.x; Olimex repo cloned next to the project)
+git clone https://github.com/OLIMEX/ESP32-P4-PC.git ../ESP32-P4-PC
+cd firmware
+idf.py -B build/pc -DMAST_BOARD=olimex_p4_pc set-target esp32p4 && idf.py -B build/pc build
+idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4 && idf.py -B build/ws build
+idf.py -B build/ws menuconfig   # Mast display → Network (Wi-Fi), Signal K, display id, touch
+idf.py -B build/ws flash monitor
+```
+
+---
+
+## 6. Ground rules for changes
+
+1. **Run the relevant tests before and after every change**: `node test.js`, the host C tests, `run.sh test`. Run the e2e tests when the web apps or the plugin API change. Run `idf.py build` for **both** profiles when firmware changes.
+2. **Keep `public/mdl.js` isomorphic.** It's UMD, has no `require`, and has no Node or browser-only APIs. The plugin, the editor and `host-test/sim/run.sh` all load it.
+3. **Change contracts on both sides** (section 4). When the layout JSON changes, also update `host-test/example_layout.json`. Regenerate it from `examples/default.mdl` with the `node -e` command in `host-test/sim/run.sh`.
+4. **Don't edit `firmware/main/fonts/*.c` by hand.** Regenerate them with `lv_font_conv` (the command is in README.md). The value fonts contain only `0123456789.-+ PS°`. Any other text falls back to Montserrat.
+5. **Mutex discipline in the firmware.** Read and write `g_layout` only under `g_layout_mtx`, and never hold it across a call that also takes it (`sk_client_set_page`, `update_indicator`, `show_page`). LVGL objects are touched only in the LVGL task. Event callbacks already run there.
+6. **No secrets in git.** `sdkconfig` holds the Wi-Fi password and the Signal K token. Commit only `sdkconfig.defaults` and the profiles. Build directories are `build/<profile>/`.
+7. **Keep diffs small and focused.** Update README.md, MDL.md or `signalk-remote/README.md` when behaviour or configuration changes.
+8. **The marine context matters.** Prefer a fail-safe behaviour (show `--`, keep the last layout, reconnect forever) to crashing or asserting at runtime. Every `assert` in the firmware is a potential reboot at sea.
+
+---
+
+## 7. Known risks and suspicious spots (assessment starting points)
+
+### P0: the firmware build (resolved 2026-12-19)
+
+Both profiles build in CI with ESP-IDF v5.5.7 and no warnings, so these earlier doubts are settled:
+
+* The `esp_video` workaround in `firmware/CMakeLists.txt` works, because the BSP pulls in `esp_video` 1.4.1. A `if(TARGET ...)` guard would still make it safer if the BSP ever drops it.
+* `main/CMakeLists.txt` REQUIRES, the esp_websocket_client 1.9.0 fields, the usb_host_hid 1.3.0 API, the LVGL 9.6 calls, `ESP_NETIF_*_DEFAULT_ETH`, `wifi_config_t.sta.pmf_cfg` and the `mdns_query_ptr` types all compile.
+* The component versions resolve on IDF 5.5, and `CONFIG_ESP_HOSTED_ENABLED` is a real Kconfig symbol.
+
+What remains:
+
+* **Wi-Fi link check**: CI builds with an empty SSID, so the compiler drops the rest of `net.c wifi_start()` after the SSID check, and its `esp_wifi_*` calls are never linked. Build once with an SSID set (menuconfig) to confirm they link.
+* **Unpinned versions**: the component manager resolves the newest versions in range, and the Olimex BSP is cloned from `main`. A future release can break the build. The `dependencies.lock` from the CI artifact lists what was used, but it refers to the BSP by local path, so it is not committed.
+
+### P1: hardware behaviour to confirm
+
+* Wi-Fi/Ethernet failover: route priority 200 for Ethernet. `net.c` counts losses of the interface carrying the traffic (`net_route_losses()`), and `sk_client.c` restarts the WebSocket when it changes; `pingpong_timeout_sec = 20` catches silent dead links. Check on hardware that pulling the cable moves the display to Wi-Fi within seconds. (`pingpong_timeout_sec` exists in the resolved esp_websocket_client 1.9.0: the build passes.)
+* USB touch on the Waveshare board (no hub): the default `usb_host_config_t` peripheral must be the high-speed OTG port.
+* GPIO23 is set up as backlight PWM by the BSP. On Waveshare it is a free header pin.
+* Frame rate with 1280×720 RGB888 and software rotation in portrait. Consider RGB565 or the PPA/DMA2D rotation if it's sluggish.
+* The HDMI 16:10 panel at 1280×720: aspect distortion. Try the experimental 1280×800 BSP mode.
+
+### P2: logic hazards worth reviewing
+
+* **`ui.c build()`** deletes old screens with `lv_obj_delete_async` while a `lv_screen_load_anim` from one of them may still be running. Check for use-after-free on a layout change in the middle of a swipe.
+* **`ui.c refresh()`** unlocks and relocks around `show_page()`. Any `L` pointer taken before the unlock must be re-read afterwards, and if `gen` or the night mode changed meanwhile it returns and rebuilds on the next tick (`s_w[]` belongs to the old layout). The simulator scenario "new layout arrives while a page change…" covers it: keep it passing.
+* **`sk_client.c`**:
+  * `P()` returns a static buffer. It's safe only because all its callers run in the client task.
+  * `apply_layout()` swaps `g_layout`/`s_tmp`; values are lost until the next deltas arrive (expected).
+  * The `s_page_to_send` single slot can drop a page change on a quick double swipe (acceptable?).
+* **`touch.c`**: the interface callback writes `volatile` fields from the USB task while the indev callback reads them in the LVGL task. A torn x/y read is possible but harmless; check it.
+* **Plugin `handleEvent()`**: `putSelfPath` reply semantics differ between server versions (callback, return value, promise). All three are handled, but test against your server version.
+* **Plugin `saveScenes()`**: `savePluginOptions` with the in-memory `cfg`. A concurrent editor save (restart) and a remote scene edit can race.
+* **Editor (`app.js`)**:
+  * Undo snapshots are pushed on input focus (no-op entries).
+  * MDL comments are lost in the visual round trip.
+  * There is no protection against two admins editing at once (last save wins).
+* **Global night**: `displays.<id>.night` is global, even though the path is per display.
+* **Scenes and page ids**: scenes reference page **ids**. Renaming a page in the editor makes scenes show it as missing, with no automatic rename.
+* **No TLS**: the firmware supports `ws://` only. `wss://` or `_signalk-wss` would need certificate handling.
+
+### P3: polish and backlog
+
+* Wi-Fi provisioning without a rebuild (BLE or SoftAP or a Signal K-delivered config), and NVS-stored settings.
+* OTA firmware update, perhaps pushed from the plugin.
+* Brightness control, if the panel accepts DDC/CI over HDMI or another channel.
+* A `layout columns` mode for landscape stacks.
+* The editor shows `--` for widgets with no path; it could offer a widget library or templates.
+* Remote/PWA: add a manifest and offline shell, and haptic feedback.
+* Detected (unconfigured) displays in the editor table don't show the board or network yet.
+
+---
+
+## 8. Debugging playbook (symptom → where to look)
+
+| Symptom | Check |
+|---|---|
+| Build fails in the BSP / esp_video | Section 7 P0; `OLIMEX_P4PC` path; IDF version |
+| Bootloader refuses the image | Chip revision: rebuild with `-DMAST_CHIP_REV=v1` or `v3` |
+| HDMI black (Olimex PC) | Monitor log for the LT8912B I2C init; try another HDMI mode in `sdkconfig.defaults` |
+| HDMI black (Waveshare + MIPI-HDMI) | FPC orientation, 15-pin pinout, I2C 7/8 ACK at the LT8912B address, 3.3 V on the DSI cable, LDO_VO3 |
+| Shows "Sail" page only | The plugin never answered: check `displays.<id>.config` in the Signal K data browser and the plugin status |
+| "NO SIGNAL K" | `sk` log lines: mDNS not found (server mDNS disabled? TLS on?), wrong host, token rejected (401) |
+| Values show `--` | Stale after `stale` seconds (instant subscription). Is the path present in the data browser? Is the unit correct? |
+| Touch does nothing | `touch` log: HID interface found? `has_xy`? Waveshare: USB jumpers set to HOST? Olimex: hub reset GPIO21 |
+| Touch lands in the wrong place | menuconfig: swap/invert X/Y, `MAST_ROTATION_OFFSET`; verify with `host-test/sim` (`port_rotate_point`) |
+| Buttons do nothing on the boat | Plugin log for `PUT … failed`: the target path has no PUT handler; use `emit=` or add a provider |
+| "PUT refused (403)" on the display | The device token needs **write** access |
+| Wi-Fi "co-processor not answering" | C6 ESP-Hosted slave version ≠ host version; SDIO pins (profile uses the P4 Function EV board defaults) |
+| Editor shows the login overlay | Security is on, so the editor needs an **admin** login (plugin routes are admin-only) |
+| Scene "skipped" entries | `displays.activeScene.skipped`: the display is unknown or the page id no longer exists |
+
+---
+
+## 9. Assessment checklist
+
+For each component, report **findings with file:function, severity (P0–P3), evidence and a proposed fix**:
+
+* **Correctness**: contracts (section 4), edge cases (empty layouts, 0 pages, unknown widget types, huge layouts close to the limits, unicode text, negative and NaN values).
+* **Concurrency**: firmware tasks (LVGL, sk_tx, websocket, USB lib, HID, gesture) and the plugin's async PUT handling.
+* **Memory**: PSRAM use (`layout_t` ×2, 96 KB RX buffer, LVGL CLIB malloc), stack sizes (HID callback, sk_tx 8 KB), static buffers in the HID parser.
+* **Robustness at sea**: reconnect loops, stale data, power cycling, a missing touch device, a missing network, a malformed delta.
+* **Security**: token handling, admin-only routes, PUT permission model, input validation in `index.js` (`validate`, `validateScenes`, `parseCommands`), XSS in the web apps (they build DOM nodes, not HTML strings, except the dial SVG in `app.js renderWidget()`, where values are numbers or theme colours: check this).
+* **UX**: sunlight and night readability, touch target sizes (gloves, spray), editor discoverability, remote one-hand use.
+* **Tests**: what is uncovered (sk_client, net, touch.c), and add host tests with stubs where feasible.
+
+---
+
+## 10. Ready-to-paste prompts for Claude Code
+
+**A. First assessment (read-only)**
+> Read CLAUDE.md, README.md and MDL.md, then the source. Don't change any files yet. Run every test that can run here (section 5) and report the results. Then produce an assessment, grouped by component and ranked P0–P3. For each finding give file:function, evidence, impact and a proposed fix. Finish with the 10 most valuable next actions.
+
+**B. Make the firmware build**
+> Build the firmware for both profiles (section 5). Fix compile and link errors with minimal changes, one root cause at a time. After each fix, rebuild both profiles. Don't change behaviour. If an API differs from what the code assumes, adapt to the real API and note it. At the end, list every change and why, and update section 2 of CLAUDE.md.
+
+**C. Code review of one area**
+> Review `firmware/main/ui.c` and `sk_client.c` for concurrency, memory and LVGL lifetime bugs (CLAUDE.md sections 6.5 and 7 P2). Write a failing host test or a simulator scenario for every real bug before fixing it.
+
+**D. Debug from a log**
+> Here is the serial log from the display: <paste>. Using the playbook in CLAUDE.md section 8, explain what happens step by step, find the root cause in the code, and propose the smallest fix plus a test.
+
+**E. Add a feature safely**
+> Add <feature>. First list every contract in CLAUDE.md section 4 that it touches, then implement both sides, then extend `test.js`, the host tests and the e2e tests. Update the docs, and finally run the whole test suite.
+
+**F. Hardware bring-up session (Waveshare + MIPI-HDMI)**
+> Help me bring up the Waveshare ESP32-P4-Module-DEV-KIT with the Olimex MIPI-HDMI module. Go step by step: build, flash, HDMI output, Ethernet, Wi-Fi via the C6, mDNS, USB touch, then rotation and touch alignment. Tell me what to check after each step, and fix the code when the hardware disagrees with the assumptions in section 2.
+
+---
+
+## 11. Definition of done
+
+* All tests in section 5 pass, and both firmware profiles build without new warnings.
+* Contracts (section 4) are updated on every side, and `example_layout.json` is regenerated if the layout JSON changed.
+* README.md, MDL.md and the remote README match the behaviour.
+* Section 2 ("What is verified") is updated with what you actually ran.

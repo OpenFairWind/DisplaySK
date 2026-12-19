@@ -1,0 +1,39 @@
+# Mast display layout (MDL). Edit it with the "Mast Display Editor" web app
+# (Signal K > Webapps) or as text in its "MDL source" tab. Swipe left/right to change page.
+
+display w=720 h=1280 swipe=horizontal indicator=top stale=5
+
+# Sailing: 4 stacked values
+page sail "Sail"
+  layout stack
+  value bsp label=BSP path=navigation.speedThroughWater      unit=kn    dec=1
+  value twa label=TWA path=environment.wind.angleTrueWater   unit=angle dec=0
+  value tws label=TWS path=environment.wind.speedTrue        unit=kn    dec=1
+  value vmg label=VMG path=performance.velocityMadeGood      unit=kn    dec=1
+
+# Wind: dial for apparent wind angle, two values below
+page wind "Wind"
+  layout free
+  dial  awa x=60 y=70 w=600 h=600 label=AWA path=environment.wind.angleApparent unit=angle dec=0 min=-180 max=180 sweep=360 rotation=90 ticks=37 major=3 labels=off
+  value aws x=0 y=700 w=720 h=290 label=AWS path=environment.wind.speedApparent unit=kn dec=1
+  value tws2 x=0 y=990 w=720 h=290 label=TWS path=environment.wind.speedTrue unit=kn dec=1
+
+# Navigation
+page nav "Nav"
+  layout stack
+  value sog label=SOG   path=navigation.speedOverGround        unit=kn      dec=1
+  value cog label=COG   path=navigation.courseOverGroundTrue   unit=bearing dec=0
+  value hdg label=HDG   path=navigation.headingMagnetic        unit=bearing dec=0
+  value dpt label=DEPTH path=environment.depth.belowTransducer unit=m       dec=1
+
+# Boat: active widgets that send touch events back to Signal K
+page boat "Boat"
+  layout grid 2x5
+  button navl "NAV"    state=electrical.switches.navLights.state put=electrical.switches.navLights.state toggle
+  button anch "ANCHOR" state=electrical.switches.anchorLight.state put=electrical.switches.anchorLight.state toggle
+  button deck "DECK"   state=electrical.switches.deckLight.state put=electrical.switches.deckLight.state toggle
+  button horn "HORN"   emit=mastDisplay.horn value.press=true value.release=false
+  bar    soc  label=HOUSE path=electrical.batteries.house.stateOfCharge unit=% dec=0 min=0 max=100 span=2
+  slider dim  label=CABIN path=electrical.switches.cabinDimmer.dimmingLevel put=electrical.switches.cabinDimmer.dimmingLevel unit=% dec=0 min=0 max=100 span=2
+  led    bilge label=BILGE path=notifications.bilge.active oncolor=port
+  button back "SAIL"   goto=sail

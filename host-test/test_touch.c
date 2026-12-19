@@ -1,0 +1,94 @@
+/* gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out */
+#include <assert.h>
+#include <stdio.h>
+#include "hid_touch_desc.h"
+
+/* Typical Windows-compatible multi-touch screen (2 contacts + contact count). */
+static const uint8_t k_touch[] = {
+    0x05, 0x0D, 0x09, 0x04, 0xA1, 0x01, 0x85, 0x02,       /* Digitizer, Touch Screen, report ID 2 */
+    0x09, 0x22, 0xA1, 0x02,                               /*  Finger */
+    0x09, 0x42, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02, /* Tip Switch */
+    0x09, 0x32, 0x81, 0x02,                               /*  In Range */
+    0x95, 0x06, 0x81, 0x03,                               /*  6 bit padding */
+    0x75, 0x08, 0x09, 0x51, 0x95, 0x01, 0x81, 0x02,       /*  Contact ID */
+    0x05, 0x01, 0x26, 0xFF, 0x0F, 0x75, 0x10, 0x09, 0x30, 0x81, 0x02, 0x09, 0x31, 0x81, 0x02, /* X, Y */
+    0xC0,
+    0x05, 0x0D, 0x09, 0x22, 0xA1, 0x02,                   /*  2nd finger */
+    0x09, 0x42, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+    0x95, 0x07, 0x81, 0x03,
+    0xC0,
+    0x05, 0x0D, 0x09, 0x54, 0x25, 0x7F, 0x95, 0x01, 0x75, 0x08, 0x81, 0x02, /* Contact count */
+    0x85, 0x03, 0x09, 0x55, 0x25, 0x0A, 0xB1, 0x02,       /* feature: max contacts */
+    0xC0,
+};
+
+/* Boot mouse, no report IDs: Button 1 is the first bit. */
+static const uint8_t k_mouse[] = {
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x09, 0x01, 0xA1, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01, 0x95, 0x03, 0x75, 0x01, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x05, 0x81, 0x03,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x02, 0x81, 0x06,
+    0xC0, 0xC0,
+};
+
+/* Mouse-mode touchscreen with report ID 1, button bit after 8 bits of padding */
+static const uint8_t k_mouse_id[] = {
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xA1, 0x00,
+    0x75, 0x08, 0x95, 0x01, 0x81, 0x03,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x02, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x81, 0x02,
+    0xC0, 0xC0,
+};
+
+int main(void)
+{
+    hid_touch_field_t f;
+
+    assert(hid_touch_parse(k_touch, sizeof k_touch, &f));
+    assert(f.is_tip && f.uses_report_ids && f.report_id == 2 && f.bit_offset == 0);
+    uint8_t down[] = {0x02, 0x03, 0x00, 0x10, 0x00, 0x20, 0x00, 0x00, 0x01};
+    uint8_t up[]   = {0x02, 0x02, 0x00, 0x10, 0x00, 0x20, 0x00, 0x00, 0x00};
+    uint8_t other[] = {0x03, 0x01};
+    assert(hid_touch_read(&f, down, sizeof down) == 1);
+    assert(hid_touch_read(&f, up, sizeof up) == 0);
+    assert(hid_touch_read(&f, other, sizeof other) == -1);
+    assert(f.has_xy && f.x.bit == 16 && f.x.size == 16 && f.x.lmax == 0x0FFF && f.y.bit == 32);
+    uint16_t px, py;
+    assert(hid_touch_read_xy(&f, down, sizeof down, &px, &py));
+    assert(px == 16 * 65535 / 4095 && py == 32 * 65535 / 4095);
+    uint8_t corner[] = {0x02, 0x01, 0x00, 0xFF, 0x0F, 0xFF, 0x0F, 0x00, 0x01};
+    assert(hid_touch_read_xy(&f, corner, sizeof corner, &px, &py) && px == 65535 && py == 65535);
+    assert(!hid_touch_read_xy(&f, other, sizeof other, &px, &py));
+
+    assert(hid_touch_parse(k_mouse, sizeof k_mouse, &f));
+    assert(!f.is_tip && !f.uses_report_ids && f.bit_offset == 0);
+    assert(!f.has_xy);   /* relative mouse X/Y are ignored */
+    uint8_t click[] = {0x01, 0x00, 0x00};
+    assert(hid_touch_read(&f, click, sizeof click) == 1);
+
+    assert(hid_touch_parse(k_mouse_id, sizeof k_mouse_id, &f));
+    assert(f.uses_report_ids && f.report_id == 1 && f.bit_offset == 8);
+    uint8_t c2[] = {0x01, 0xFF, 0x01};
+    assert(hid_touch_read(&f, c2, sizeof c2) == 1);
+
+    static const uint8_t kbd[] = {0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7,
+                                  0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0xC0};
+    assert(!hid_touch_parse(kbd, sizeof kbd, &f));
+
+    /* gestures: tap, too-short blip (spray), lockout, long press */
+    touch_gesture_t g;
+    touch_gesture_init(&g, 40, 1000, 400);
+    int64_t t = 0, sum;
+#define HOLD(ms, d) do { sum = 0; for (int k = 0; k < (ms) / 20; k++) { t += 20; sum += touch_gesture_step(&g, d, t); } } while (0)
+    HOLD(200, false); assert(sum == 0);
+    HOLD(100, true);  assert(sum == 0);
+    HOLD(40, false);  assert(sum == 1);       /* tap -> next */
+    HOLD(500, false);
+    HOLD(20, true);   HOLD(20, false); assert(sum == 0);  /* 20 ms blip ignored */
+    HOLD(100, true);  HOLD(20, false); assert(sum == 1);
+    HOLD(100, true);  HOLD(20, false); assert(sum == 0);  /* within lockout */
+    HOLD(500, false);
+    HOLD(1500, true); assert(sum == -1);      /* long press -> previous, once */
+    HOLD(40, false);  assert(sum == 0);       /* release after long press does nothing */
+    printf("touch descriptor + gesture tests passed\n");
+    return 0;
+}

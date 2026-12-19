@@ -1,0 +1,30 @@
+# Landscape layout (1280x720), e.g. for a nav-station or helm display.
+# Swipe left/right to change page.
+
+display orientation=landscape swipe=horizontal indicator=top stale=5
+
+# Four big values in a 2x2 grid
+page sail "Sail"
+  layout grid 2x2 gap=8 pad=8
+  value bsp label=BSP path=navigation.speedThroughWater    unit=kn    dec=1
+  value twa label=TWA path=environment.wind.angleTrueWater unit=angle dec=0
+  value tws label=TWS path=environment.wind.speedTrue      unit=kn    dec=1
+  value dpt label=DEPTH path=environment.depth.belowTransducer unit=m dec=1
+
+# Wind dial on the left, values on the right
+page wind "Wind"
+  layout free
+  dial  awa_l x=40 y=60 w=620 h=620 label=AWA path=environment.wind.angleApparent unit=angle dec=0 min=-180 max=180 sweep=360 rotation=90 ticks=37 major=3 labels=off
+  value aws_l x=700 y=60 w=560 h=300 label=AWS path=environment.wind.speedApparent unit=kn dec=1
+  value tws_l x=700 y=380 w=560 h=300 label=TWS path=environment.wind.speedTrue unit=kn dec=1
+
+# Switches and levels
+page boat "Boat"
+  layout grid 4x3
+  button navl_l "NAV"    state=electrical.switches.navLights.state put=electrical.switches.navLights.state toggle
+  button anch_l "ANCHOR" state=electrical.switches.anchorLight.state put=electrical.switches.anchorLight.state toggle
+  button deck_l "DECK"   state=electrical.switches.deckLight.state put=electrical.switches.deckLight.state toggle
+  led    bilge_l label=BILGE path=notifications.bilge.active oncolor=port
+  bar    soc_l  label=HOUSE path=electrical.batteries.house.stateOfCharge unit=% dec=0 min=0 max=100 span=2
+  slider dim_l  label=CABIN path=electrical.switches.cabinDimmer.dimmingLevel put=electrical.switches.cabinDimmer.dimmingLevel unit=% dec=0 min=0 max=100 span=2
+  button back_l "SAIL"  goto=sail span=4

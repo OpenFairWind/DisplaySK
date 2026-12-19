@@ -1,0 +1,615 @@
+/*
+ * Renders the layout (pages + widgets) with LVGL, handles swipes between
+ * pages and sends touch events from active widgets back to Signal K.
+ *
+ * Runs entirely in the LVGL task. Reads g_layout under g_layout_mtx.
+ */
+#include "ui.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_timer.h"
+#include "sk_client.h"
+
+LV_FONT_DECLARE(font_value_220);
+LV_FONT_DECLARE(font_value_160);
+LV_FONT_DECLARE(font_value_120);
+LV_FONT_DECLARE(font_value_80);
+
+static const lv_font_t *const k_num[] = { &font_value_220, &font_value_160, &font_value_120, &font_value_80 };
+#define N_NUM 4
+
+typedef struct {
+    lv_obj_t *root, *main, *label, *unit, *value, *needle;
+    int idx;            /* widget index in g_layout->wd */
+    uint32_t rev;
+    char last[L_TEXT];
+    int8_t num_font;    /* largest numeric font that fits the height */
+    int8_t last_on;
+    int32_t last_int;
+    bool pressed;
+} wui_t;
+
+static wui_t s_w[L_MAX_WIDGETS];
+static lv_obj_t *s_scr[L_MAX_PAGES];
+static int s_npages;
+static int s_shown = -1;
+static uint32_t s_gen;
+static int s_night = -1;
+static lv_obj_t *s_ind;
+static bool s_gesture;     /* a swipe happened during the current press: no click */
+
+#ifndef UI_ROTATION_OFFSET
+#ifdef CONFIG_MAST_ROTATION_OFFSET
+#define UI_ROTATION_OFFSET CONFIG_MAST_ROTATION_OFFSET
+#else
+#define UI_ROTATION_OFFSET 0
+#endif
+#endif
+
+static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+static void lock(void) { xSemaphoreTake(g_layout_mtx, portMAX_DELAY); }
+static void unlock(void) { xSemaphoreGive(g_layout_mtx); }
+
+static lv_color_t col(const layout_t *L, lcolor_t c, cslot_t fb) { return lv_color_hex(layout_color(L, c, fb)); }
+static lv_color_t slot(const layout_t *L, cslot_t s) { return lv_color_hex(layout_slot(L, s)); }
+
+static const lv_font_t *text_font(int px)
+{
+    if (px >= 48) return &lv_font_montserrat_48;
+    if (px >= 40) return &lv_font_montserrat_40;
+    if (px >= 28) return &lv_font_montserrat_28;
+    return &lv_font_montserrat_20;
+}
+
+static const lv_font_t *label_font_for(int h)
+{
+    return h >= 240 ? &lv_font_montserrat_40 : h >= 140 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+}
+
+static bool numeric_text(const char *s)
+{
+    for (; *s; s++) {
+        if (strchr("0123456789.-+ PS", *s)) continue;
+        if ((uint8_t)s[0] == 0xC2 && (uint8_t)s[1] == 0xB0) { s++; continue; }   /* ° */
+        return false;
+    }
+    return true;
+}
+
+/* --------------------------------------------------------------- pages -- */
+
+static void update_indicator(void)
+{
+    lock();
+    const layout_t *L = g_layout;
+    if (!sk_client_connected()) {
+        lv_label_set_text(s_ind, "NO SIGNAL K");
+        lv_obj_set_style_text_color(s_ind, slot(L, C_PORT), 0);
+        lv_obj_set_hidden(s_ind, false);
+    } else if (L->indicator == 0 || s_shown < 0) {
+        lv_obj_set_hidden(s_ind, true);
+    } else {
+        char t[48];
+        snprintf(t, sizeof(t), "%s  %d/%d", L->pages[s_shown].title, s_shown + 1, L->npages);
+        if (strcmp(lv_label_get_text(s_ind), t) != 0) lv_label_set_text(s_ind, t);
+        lv_obj_set_style_text_color(s_ind, slot(L, C_DIM), 0);
+        lv_obj_set_hidden(s_ind, false);
+    }
+    lv_obj_align(s_ind, L->indicator == 2 ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, L->indicator == 2 ? -8 : 8);
+    unlock();
+}
+
+static void show_page(int idx, int dir, bool vertical)
+{
+    if (idx < 0 || idx >= s_npages || idx == s_shown) return;
+    lv_screen_load_anim_t a = dir == 0 ? LV_SCREEN_LOAD_ANIM_NONE
+                            : vertical ? (dir > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_TOP : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM)
+                                       : (dir > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT);
+    lv_screen_load_anim(s_scr[idx], a, dir ? 220 : 0, 0, false);
+    s_shown = idx;
+    for (int i = 0; i < L_MAX_WIDGETS; i++) s_w[i].last[0] = 0x7F, s_w[i].last_on = -1, s_w[i].last_int = INT32_MIN;
+    update_indicator();
+}
+
+/* Local page change (swipe, goto, tap): show it and tell Signal K. */
+static void go_page(int idx, int dir)
+{
+    lock();
+    bool vertical = g_layout->swipe == 2;
+    int n = g_layout->npages;
+    unlock();
+    if (idx < 0 || idx >= n) return;
+    sk_client_set_page(idx);
+    show_page(idx, dir, vertical);
+}
+
+static void step_page(int delta)
+{
+    lock();
+    int n = g_layout->npages;
+    unlock();
+    if (n < 2 || s_shown < 0) return;
+    go_page(((s_shown + delta) % n + n) % n, delta);
+}
+
+static void screen_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED) {
+        s_gesture = false;
+    } else if (code == LV_EVENT_GESTURE) {
+        lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+        lock();
+        int swipe = g_layout->swipe;
+        unlock();
+        int delta = 0;
+        if (swipe == 1) delta = d == LV_DIR_LEFT ? 1 : d == LV_DIR_RIGHT ? -1 : 0;
+        if (swipe == 2) delta = d == LV_DIR_TOP ? 1 : d == LV_DIR_BOTTOM ? -1 : 0;
+        if (delta) {
+            s_gesture = true;
+            step_page(delta);
+        }
+    } else if (code == LV_EVENT_CLICKED && !s_gesture) {
+        lock();
+        bool tap = g_layout->tapnext;
+        unlock();
+        if (tap) step_page(1);
+    }
+}
+
+/* ------------------------------------------------------ widget events -- */
+
+static double slider_si(const lwidget_t *w, lv_obj_t *slider)
+{
+    double disp = w->min + (w->max - w->min) * lv_slider_get_value(slider) / 1000.0;
+    return unit_to_si(w->unit, disp);
+}
+
+static void widget_event_cb(lv_event_t *e)
+{
+    wui_t *u = lv_event_get_user_data(e);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED) s_gesture = false;
+
+    lock();
+    const layout_t *L = g_layout;
+    if (u->idx >= L->nwidgets) { unlock(); return; }
+    lwidget_t w = L->wd[u->idx];
+    char page[L_ID];
+    snprintf(page, sizeof(page), "%s", L->pages[w.page].id);
+    int npages = L->npages;
+    unlock();
+
+    switch (code) {
+    case LV_EVENT_PRESSED:
+        u->pressed = true;
+        if (w.events & EV_PRESS) sk_client_send_event(page, w.id, "press", false, 0);
+        break;
+    case LV_EVENT_RELEASED:
+    case LV_EVENT_PRESS_LOST:
+        if (!u->pressed) break;   /* send one release per press */
+        u->pressed = false;
+        if (w.events & EV_RELEASE) sk_client_send_event(page, w.id, "release", false, 0);
+        if (w.type == WT_SLIDER && (w.events & EV_CHANGE)) {
+            sk_client_send_event(page, w.id, "change", true, slider_si(&w, u->main));
+        }
+        break;
+    case LV_EVENT_LONG_PRESSED:
+        if (!s_gesture && (w.events & EV_LONG)) sk_client_send_event(page, w.id, "long", false, 0);
+        break;
+    case LV_EVENT_CLICKED:
+        if (s_gesture) break;
+        if (w.events & EV_CLICK) sk_client_send_event(page, w.id, "click", false, 0);
+        if (w.goto_page == GOTO_NEXT) step_page(1);
+        else if (w.goto_page == GOTO_PREV) step_page(-1);
+        else if (w.goto_page >= 0 && w.goto_page < npages) go_page(w.goto_page, w.goto_page > s_shown ? 1 : -1);
+        break;
+    case LV_EVENT_VALUE_CHANGED:
+        if (w.type == WT_SLIDER && u->value) {
+            char t[L_TEXT];
+            unit_format(w.unit, w.dec, slider_si(&w, u->main), t, sizeof(t));
+            lv_label_set_text(u->value, t);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void make_active(wui_t *u, lv_obj_t *obj, const lwidget_t *w)
+{
+    if (!w->events && w->goto_page == GOTO_NONE) return;
+    lv_obj_set_clickable(obj, true);
+    lv_obj_add_event_cb(obj, widget_event_cb, LV_EVENT_ALL, u);
+}
+
+/* ------------------------------------------------------------- widgets -- */
+
+static lv_obj_t *mk_box(lv_obj_t *parent, const layout_t *L, const lwidget_t *w)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, w->x, w->y);
+    lv_obj_set_size(o, w->w, w->h);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_style_radius(o, w->radius, 0);
+    lv_obj_set_style_pad_all(o, w->h >= 140 ? 14 : 8, 0);
+    if (w->bg.slot != C_NONE) {
+        lv_obj_set_style_bg_color(o, col(L, w->bg, C_PANEL), 0);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    }
+    if (w->sep) {
+        lv_obj_set_style_border_side(o, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(o, 3, 0);
+        lv_obj_set_style_border_color(o, slot(L, C_LINE), 0);
+    }
+    return o;
+}
+
+static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const char *txt)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, c, 0);
+    lv_label_set_text(l, txt);
+    return l;
+}
+
+static void build_widget(lv_obj_t *scr, const layout_t *L, int i)
+{
+    const lwidget_t *w = &L->wd[i];
+    wui_t *u = &s_w[i];
+    memset(u, 0, sizeof(*u));
+    u->idx = i;
+    u->rev = w->rev;
+    u->last[0] = 0x7F;
+    u->last_on = -1;
+    u->last_int = INT32_MIN;
+    const lv_font_t *lf = label_font_for(w->h);
+    lv_color_t fg = col(L, w->color, C_FG), dim = slot(L, C_DIM);
+
+    switch (w->type) {
+    case WT_VALUE: {
+        u->root = mk_box(scr, L, w);
+        u->label = mk_label(u->root, lf, dim, w->label);
+        lv_obj_align(u->label, LV_ALIGN_TOP_LEFT, 0, 0);
+        u->unit = mk_label(u->root, lf, dim, unit_label(w->unit));
+        lv_obj_align(u->unit, LV_ALIGN_TOP_RIGHT, 0, 0);
+        int avail = w->h - 2 * lv_obj_get_style_pad_top(u->root, 0) - lv_font_get_line_height(lf);
+        u->num_font = N_NUM - 1;
+        for (int f = 0; f < N_NUM; f++) {
+            if (lv_font_get_line_height(k_num[f]) <= avail) { u->num_font = f; break; }
+        }
+        u->value = mk_label(u->root, k_num[u->num_font], fg, "--");
+        lv_obj_align(u->value, LV_ALIGN_CENTER, 0, lv_font_get_line_height(lf) / 2);
+        make_active(u, u->root, w);
+        break;
+    }
+    case WT_TEXT: {
+        u->root = mk_box(scr, L, w);
+        u->value = mk_label(u->root, text_font(w->font ? w->font : 28), fg, w->text);
+        lv_obj_align(u->value, w->align == 0 ? LV_ALIGN_LEFT_MID : w->align == 2 ? LV_ALIGN_RIGHT_MID : LV_ALIGN_CENTER, 0, 0);
+        make_active(u, u->root, w);
+        break;
+    }
+    case WT_BUTTON: {
+        u->root = u->main = lv_button_create(scr);
+        lv_obj_set_pos(u->main, w->x, w->y);
+        lv_obj_set_size(u->main, w->w, w->h);
+        lv_obj_set_style_radius(u->main, w->radius ? w->radius : 16, 0);
+        lv_obj_set_style_shadow_width(u->main, 0, 0);
+        lv_obj_set_style_bg_opa(u->main, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(u->main, col(L, w->bg, C_PANEL), 0);
+        lv_obj_set_style_border_width(u->main, 3, 0);
+        lv_obj_set_style_border_color(u->main, slot(L, C_LINE), 0);
+        lv_obj_set_style_bg_color(u->main, slot(L, C_LINE), LV_STATE_PRESSED);
+        u->value = mk_label(u->main, text_font(w->font ? w->font : (w->h >= 150 ? 40 : 28)), fg,
+                            w->text[0] ? w->text : w->label);
+        lv_obj_center(u->value);
+        lv_obj_set_clickable(u->main, false);
+        make_active(u, u->main, w);
+        break;
+    }
+    case WT_BAR:
+    case WT_SLIDER: {
+        u->root = mk_box(scr, L, w);
+        u->label = mk_label(u->root, lf, dim, w->label);
+        lv_obj_align(u->label, LV_ALIGN_TOP_LEFT, 0, 0);
+        u->value = mk_label(u->root, lf, fg, "--");
+        lv_obj_align(u->value, LV_ALIGN_TOP_RIGHT, 0, 0);
+        u->main = w->type == WT_BAR ? lv_bar_create(u->root) : lv_slider_create(u->root);
+        int bh = w->h / 3 < 24 ? 24 : w->h / 3;
+        if (w->type == WT_SLIDER && bh > 60) bh = 60;
+        lv_obj_set_size(u->main, lv_pct(w->type == WT_SLIDER ? 92 : 100), bh);
+        lv_obj_align(u->main, LV_ALIGN_BOTTOM_MID, 0, w->type == WT_SLIDER ? -bh / 3 : 0);
+        if (w->type == WT_BAR) lv_bar_set_range(u->main, 0, 1000);
+        else lv_slider_set_range(u->main, 0, 1000);
+        lv_obj_set_style_radius(u->main, bh / 2, 0);
+        lv_obj_set_style_radius(u->main, bh / 2, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(u->main, slot(L, C_LINE), 0);
+        lv_obj_set_style_bg_opa(u->main, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(u->main, col(L, w->color, C_ACCENT), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_opa(u->main, LV_OPA_COVER, LV_PART_INDICATOR);
+        if (w->type == WT_SLIDER) {
+            lv_obj_set_style_bg_color(u->main, fg, LV_PART_KNOB);
+            lv_obj_set_style_pad_all(u->main, bh / 4, LV_PART_KNOB);
+            lv_obj_set_ext_click_area(u->main, bh);
+            lv_obj_set_gesture_bubble(u->main, false);   /* dragging the slider must not swipe pages */
+            lv_obj_add_event_cb(u->main, widget_event_cb, LV_EVENT_ALL, u);
+        } else {
+            make_active(u, u->root, w);
+        }
+        break;
+    }
+    case WT_DIAL: {
+        u->root = mk_box(scr, L, w);
+        int d = (w->w < w->h ? w->w : w->h) - 2 * lv_obj_get_style_pad_top(u->root, 0);
+        lv_obj_t *s = u->main = lv_scale_create(u->root);
+        lv_obj_set_size(s, d, d);
+        lv_obj_center(s);
+        lv_scale_set_mode(s, LV_SCALE_MODE_ROUND_INNER);
+        lv_scale_set_range(s, (int32_t)w->min, (int32_t)w->max);
+        lv_scale_set_angle_range(s, w->sweep);
+        lv_scale_set_rotation(s, w->rot);
+        lv_scale_set_total_tick_count(s, w->ticks);
+        lv_scale_set_major_tick_every(s, w->major);
+        lv_scale_set_label_show(s, w->labels);
+        lv_obj_set_style_arc_color(s, slot(L, C_LINE), LV_PART_MAIN);
+        lv_obj_set_style_arc_width(s, 4, LV_PART_MAIN);
+        lv_obj_set_style_line_color(s, slot(L, C_DIM), LV_PART_ITEMS);
+        lv_obj_set_style_line_width(s, 3, LV_PART_ITEMS);
+        lv_obj_set_style_length(s, d / 30, LV_PART_ITEMS);
+        lv_obj_set_style_line_color(s, fg, LV_PART_INDICATOR);
+        lv_obj_set_style_line_width(s, 6, LV_PART_INDICATOR);
+        lv_obj_set_style_length(s, d / 15, LV_PART_INDICATOR);
+        lv_obj_set_style_text_font(s, &lv_font_montserrat_20, LV_PART_INDICATOR);
+        lv_obj_set_style_text_color(s, dim, LV_PART_INDICATOR);
+        u->needle = lv_line_create(s);
+        lv_obj_set_style_line_width(u->needle, d / 40 + 4, 0);
+        lv_obj_set_style_line_rounded(u->needle, true, 0);
+        lv_obj_set_style_line_color(u->needle, fg, 0);
+        /* value and label sit in the lower half, where the needle is least in the way */
+        u->num_font = d >= 500 ? 2 : 3;
+        u->value = mk_label(u->root, k_num[u->num_font], fg, "--");
+        lv_obj_align(u->value, LV_ALIGN_CENTER, 0, d / 5);
+        u->label = mk_label(u->root, label_font_for(d / 2), dim, w->label);
+        lv_obj_align(u->label, LV_ALIGN_CENTER, 0, d / 5 - lv_font_get_line_height(k_num[u->num_font]) / 2 - 24);
+        make_active(u, u->root, w);
+        break;
+    }
+    case WT_LED: {
+        u->root = mk_box(scr, L, w);
+        int sz = w->h / 2 > 90 ? 90 : w->h / 2;
+        u->main = lv_led_create(u->root);
+        lv_obj_set_size(u->main, sz, sz);
+        lv_obj_align(u->main, LV_ALIGN_LEFT_MID, 8, 0);
+        u->label = mk_label(u->root, lf, fg, w->label[0] ? w->label : w->text);
+        lv_obj_align(u->label, LV_ALIGN_LEFT_MID, sz + 32, 0);
+        make_active(u, u->root, w);
+        break;
+    }
+    }
+    lv_obj_set_hidden(u->root, w->hidden);
+}
+
+/* Apply text/color/visibility overrides from commands. */
+static void apply_rev(const layout_t *L, wui_t *u, const lwidget_t *w)
+{
+    u->rev = w->rev;
+    lv_obj_set_hidden(u->root, w->hidden);
+    if (w->bg.slot != C_NONE && w->type != WT_BUTTON) {
+        lv_obj_set_style_bg_color(u->root, col(L, w->bg, C_PANEL), 0);
+        lv_obj_set_style_bg_opa(u->root, LV_OPA_COVER, 0);
+    }
+    if (w->type == WT_BUTTON) {
+        lv_label_set_text(u->value, w->text[0] ? w->text : w->label);
+        lv_obj_set_style_text_color(u->value, col(L, w->color, C_FG), 0);
+        u->last_on = -1;   /* re-apply bg */
+    }
+    u->last[0] = 0x7F;      /* force value redraw */
+    u->last_int = INT32_MIN;
+}
+
+static void fit_value(wui_t *u, const char *txt)
+{
+    if (!numeric_text(txt)) {
+        lv_obj_set_style_text_font(u->value, &lv_font_montserrat_48, 0);
+        return;
+    }
+    lv_obj_update_layout(u->root);   /* sizes are 0 until the first layout pass */
+    int32_t avail = lv_obj_get_content_width(u->root);
+    for (int f = u->num_font; f < N_NUM; f++) {
+        lv_obj_set_style_text_font(u->value, k_num[f], 0);
+        lv_obj_update_layout(u->value);
+        if (lv_obj_get_width(u->value) <= avail) break;
+    }
+}
+
+static void refresh_widget(const layout_t *L, wui_t *u, const lwidget_t *w, int64_t now)
+{
+    if (w->rev != u->rev) apply_rev(L, u, w);
+    char txt[L_TEXT];
+    double si;
+
+    switch (w->type) {
+    case WT_VALUE:
+    case WT_TEXT: {
+        side_t side = layout_widget_text(L, w, now, txt, sizeof(txt));
+        if (!strcmp(txt, u->last)) break;
+        strcpy(u->last, txt);
+        lv_color_t c = side == SIDE_PORT ? slot(L, C_PORT) : side == SIDE_STBD ? slot(L, C_STBD) : col(L, w->color, C_FG);
+        if (!strcmp(txt, "--")) c = slot(L, C_LINE);
+        lv_obj_set_style_text_color(u->value, c, 0);
+        lv_label_set_text(u->value, txt);
+        if (w->type == WT_VALUE) fit_value(u, txt);
+        break;
+    }
+    case WT_BUTTON: {
+        int on = w->state >= 0 ? layout_path_truthy(L, w->state, now) : 0;
+        if (on == u->last_on) break;
+        u->last_on = on;
+        lv_obj_set_style_bg_color(u->main, on ? slot(L, C_ACCENT) : col(L, w->bg, C_PANEL), 0);
+        break;
+    }
+    case WT_BAR:
+    case WT_SLIDER: {
+        if (w->type == WT_SLIDER && lv_obj_has_state(u->main, LV_STATE_PRESSED)) break;   /* user is dragging */
+        bool ok = layout_widget_num(L, w, now, &si);
+        int32_t v = 0;
+        if (ok) {
+            double d = (unit_to_display(w->unit, si) - w->min) / (w->max - w->min);
+            v = (int32_t)(d < 0 ? 0 : d > 1 ? 1000 : d * 1000);
+        }
+        if (!ok) strcpy(txt, "--"); else unit_format(w->unit, w->dec, si, txt, sizeof(txt));
+        if (v != u->last_int) {
+            u->last_int = v;
+            if (w->type == WT_BAR) lv_bar_set_value(u->main, v, LV_ANIM_OFF);
+            else lv_slider_set_value(u->main, v, LV_ANIM_OFF);
+        }
+        if (strcmp(txt, u->last)) {
+            strcpy(u->last, txt);
+            lv_label_set_text(u->value, txt);
+        }
+        break;
+    }
+    case WT_DIAL: {
+        bool ok = layout_widget_num(L, w, now, &si);
+        side_t side = SIDE_NONE;
+        if (ok) side = unit_format(w->unit, w->dec, si, txt, sizeof(txt)); else strcpy(txt, "--");
+        if (strcmp(txt, u->last)) {
+            strcpy(u->last, txt);
+            lv_label_set_text(u->value, txt);
+            lv_color_t c = side == SIDE_PORT ? slot(L, C_PORT) : side == SIDE_STBD ? slot(L, C_STBD) : col(L, w->color, C_FG);
+            lv_obj_set_style_text_color(u->value, ok ? c : slot(L, C_LINE), 0);
+            lv_obj_set_style_line_color(u->needle, ok ? c : slot(L, C_LINE), 0);
+        }
+        lv_obj_set_hidden(u->needle, !ok);
+        int32_t v = ok ? (int32_t)lroundf((float)unit_to_display(w->unit, si)) : INT32_MIN + 1;
+        if (ok && v != u->last_int) {
+            u->last_int = v;
+            if (lv_obj_get_width(u->main) == 0) lv_obj_update_layout(u->main);
+            int d = lv_obj_get_width(u->main);
+            lv_scale_set_line_needle_value(u->main, u->needle, -(d / 12), v);
+        }
+        break;
+    }
+    case WT_LED: {
+        int on = layout_path_truthy(L, w->path, now);
+        if (on == u->last_on) break;
+        u->last_on = on;
+        lv_led_set_color(u->main, on ? col(L, w->oncolor, C_STBD) : col(L, w->offcolor, C_LINE));
+        if (on) lv_led_on(u->main); else lv_led_off(u->main);
+        break;
+    }
+    }
+}
+
+/* ---------------------------------------------------------- (re)build -- */
+
+/* Portrait or landscape: rotate the panel so its logical size matches the layout.
+   rot comes from the plugin (layout orientation + how the display is mounted),
+   plus a fixed offset for panels whose native orientation is portrait. */
+static void apply_rotation(const layout_t *L)
+{
+    lv_display_t *d = lv_display_get_default();
+    int r = (L->screen_rot + UI_ROTATION_OFFSET) % 360;
+    lv_display_rotation_t want = r == 90 ? LV_DISPLAY_ROTATION_90 : r == 180 ? LV_DISPLAY_ROTATION_180
+                               : r == 270 ? LV_DISPLAY_ROTATION_270 : LV_DISPLAY_ROTATION_0;
+    if (lv_display_get_rotation(d) != want) lv_display_set_rotation(d, want);
+}
+
+static void build(const layout_t *L)
+{
+    lv_obj_t *old[L_MAX_PAGES];
+    int nold = s_npages;
+    memcpy(old, s_scr, sizeof(old));
+
+    apply_rotation(L);
+    /* if the layout is not exactly the screen size (other HDMI mode), centre it */
+    int32_t sw = lv_display_get_horizontal_resolution(lv_display_get_default());
+    int32_t sh = lv_display_get_vertical_resolution(lv_display_get_default());
+    lv_obj_t *content[L_MAX_PAGES];
+
+    s_npages = L->npages;
+    for (int p = 0; p < L->npages; p++) {
+        lv_obj_t *scr = lv_obj_create(NULL);
+        lv_obj_remove_style_all(scr);
+        lv_obj_set_style_bg_color(scr, slot(L, C_BG), 0);
+        lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+        lv_obj_set_scrollable(scr, false);
+        lv_obj_set_gesture_bubble(scr, false);   /* swipes stop here */
+        lv_obj_add_event_cb(scr, screen_event_cb, LV_EVENT_ALL, NULL);
+        s_scr[p] = scr;
+        content[p] = scr;
+        if (L->w != sw || L->h != sh) {
+            lv_obj_t *c = lv_obj_create(scr);   /* clicks and swipes on it reach the screen */
+            lv_obj_remove_style_all(c);
+            lv_obj_set_size(c, L->w, L->h);
+            lv_obj_set_pos(c, (sw - L->w) / 2, (sh - L->h) / 2);
+            lv_obj_set_scrollable(c, false);
+            lv_obj_set_clickable(c, false);
+            content[p] = c;
+        }
+    }
+    for (int i = 0; i < L->nwidgets; i++) build_widget(content[L->wd[i].page], L, i);
+
+    int cur = L->current < L->npages ? L->current : 0;
+    lv_screen_load(s_scr[cur]);
+    s_shown = cur;
+    for (int p = 0; p < nold; p++) lv_obj_delete_async(old[p]);
+}
+
+static void refresh(lv_timer_t *t)
+{
+    (void)t;
+    int64_t now = now_ms();
+    if (xSemaphoreTake(g_layout_mtx, pdMS_TO_TICKS(5)) != pdTRUE) return;
+    const layout_t *L = g_layout;
+    bool rebuilt = false;
+
+    if (L->gen != s_gen || (int)L->night_mode != s_night) {
+        s_gen = L->gen;
+        s_night = L->night_mode;
+        build(L);
+        rebuilt = true;
+    }
+    int cur = L->current, shown = s_shown, swipe = L->swipe;
+    if (cur != shown) {   /* changed from Signal K */
+        unlock();
+        show_page(cur, cur > shown ? 1 : -1, swipe == 2);
+        lock();
+        L = g_layout;
+        /* a new layout (or palette) may have arrived while unlocked: s_w[] and the
+           screens still belong to the old one, so rebuild on the next tick first */
+        if (L->gen != s_gen || (int)L->night_mode != s_night) {
+            unlock();
+            return;
+        }
+    }
+    if (s_shown >= 0 && s_shown < L->npages) {
+        const lpage_t *P = &L->pages[s_shown];
+        for (int i = P->first; i < P->first + P->count; i++) refresh_widget(L, &s_w[i], &L->wd[i], now);
+    }
+    unlock();
+
+    /* after a rebuild the indicator still shows the old page title and palette:
+       update it now (it takes g_layout_mtx, so only after the unlock above) */
+    static int64_t last_ind;
+    if (rebuilt || now - last_ind > 1000) {
+        last_ind = now;
+        update_indicator();
+    }
+}
+
+void ui_create(void)
+{
+    s_ind = lv_label_create(lv_layer_top());
+    lv_obj_set_style_text_font(s_ind, &lv_font_montserrat_20, 0);
+    lv_label_set_text(s_ind, "");
+    lv_timer_create(refresh, 100, NULL);
+    refresh(NULL);
+}
