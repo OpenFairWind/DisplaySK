@@ -1,0 +1,25 @@
+# ESP-IDF: sdkconfig holds the Wi-Fi password and the Signal K token (CLAUDE.md 6.6).
+# Only sdkconfig.defaults and profiles/*.defaults are committed.
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults
+firmware/build/
+firmware/managed_components/
+
+# Host tests and simulator output
+host-test/sim/.build/
+host-test/sim/*.ppm
+host-test/sim/*.png
+host-test/**/a.out
+host-test/**/*.o
+
+# Node / e2e
+node_modules/
+signalk-plugin/test-e2e/__pycache__/
+*.log
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

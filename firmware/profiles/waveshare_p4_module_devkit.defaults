@@ -1,0 +1,18 @@
+# Waveshare ESP32-P4-Module-DEV-KIT + Olimex MIPI-HDMI (LT8912B) on the 15-pin DSI connector.
+#  - HDMI: same LT8912B bridge as the ESP32-P4-PC, I2C on GPIO7/8 -> same BSP code path
+#  - Ethernet: IP101GRI, MDC 31, MDIO 52, reset 51, REF_CLK 50 (PHY address scanned)
+#  - Wi-Fi 6: ESP32-C6 on the module, SDIO D0-D3 14-17, CLK 18, CMD 19, C6_EN 54
+#    = the ESP32-P4 Function EV board wiring that ESP-Hosted knows
+#  - USB: one USB-A port, switched to HOST with the board's jumper caps; no hub
+CONFIG_MAST_BOARD_WAVESHARE_P4_MODULE_DEVKIT=y
+CONFIG_MAST_NET_ETH=y
+CONFIG_MAST_NET_WIFI=y
+CONFIG_ESP_HOSTED_ENABLED=y
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_CP_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+# more Wi-Fi buffers, as in Waveshare's factory firmware
+CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=16
+CONFIG_WIFI_RMT_DYNAMIC_RX_BUFFER_NUM=64
+CONFIG_WIFI_RMT_DYNAMIC_TX_BUFFER_NUM=64

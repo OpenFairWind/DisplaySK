@@ -1,0 +1,50 @@
+#!/bin/sh
+# Host simulator for the mast display UI (real ui.c/layout.c + LVGL 9.6 on your PC).
+#
+#   ./run.sh test                  scripted swipes/taps against the example layout
+#   ./run.sh preview my.mdl        render every page of your layout (day + night) to images
+#
+# Needs: gcc, git, node; python3 + Pillow (optional) to convert the .ppm images to .png.
+set -e
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$HERE/../..
+WORK=$HERE/.build
+mkdir -p "$WORK"
+[ -d "$WORK/lvgl" ] || git clone -q --depth 1 --branch v9.6.0 https://github.com/lvgl/lvgl.git "$WORK/lvgl"
+[ -d "$WORK/cJSON" ] || git clone -q --depth 1 https://github.com/DaveGamble/cJSON.git "$WORK/cJSON"
+
+# The checks make LVGL stop (LV_ASSERT_HANDLER) when the UI passes it a NULL object,
+# instead of quietly ignoring the call: sim.c reports it as a failure.
+DEFS="-DLV_CONF_SKIP -DLV_USE_STDLIB_MALLOC=LV_STDLIB_CLIB -DLV_COLOR_DEPTH=24 -DLV_USE_FONT_COMPRESSED=1 \
+ -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_FONT_MONTSERRAT_48=1 \
+ -DLV_USE_CHECK_ARG=1 -DLV_CHECK_ARG_ASSERT_ON_FAIL=1"
+# rebuild LVGL when the defines change
+if [ -f "$WORK/liblvgl.a" ] && [ "$(cat "$WORK/defs" 2>/dev/null)" != "$DEFS" ]; then rm -rf "$WORK/liblvgl.a" "$WORK/obj"; fi
+if [ ! -f "$WORK/liblvgl.a" ]; then
+  echo "building LVGL (once)..."
+  mkdir -p "$WORK/obj"
+  find "$WORK/lvgl/src" -name '*.c' | grep -v -E "/drivers/|/libs/|/draw/(nxp|renesas|sdl|vg_lite|opengles|dave2d|espressif|eve|nema|dma2d|ppa)/|/osal/lv_(pthread|freertos|rtthread|windows|cmsis|sdl2|mqx|linux)" \
+    | while read f; do gcc -O1 -Wno-cpp $DEFS -I"$WORK/lvgl" -c "$f" -o "$WORK/obj/$(echo "$f" | md5sum | cut -c1-12).o"; done
+  ar rcs "$WORK/liblvgl.a" "$WORK"/obj/*.o
+  echo "$DEFS" > "$WORK/defs"
+fi
+M=$ROOT/firmware/main
+gcc -O1 -Wno-cpp $DEFS -DLV_LVGL_H_INCLUDE_SIMPLE -I"$WORK/lvgl" -I"$HERE/stub" -I"$WORK/cJSON" -I"$M" \
+  "$HERE/sim.c" "$M/ui.c" "$M/layout.c" "$WORK/cJSON/cJSON.c" "$M"/fonts/*.c "$WORK/liblvgl.a" -lm -o "$WORK/sim"
+
+MDL=${2:-$ROOT/signalk-plugin/examples/default.mdl}
+node -e "const m=require('$ROOT/signalk-plugin/public/mdl.js');const fs=require('fs');
+try { fs.writeFileSync('$WORK/layout.json', JSON.stringify(m.compile(fs.readFileSync('$MDL','utf8')).layout)) }
+catch (e) { console.error('MDL error: ' + e.message); process.exit(1) }"
+
+node -e "const m=require('$ROOT/signalk-plugin/public/mdl.js');const fs=require('fs');
+fs.writeFileSync('$WORK/landscape.json', JSON.stringify(m.compile(fs.readFileSync('$ROOT/signalk-plugin/examples/landscape.mdl','utf8')).layout))"
+
+cd "$HERE"
+if [ "$1" = "preview" ]; then "$WORK/sim" "$WORK/layout.json" preview; else "$WORK/sim" "$WORK/layout.json" "$WORK/landscape.json"; fi
+python3 -c "
+import glob
+from PIL import Image
+for f in glob.glob('*.ppm'):
+    Image.open(f).save(f[:-4] + '.png')
+" 2>/dev/null && rm -f ./*.ppm || true

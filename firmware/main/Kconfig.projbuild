@@ -1,0 +1,157 @@
+menu "Mast display"
+
+choice MAST_BOARD
+    prompt "Board profile"
+    default MAST_BOARD_OLIMEX_P4_PC
+    help
+        Normally chosen with -DMAST_BOARD=<profile> (see profiles/). Sets the
+        defaults below: network, USB hub, Ethernet PHY address.
+    config MAST_BOARD_OLIMEX_P4_PC
+        bool "Olimex ESP32-P4-PC (HDMI on board, Ethernet, 4 USB-A)"
+    config MAST_BOARD_WAVESHARE_P4_MODULE_DEVKIT
+        bool "Waveshare ESP32-P4-Module-DEV-KIT + Olimex MIPI-HDMI (Ethernet + Wi-Fi 6)"
+endchoice
+
+config MAST_BOARD_NAME
+    string
+    default "olimex-esp32-p4-pc" if MAST_BOARD_OLIMEX_P4_PC
+    default "waveshare-esp32-p4-module-devkit" if MAST_BOARD_WAVESHARE_P4_MODULE_DEVKIT
+
+menu "Network"
+    config MAST_NET_ETH
+        bool "Ethernet"
+        default y
+    config MAST_NET_WIFI
+        bool "Wi-Fi (ESP32-C6 co-processor via ESP-Hosted)"
+        depends on ESP_HOSTED_ENABLED
+        default y if MAST_BOARD_WAVESHARE_P4_MODULE_DEVKIT
+        default n
+        help
+            With Ethernet also enabled, Ethernet is used while the cable is
+            connected and Wi-Fi takes over when it is not.
+    config MAST_WIFI_SSID
+        string "Wi-Fi network name (SSID)"
+        depends on MAST_NET_WIFI
+        default ""
+    config MAST_WIFI_PASSWORD
+        string "Wi-Fi password (empty = open network)"
+        depends on MAST_NET_WIFI
+        default ""
+endmenu
+
+config MAST_DISPLAY_ID
+    string "Display id (a-z, 0-9, _; unique per display)"
+    default "mast"
+    help
+        Several displays can share one Signal K server. Each one uses
+        displays.<id>.* paths and gets the layout assigned to it in the
+        Mast Display Editor. New ids show up in the editor automatically.
+
+config MAST_SK_HOST
+    string "Signal K server host or IP (empty = find it with mDNS)"
+    default ""
+    help
+        Leave empty to find the server automatically: Signal K announces
+        itself on the network as _signalk-ws._tcp. Handy on Wi-Fi, where
+        the server address may change.
+
+config MAST_SK_PORT
+    int "Signal K server port"
+    default 3000
+
+config MAST_SK_TOKEN
+    string "Signal K access token (empty if security is off)"
+    default ""
+    help
+        Device token from Signal K Admin > Security > Access Requests.
+        Read access is enough to display values; write access is needed for
+        the page button to change the page for every display/app.
+
+config MAST_ROTATION_OFFSET
+    int "Panel rotation offset (0, 90, 180, 270)"
+    default 0
+    help
+        Portrait or landscape now follows the layout assigned to this display,
+        and "upside down" mounting is set per display in the Mast Display
+        Editor. Leave this at 0 for normal landscape HDMI panels (like the
+        Sailproof 10.1"). Use 90 or 270 only for a panel whose native
+        resolution is portrait.
+
+config MAST_BTN_GPIO
+    int "Extra page button GPIO (-1 = none). Button to GND, internal pull-up."
+    default -1
+    help
+        Do NOT use the BOOT button (GPIO35): it is shared with RMII TXD1 and
+        stops working once Ethernet runs. GPIO33 is free on the 20-pin header.
+
+config MAST_TOUCH
+    bool "USB touchscreen (swipe pages, touch widgets)"
+    default y
+    help
+        Plug the screen's USB-A touch cable into any USB port of the board.
+        Touchscreens with X/Y: swipe to change page, tap buttons/sliders.
+        Devices without X/Y: tap = next page, long press = previous page.
+
+config MAST_TOUCH_SWIPE_MIN_PX
+    int "Swipe distance to change page (px)"
+    depends on MAST_TOUCH
+    default 80
+    range 20 255
+
+config MAST_TOUCH_SWAP_XY
+    bool "Touch: swap X and Y"
+    depends on MAST_TOUCH
+    default n
+
+config MAST_TOUCH_INVERT_X
+    bool "Touch: invert X"
+    depends on MAST_TOUCH
+    default n
+
+config MAST_TOUCH_INVERT_Y
+    bool "Touch: invert Y"
+    depends on MAST_TOUCH
+    default n
+
+config MAST_TOUCH_MIN_TAP_MS
+    int "Shortest touch that counts as a tap (ms, filters spray/rain)"
+    depends on MAST_TOUCH
+    default 60
+
+config MAST_TOUCH_LONG_MS
+    int "Long press time (ms)"
+    depends on MAST_TOUCH
+    default 1000
+
+config MAST_TOUCH_LOCKOUT_MS
+    int "Minimum time between two page changes (ms)"
+    depends on MAST_TOUCH
+    default 400
+
+config MAST_USB_HUB_RST_GPIO
+    int "USB hub reset GPIO (HUB_RST#, -1 = none)"
+    depends on MAST_TOUCH
+    default 21 if MAST_BOARD_OLIMEX_P4_PC
+    default -1
+
+menu "Ethernet pins (IP101 PHY; same on both board profiles)"
+    depends on MAST_NET_ETH
+    config MAST_ETH_PHY_ADDR
+        int "PHY address (-1 = scan the bus)"
+        default 1 if MAST_BOARD_OLIMEX_P4_PC
+        default -1
+    config MAST_ETH_PHY_RST_GPIO
+        int "PHY reset GPIO"
+        default 51
+    config MAST_ETH_MDC_GPIO
+        int "MDC GPIO"
+        default 31
+    config MAST_ETH_MDIO_GPIO
+        int "MDIO GPIO"
+        default 52
+    config MAST_ETH_RMII_CLK_GPIO
+        int "RMII 50 MHz clock input GPIO"
+        default 50
+endmenu
+
+endmenu

@@ -1,0 +1,5 @@
+# Olimex ESP32-P4-PC: LT8912B HDMI on board, Ethernet (IP101), 4 USB-A behind an FE1.1s hub.
+# No radio on this board: Ethernet only.
+CONFIG_MAST_BOARD_OLIMEX_P4_PC=y
+CONFIG_MAST_NET_ETH=y
+# CONFIG_ESP_HOSTED_ENABLED is not set

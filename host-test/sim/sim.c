@@ -1,0 +1,383 @@
+/* Host simulation of the firmware UI: real ui.c + layout.c + LVGL, fake touch. */
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "lvgl.h"
+#include "ui.h"
+#include "sk_client.h"
+#include "esp_timer.h"
+
+int64_t sim_now_us = 10 * 1000 * 1000;
+layout_t *g_layout;
+SemaphoreHandle_t g_layout_mtx;
+void (*sim_on_give)(void);
+static int s_conn = 1;
+bool sk_client_connected(void) { return s_conn; }
+static int last_page_sent = -1;
+void sk_client_set_page(int i) { g_layout->current = i; last_page_sent = i; }
+void sk_client_page_step(int d) { (void)d; }
+static char events[64][64];
+static int nev;
+void sk_client_send_event(const char *p, const char *id, const char *ev, bool hv, double v)
+{
+    if (hv) snprintf(events[nev++], 64, "%s/%s/%s=%.3f", p, id, ev, v);
+    else snprintf(events[nev++], 64, "%s/%s/%s", p, id, ev);
+    printf("  event %s\n", events[nev - 1]);
+}
+
+/* The simulated panel is the real one: 1280x720 landscape over HDMI.
+   Portrait layouts make the UI rotate it (lv_display_set_rotation), exactly as on the board. */
+#define PW 1280
+#define PH 720
+static uint8_t fb[PW * PH * 3], buf[PW * PH * 3];
+static uint8_t mk_src[PW * PH * 3], mk_dst[PW * PH * 3];
+static lv_display_t *disp;
+static uint32_t tick;
+static uint32_t tick_cb(void) { return tick; }
+#define LW ((int)lv_display_get_horizontal_resolution(disp))   /* logical (rotated) size */
+#define LH ((int)lv_display_get_vertical_resolution(disp))
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    int w = lv_area_get_width(a);
+    for (int y = a->y1; y <= a->y2; y++) memcpy(&fb[(y * LW + a->x1) * 3], px + ((y - a->y1) * w) * 3, w * 3);
+    lv_display_flush_ready(d);
+}
+static void save(const char *fn)
+{
+    FILE *f = fopen(fn, "wb");
+    fprintf(f, "P6 %d %d 255\n", LW, LH);
+    for (int i = 0; i < LW * LH; i++) { uint8_t p[3] = {fb[i * 3 + 2], fb[i * 3 + 1], fb[i * 3]}; fwrite(p, 1, 3, f); }
+    fclose(f);
+}
+
+/* Where does a logical pixel appear on the physical panel? Rotate a one-pixel
+   frame with the same calls esp_lvgl_port uses (software rotation, full screen). */
+static void port_rotate_point(int lx, int ly, int *px, int *py)
+{
+    lv_display_rotation_t r = lv_display_get_rotation(disp);
+    if (r == LV_DISPLAY_ROTATION_0) { *px = lx; *py = ly; return; }
+    int ww = LW, hh = LH;
+    memset(mk_src, 0, (size_t)ww * hh * 3);
+    memset(&mk_src[(ly * ww + lx) * 3], 0xFF, 3);
+    uint32_t w_stride = ww * 3, h_stride = hh * 3;
+    if (r == LV_DISPLAY_ROTATION_180) lv_draw_sw_rotate(mk_src, mk_dst, hh, ww, h_stride, h_stride, r, LV_COLOR_FORMAT_RGB888);
+    else lv_draw_sw_rotate(mk_src, mk_dst, ww, hh, w_stride, h_stride, r, LV_COLOR_FORMAT_RGB888);
+    for (int i = 0; i < PW * PH; i++) {
+        if (mk_dst[i * 3]) { *px = i % PW; *py = i / PW; return; }
+    }
+    assert(0 && "marker lost");
+}
+
+/* fake touch: tests use logical coordinates, the touch controller reports
+   physical panel coordinates (affine map measured with port_rotate_point) */
+static int tx, ty, tdown;
+static int aff_rot = -1, ox, oy, axx, axy, ayx, ayy;
+static void touch_read(lv_indev_t *i, lv_indev_data_t *d)
+{
+    (void)i;
+    int r = lv_display_get_rotation(disp);
+    if (r != aff_rot) {
+        int x1, y1, x2, y2;
+        port_rotate_point(0, 0, &ox, &oy);
+        port_rotate_point(1, 0, &x1, &y1);
+        port_rotate_point(0, 1, &x2, &y2);
+        axx = x1 - ox; axy = y1 - oy; ayx = x2 - ox; ayy = y2 - oy;
+        aff_rot = r;
+    }
+    d->point.x = ox + tx * axx + ty * ayx;
+    d->point.y = oy + tx * axy + ty * ayy;
+    d->state = tdown ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+static void run(int ms) { for (int i = 0; i < ms / 10; i++) { tick += 10; sim_now_us += 10000; lv_timer_handler(); } }
+static void tap(int x, int y, int hold_ms) { tx = x; ty = y; tdown = 1; run(hold_ms); tdown = 0; run(100); }
+static void swipe(int x0, int y0, int x1, int y1)
+{
+    tx = x0; ty = y0; tdown = 1; run(40);
+    for (int k = 1; k <= 8; k++) { tx = x0 + (x1 - x0) * k / 8; ty = y0 + (y1 - y0) * k / 8; run(34); }
+    tdown = 0; run(400);
+}
+static int widget_center(const char *id, int *x, int *y)
+{
+    int i = layout_find_widget(g_layout, id);
+    assert(i >= 0);
+    *x = g_layout->wd[i].x + g_layout->wd[i].w / 2;
+    *y = g_layout->wd[i].y + g_layout->wd[i].h / 2;
+    return i;
+}
+static int has_event(const char *e) { for (int i = 0; i < nev; i++) if (!strcmp(events[i], e)) return 1; return 0; }
+static void setv(const char *p, double v) { layout_set_path(g_layout, p, V_NUM, v, NULL, sim_now_us / 1000); }
+static void setb(const char *p, int v) { layout_set_path(g_layout, p, V_BOOL, v, NULL, sim_now_us / 1000); }
+#define D2R(x) ((x) / 57.29577951308232)
+
+static void feed(void)
+{
+    setv("navigation.speedThroughWater", 3.47);
+    setv("environment.wind.angleTrueWater", D2R(-138));
+    setv("environment.wind.speedTrue", 8.2);
+    setv("performance.velocityMadeGood", 2.31);
+    setv("environment.wind.angleApparent", D2R(34));
+    setv("environment.wind.speedApparent", 9.6);
+    setv("navigation.speedOverGround", 3.3);
+    setv("navigation.courseOverGroundTrue", D2R(212));
+    setv("navigation.headingMagnetic", D2R(208));
+    setv("environment.depth.belowTransducer", 14.3);
+    setv("electrical.batteries.house.stateOfCharge", 0.78);
+    setv("electrical.switches.cabinDimmer.dimmingLevel", 0.35);
+    setb("electrical.switches.navLights.state", 1);
+    setb("electrical.switches.anchorLight.state", 0);
+    setb("notifications.bilge.active", 0);
+}
+
+static void write_png_or_ppm(const char *base)
+{
+    char fn[256];
+    snprintf(fn, sizeof fn, "%s.ppm", base);
+    save(fn);
+}
+
+/* Demo values: middle of each widget's range, switches on. */
+static void demo_values(void)
+{
+    for (int i = 0; i < g_layout->nwidgets; i++) {
+        const lwidget_t *w = &g_layout->wd[i];
+        if (w->state >= 0) layout_set_path(g_layout, g_layout->paths[w->state].path, V_BOOL, 1, NULL, sim_now_us / 1000);
+        if (w->path < 0) continue;
+        double disp = w->type == WT_BAR || w->type == WT_SLIDER || w->type == WT_DIAL
+                    ? w->min + (w->max - w->min) * 0.62 : 6.4;
+        if (w->unit == U_ANGLE && w->type != WT_DIAL) disp = -42;
+        if (w->unit == U_BEARING) disp = 212;
+        if (w->unit == U_PCT && w->type == WT_VALUE) disp = 78;
+        if (w->type == WT_LED) { layout_set_path(g_layout, g_layout->paths[w->path].path, V_BOOL, 1, NULL, sim_now_us / 1000); continue; }
+        layout_set_path(g_layout, g_layout->paths[w->path].path, V_NUM, unit_to_si(w->unit, disp), NULL, sim_now_us / 1000);
+    }
+}
+
+static void load_layout(const char *fn, int rot)
+{
+    FILE *f = fopen(fn, "rb");
+    assert(f);
+    static char json[65536];
+    size_t n = fread(json, 1, sizeof(json) - 1, f);
+    json[n] = 0;
+    fclose(f);
+    char err[80];
+    cJSON *j = cJSON_Parse(json);
+    uint32_t gen = g_layout->gen;
+    assert(layout_parse(g_layout, j, err, sizeof err));
+    cJSON_Delete(j);
+    if (rot >= 0) g_layout->screen_rot = rot;
+    g_layout->gen = gen + 1;
+}
+
+/* A new layout arriving from Signal K while ui.c has released the mutex,
+   swapped in exactly as sk_client.c apply_layout() does. Page 1 holds a dial
+   at widget index 60: no earlier layout built anything at that index. */
+static layout_t s_swap;
+static void swap_in_new_layout(void)
+{
+    static char json[8192];
+    int n = snprintf(json, sizeof json, "{\"v\":2,\"w\":1280,\"h\":720,\"pages\":[{\"id\":\"many\",\"widgets\":[");
+    for (int i = 0; i < 60; i++) {
+        n += snprintf(json + n, sizeof json - n, "%s{\"id\":\"t%d\",\"t\":\"text\",\"x\":0,\"y\":%d,\"w\":100,\"h\":10}",
+                      i ? "," : "", i, i * 10);
+    }
+    snprintf(json + n, sizeof json - n, "]},{\"id\":\"dial\",\"widgets\":[{\"id\":\"d\",\"t\":\"dial\",\"x\":0,\"y\":0,\"w\":400,\"h\":400}]}]}");
+    char err[80];
+    cJSON *j = cJSON_Parse(json);
+    assert(layout_parse(&s_swap, j, err, sizeof err));
+    cJSON_Delete(j);
+    assert(s_swap.wd[60].type == WT_DIAL && s_swap.pages[1].first == 60);
+    s_swap.current = g_layout->current < s_swap.npages ? g_layout->current : 0;
+    s_swap.gen = g_layout->gen + 1;
+    g_layout = &s_swap;
+}
+
+#include <signal.h>
+#include <unistd.h>
+static void hung(int sig)
+{
+    (void)sig;
+    static const char m[] = "FAIL: UI hung or crashed (LVGL assert / bad pointer)\n";
+    write(2, m, sizeof m - 1);
+    _exit(1);
+}
+
+int main(int argc, char **argv)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* keep the step names when hung() exits */
+    signal(SIGALRM, hung);
+    signal(SIGSEGV, hung);
+    signal(SIGBUS, hung);
+    lv_init();
+    lv_tick_set_cb(tick_cb);
+    lv_display_t *d = disp = lv_display_create(PW, PH);
+    lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB888);
+    lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(d, flush);
+    lv_indev_t *in = lv_indev_create();
+    lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(in, touch_read);
+
+    static layout_t lay;
+    g_layout = &lay;
+    FILE *f = fopen(argv[1], "rb");
+    static char json[65536];
+    size_t n = fread(json, 1, sizeof(json) - 1, f);
+    json[n] = 0;
+    fclose(f);
+    char err[80];
+    cJSON *j = cJSON_Parse(json);
+    assert(layout_parse(g_layout, j, err, sizeof err));
+    cJSON_Delete(j);
+    g_layout->gen = 1;
+
+    ui_create();
+    if (argc > 2 && !strcmp(argv[2], "preview")) {
+        /* preview mode: one image per page, day and night */
+        for (int night = 0; night < 2; night++) {
+            g_layout->night_mode = night;
+            for (int p = 0; p < g_layout->npages; p++) {
+                g_layout->current = p;
+                demo_values();
+                run(400);
+                char base[128];
+                snprintf(base, sizeof base, "page%d_%s%s", p + 1, g_layout->pages[p].id, night ? "_night" : "");
+                write_png_or_ppm(base);
+                printf("%s\n", base);
+            }
+        }
+        return 0;
+    }
+
+    /* test mode: scripted swipes and touches against the example layout */
+    feed();
+    run(300);
+    save("p0.ppm");
+
+    printf("swipe left -> page 1\n");
+    swipe(600, 640, 120, 640);
+    assert(g_layout->current == 1 && last_page_sent == 1);
+    feed(); run(300); save("p1.ppm");
+
+    printf("swipe left x2 -> page 3 (boat)\n");
+    swipe(600, 1100, 120, 1100);
+    swipe(600, 640, 120, 640);
+    assert(g_layout->current == 3);
+    feed(); run(300); save("p3.ppm");
+
+    int x, y;
+    printf("tap NAV button\n");
+    widget_center("navl", &x, &y);
+    tap(x, y, 80);
+    assert(has_event("boat/navl/click"));
+    assert(g_layout->current == 3);   /* a tap is not a swipe */
+
+    printf("press/release HORN\n");
+    widget_center("horn", &x, &y);
+    tap(x, y, 300);
+    assert(has_event("boat/horn/press") && has_event("boat/horn/release"));
+
+    printf("swipe that starts on a button: no click, page changes\n");
+    nev = 0;
+    widget_center("deck", &x, &y);
+    swipe(x + 100, y, x - 300, y);
+    assert(!has_event("boat/deck/click"));
+    assert(g_layout->current == 0);
+    swipe(120, 640, 600, 640);   /* back to boat */
+    assert(g_layout->current == 3);
+
+    printf("drag slider to ~80%%\n");
+    int si = widget_center("dim", &x, &y);
+    int sx0 = g_layout->wd[si].x + 40, sx1 = g_layout->wd[si].x + g_layout->wd[si].w * 80 / 100;
+    int sy = g_layout->wd[si].y + g_layout->wd[si].h - 50;
+    tx = sx0; ty = sy; tdown = 1; run(60);
+    for (int k = 1; k <= 10; k++) { tx = sx0 + (sx1 - sx0) * k / 10; run(34); }
+    tdown = 0; run(200);
+    assert(g_layout->current == 3);   /* slider drag did not swipe */
+    int found = 0;
+    for (int i = 0; i < nev; i++) {
+        double v;
+        if (sscanf(events[i], "boat/dim/change=%lf", &v) == 1) { found = 1; assert(v > 0.7 && v < 0.9); }
+    }
+    assert(found);
+    feed(); setv("electrical.switches.cabinDimmer.dimmingLevel", 0.8);
+    setb("notifications.bilge.active", 1);
+    run(300); save("p3b.ppm");
+
+    printf("command: text + hide, night mode\n");
+    cJSON *v = cJSON_CreateString("ANCHOR!");
+    layout_command(g_layout, "anch", "text", v);
+    cJSON_Delete(v);
+    g_layout->night_mode = true;
+    feed(); run(300); save("p3n.ppm");
+
+    printf("tap SAIL button -> goto sail\n");
+    widget_center("back", &x, &y);
+    tap(x, y, 80);
+    assert(g_layout->current == 0);
+    g_layout->night_mode = false;
+
+    printf("page change from Signal K -> wind\n");
+    g_layout->current = 1;
+    feed(); run(500); save("p1b.ppm");
+
+    printf("stale values -> --\n");
+    run(6000); save("stale.ppm");
+
+    printf("portrait, mounted upside down (rot 270): touch still lands on the right widget\n");
+    g_layout->screen_rot = 270;
+    g_layout->current = 3;
+    g_layout->gen++;
+    run(300);
+    assert(lv_display_get_rotation(disp) == LV_DISPLAY_ROTATION_270 && LW == 720 && LH == 1280);
+    nev = 0;
+    widget_center("navl", &x, &y);
+    tap(x, y, 80);
+    assert(has_event("boat/navl/click"));
+    swipe(600, 640, 120, 640);
+    assert(g_layout->current == 0);
+
+    if (argc > 2) {
+        printf("landscape layout (rot 0)\n");
+        load_layout(argv[2], -1);
+        run(300);
+        assert(g_layout->screen_rot == 0);
+        assert(lv_display_get_rotation(disp) == LV_DISPLAY_ROTATION_0 && LW == 1280 && LH == 720);
+        demo_values(); run(300); save("land0.ppm");
+        swipe(1100, 360, 300, 360);
+        assert(g_layout->current == 1);
+        demo_values(); run(300); save("land1.ppm");
+        printf("landscape, mounted upside down (rot 180)\n");
+        g_layout->screen_rot = 180;
+        g_layout->gen++;
+        run(300);
+        assert(lv_display_get_rotation(disp) == LV_DISPLAY_ROTATION_180 && LW == 1280);
+        swipe(1100, 360, 300, 360);
+        assert(g_layout->current == 2);
+        nev = 0;
+        int bi = -1;
+        for (int i = g_layout->pages[2].first; i < g_layout->pages[2].first + g_layout->pages[2].count; i++) {
+            if (g_layout->wd[i].type == WT_BUTTON) { bi = i; break; }
+        }
+        assert(bi >= 0);
+        tap(g_layout->wd[bi].x + g_layout->wd[bi].w / 2, g_layout->wd[bi].y + g_layout->wd[bi].h / 2, 80);
+        char want[64];
+        snprintf(want, sizeof want, "%s/%s/click", g_layout->pages[2].id, g_layout->wd[bi].id);
+        assert(has_event(want));
+        demo_values(); run(300); save("land2.ppm");
+
+        printf("new layout arrives while a page change from Signal K is being shown\n");
+        g_layout->current = 1;          /* page change from Signal K ... */
+        sim_on_give = swap_in_new_layout;   /* ... and a new layout during ui.c's unlock */
+        alarm(5);
+        run(100);
+        assert(sim_on_give == NULL && g_layout == &s_swap);
+        run(300);
+        alarm(0);
+        assert(g_layout->current == 1);
+    }
+    printf("UI simulation passed (%d events)\n", nev);
+    return 0;
+}

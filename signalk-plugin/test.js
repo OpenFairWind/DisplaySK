@@ -1,0 +1,288 @@
+// Tests with a fake Signal K app: `node test.js`
+const assert = require('assert')
+const fs = require('fs')
+const mdl = require('./public/mdl.js')
+const factory = require('./index')
+
+const EXAMPLE = fs.readFileSync(__dirname + '/examples/default.mdl', 'utf8')
+
+/* ------------------------------------------------------------- compiler -- */
+const ex = mdl.compile(EXAMPLE)
+assert.strictEqual(ex.layout.pages.length, 4)
+assert.deepStrictEqual(ex.warnings, [])
+const sail = ex.layout.pages[0].widgets
+assert.deepStrictEqual(sail.map(w => [w.y, w.h]), [[0, 320], [320, 320], [640, 320], [960, 320]])
+assert.strictEqual(sail[0].sep, true)
+assert.strictEqual(sail[3].sep, undefined)
+const boat = ex.layout.pages[3].widgets
+assert.deepStrictEqual(boat.find(w => w.id === 'soc'), {
+  id: 'soc', t: 'bar', label: 'HOUSE', path: 'electrical.batteries.house.stateOfCharge', unit: '%', dec: 0, min: 0, max: 100,
+  x: 12, y: 543, w: 696, h: 234, bg: 'panel', radius: 16
+})
+assert.deepStrictEqual(boat.find(w => w.id === 'horn').ev, ['press', 'release'])
+assert.deepStrictEqual(ex.actions.horn.triggers, { press: true, release: false })
+assert.strictEqual(boat.find(w => w.id === 'back').goto, 'sail')
+
+const err = src => { try { mdl.compile(src); return null } catch (e) { return e.message } }
+assert.match(err('value x path=a'), /after a page/)
+assert.match(err('page a\n  wobble x'), /unknown keyword/)
+assert.match(err('page a\n  value v\n  value v'), /line 3.*duplicate widget id/)
+assert.match(err('page a\n  layout grid 1x1\n  value v\n  value w'), /no room left/)
+assert.match(err('page a\n  layout free\n  value v x=0 y=0 w=10'), /needs x, y, w and h/)
+assert.match(err('page a\n  button b goto=nowhere'), /not a page/)
+assert.match(err('page a\n  value v unit=furlong'), /unknown/)
+assert.match(err('page a\n  value v color=pink'), /not a color/)
+assert.match(err('page a\n  text t "unterminated'), /closing quote/)
+assert.match(err('page a\n  value v toggle'), /need put= or emit=/)
+assert.match(err('page a\n  slider s events=click'), /must send "change"/)
+assert.match(err('page a'), /no widgets/)
+assert.match(err('display colour=red\npage a\n  value v'), /unknown key/)
+const q = mdl.compile('page a\n  text t "Hello # not a comment" color=#f80 # comment')
+assert.strictEqual(q.layout.pages[0].widgets[0].text, 'Hello # not a comment')
+assert.strictEqual(q.layout.pages[0].widgets[0].color, '#ff8800')
+
+/* parse -> print -> parse round trip gives the same compiled layout */
+const round = mdl.print(mdl.parse(EXAMPLE))
+assert.deepStrictEqual(mdl.compile(round).layout, ex.layout)
+assert.deepStrictEqual(mdl.compile(round).actions, ex.actions)
+assert.strictEqual(mdl.print(mdl.parse(round)), round, 'print is stable')
+const tricky = { pages: [{ id: 'a', title: 'Say "hi"', layout: { mode: 'grid', size: '2x2', gap: '4' }, widgets: [
+  { type: 'text', id: 't', text: 'a "b" \\ c', attrs: { label: 'two words', color: '#123456' }, flags: [] },
+  { type: 'button', id: 'b', text: 'GO', attrs: { put: 'a.b', 'value.press': 'true', 'value.release': 'false' }, flags: [] },
+  { type: 'button', id: 'c', attrs: { put: 'a.c' }, flags: ['toggle'] }
+] }] }
+const back = mdl.parse(mdl.print(tricky))
+assert.strictEqual(back.pages[0].title, 'Say "hi"')
+assert.strictEqual(back.pages[0].widgets[0].text, 'a "b" \\ c')
+assert.strictEqual(back.pages[0].widgets[0].attrs.label, 'two words')
+assert.deepStrictEqual(back.pages[0].layout, { mode: 'grid', size: '2x2', gap: '4' })
+assert.deepStrictEqual(back.pages[0].widgets[2].flags, ['toggle'])
+assert.deepStrictEqual(mdl.compile(tricky).actions.b.triggers, { press: true, release: false })
+/* the editor's doc (no line numbers) reports errors by page/widget */
+assert.match(err({ pages: [{ id: 'p', widgets: [{ type: 'value', id: 'v', attrs: { dec: '9' } }] }] }), /page "p" value "v"/)
+
+/* formatting shared with the firmware */
+assert.deepStrictEqual(mdl.format('angle', 0, -42 / 57.29577951308232), { text: '42°P', side: -1 })
+assert.deepStrictEqual(mdl.format('bearing', 0, 359.7 / 57.29577951308232), { text: '0°', side: 0 })
+assert.strictEqual(mdl.format('kn', 1, 3).text, '5.8')
+// hostile values: must return (no hang) and match layout.c unit_format
+assert.match(mdl.format('angle', 0, 1e20).text, /°/)
+assert.deepStrictEqual(mdl.format('angle', 0, -Infinity), { text: '--', side: 0 })
+assert.deepStrictEqual(mdl.format('bearing', 0, NaN), { text: '--', side: 0 })
+assert.deepStrictEqual(mdl.format('kn', 1, Infinity), { text: '--', side: 0 })
+assert.deepStrictEqual(mdl.format('angle', 0, (-42 - 3600) / 57.29577951308232), { text: '42°P', side: -1 })
+assert.deepStrictEqual(mdl.format('angle', 0, 540 / 57.29577951308232), { text: '180°', side: 0 })
+assert.ok(Math.abs(mdl.toDisplay('angle', 181 / 57.29577951308232) + 179) < 1e-9)
+assert.ok(Math.abs(mdl.toSI('kn', mdl.toDisplay('kn', 4.2)) - 4.2) < 1e-12)
+assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3')
+
+/* --------------------------------------------------------------- plugin -- */
+function harness (opts) {
+  const h = { deltas: [], puts: {}, putSelf: [], self: {}, routes: {}, restarted: null, errors: [] }
+  h.app = {
+    selfId: 'urn:mrn:signalk:uuid:test',
+    handleMessage: (id, d) => h.deltas.push(d.updates[0].values[0]),
+    registerPutHandler: (ctx, p, fn) => { h.puts[p] = fn },
+    savePluginOptions: (o, cb) => cb(),
+    setPluginStatus: m => { h.status = m },
+    setPluginError: m => { h.errors.push(m) },
+    error: m => { h.errors.push(m) },
+    getSelfPath: p => h.self[p],
+    putSelfPath: (p, v, cb) => { h.putSelf.push([p, v]); cb({ state: 'COMPLETED', statusCode: 200 }) }
+  }
+  h.plugin = factory(h.app)
+  const router = {}
+  for (const m of ['get', 'put', 'post']) router[m] = (p, fn) => { h.routes[m.toUpperCase() + ' ' + p] = fn }
+  h.plugin.registerWithRouter(router)
+  h.plugin.start(opts, c => { h.restarted = c })
+  h.last = p => [...h.deltas].reverse().find(v => v.path === p)?.value
+  h.put = (p, v) => new Promise(resolve => {
+    const r = h.puts[p]('vessels.self', p, v, resolve)
+    if (r.state !== 'PENDING') resolve(r)
+  })
+  h.call = (route, body, params) => new Promise(resolve => {
+    const res = { code: 200, status (c) { this.code = c; return this }, json (j) { resolve({ code: this.code, body: j }) }, type () { return this }, send (s) { resolve({ code: this.code, body: s }) } }
+    h.routes[route]({ body, params: params || {} }, res)
+  })
+  return h
+}
+
+;(async () => {
+  /* v0.2 settings migrate to layout "default" on display "mast" */
+  {
+    const h = harness({ layout: 'page a "A"\n  value v path=x.y', nightMode: 'day' })
+    const st = h.plugin._state()
+    assert.deepStrictEqual(st.config.layouts.map(l => l.id), ['default'])
+    assert.deepStrictEqual(st.config.displays.map(d => [d.id, d.layout]), [['mast', 'default']])
+    assert.strictEqual(h.last('displays.mast.config').pages[0].id, 'a')
+    h.plugin.stop()
+  }
+
+  const h = harness({
+    nightMode: 'day',
+    layouts: [
+      { id: 'sailing', name: 'Sailing', mdl: EXAMPLE },
+      { id: 'helm', name: 'Helm', mdl: 'page main "Main"\n  value sog label=SOG path=navigation.speedOverGround unit=kn\n  button lt "LIGHT" put=a.light toggle' }
+    ],
+    displays: [
+      { id: 'mast', name: 'Mast', layout: 'sailing' },
+      { id: 'helm', name: 'Helm', layout: 'helm' }
+    ]
+  })
+  // each display gets its own layout and page
+  assert.strictEqual(h.last('displays.mast.config').pages.length, 4)
+  assert.strictEqual(h.last('displays.helm.config').pages[0].id, 'main')
+  assert.strictEqual((await h.put('displays.mast.page', 'boat')).statusCode, 200)
+  assert.strictEqual(h.last('displays.mast.page'), 3)
+  assert.strictEqual(h.last('displays.helm.page'), 0)
+  await h.put('displays.mast.page', 'next')
+  assert.strictEqual(h.last('displays.mast.page'), 0)
+  assert.strictEqual((await h.put('displays.mast.page', 9)).statusCode, 400)
+
+  // events run the action of the layout that display shows
+  h.self['electrical.switches.navLights.state'] = { value: false }
+  assert.strictEqual((await h.put('displays.mast.event', { page: 'boat', id: 'navl', event: 'click' })).statusCode, 200)
+  assert.deepStrictEqual(h.putSelf.pop(), ['electrical.switches.navLights.state', true])
+  assert.strictEqual(h.last('displays.mast.event').display, 'mast')
+  await h.put('displays.helm.event', { page: 'main', id: 'lt', event: 'click' })
+  assert.deepStrictEqual(h.putSelf.pop(), ['a.light', true])
+  await h.put('displays.mast.event', { page: 'boat', id: 'horn', event: 'press' })
+  assert.strictEqual(h.last('mastDisplay.horn'), true)
+  await h.put('displays.mast.event', { page: 'boat', id: 'horn', event: 'release' })
+  assert.strictEqual(h.last('mastDisplay.horn'), false)
+  await h.put('displays.mast.event', { page: 'boat', id: 'dim', event: 'change', value: 0.4 })
+  assert.deepStrictEqual(h.putSelf.pop(), ['electrical.switches.cabinDimmer.dimmingLevel', 0.4])
+  assert.strictEqual((await h.put('displays.mast.event', 'junk')).statusCode, 400)
+
+  // commands are per display
+  assert.strictEqual((await h.put('displays.mast.command', 'sog.text="hi"; dpt.visible=0; soc.value=0.5; page wind; night on')).statusCode, 200)
+  assert.deepStrictEqual(h.last('displays.mast.command').cmds, [
+    { id: 'sog', prop: 'text', value: 'hi' },
+    { id: 'dpt', prop: 'visible', value: false },
+    { id: 'soc', prop: 'value', value: 0.5 }
+  ])
+  assert.strictEqual(h.last('displays.mast.page'), 1)
+  assert.strictEqual(h.last('displays.helm.night'), true, 'night is global')
+  assert.match((await h.put('displays.helm.command', 'soc.value=1')).message, /unknown widget/)
+
+  // a new display announces itself: it gets the first layout and its own paths
+  assert.strictEqual((await h.put('displays.announce', { id: 'cockpit', fw: '0.3.0', w: 720, h: 1280, touch: true })).statusCode, 200)
+  assert.strictEqual(h.last('displays.cockpit.config').pages.length, 4)
+  assert.ok(h.puts['displays.cockpit.page'])
+  assert.strictEqual((await h.put('displays.announce', { id: 'Bad-Id' })).statusCode, 400)
+  await h.put('displays.announce', { id: 'mast', fw: '0.3.0', w: 720, h: 1280, touch: true, board: 'waveshare-esp32-p4-module-devkit', net: 'wifi', rssi: -61 })
+
+  // REST: state for the editor
+  const st = (await h.call('GET /api/state')).body
+  const byId = Object.fromEntries(st.displays.map(d => [d.id, d]))
+  assert.strictEqual(byId.mast.online, true)
+  assert.strictEqual(byId.mast.fw, '0.3.0')
+  assert.deepStrictEqual([byId.mast.board, byId.mast.net, byId.mast.rssi], ['waveshare-esp32-p4-module-devkit', 'wifi', -61])
+  assert.strictEqual(h.last('displays.list').find(d => d.id === 'mast').net, 'wifi')
+  assert.strictEqual(byId.helm.online, true, 'events count as activity')
+  assert.strictEqual(byId.helm.fw, undefined)
+  assert.strictEqual(byId.cockpit.configured, false)
+  assert.strictEqual(byId.cockpit.layout, 'sailing')
+  assert.strictEqual(byId.mast.page, 1)
+  assert.strictEqual(byId.mast.pages.length, 4)
+
+  // orientation: portrait layouts rotate the landscape panel by 90, flip adds 180
+  assert.strictEqual(h.last('displays.mast.config').rot, 90)
+  assert.strictEqual(byId.mast.orientation, 'portrait')
+  assert.strictEqual(byId.mast.fit, 'exact')
+  {
+    const hl = harness({
+      layouts: [{ id: 'land', mdl: 'display orientation=landscape\npage a\n  layout grid 2x2\n  value v path=a.b\n  value w path=a.c' }],
+      displays: [{ id: 'nav', layout: 'land' }, { id: 'mast', layout: 'land', flip: true }]
+    })
+    const cn = hl.last('displays.nav.config')
+    assert.deepStrictEqual([cn.w, cn.h, cn.orientation, cn.rot], [1280, 720, 'landscape', 0])
+    assert.strictEqual(hl.last('displays.mast.config').rot, 180)
+    await hl.put('displays.announce', { id: 'nav', w: 1280, h: 720 })
+    await hl.put('displays.announce', { id: 'mast', w: 1280, h: 800 })
+    const s2 = Object.fromEntries(hl.plugin._state().displays.map(d => [d.id, d]))
+    assert.strictEqual(s2.nav.fit, 'exact')
+    assert.strictEqual(s2.mast.fit, 'smaller')
+    assert.strictEqual(s2.mast.flip, true)
+    hl.plugin.stop()
+  }
+  const pf = harness({ layouts: [{ id: 'p', mdl: 'page a\n  value v' }], displays: [{ id: 'mast', layout: 'p', flip: true }] })
+  assert.strictEqual(pf.last('displays.mast.config').rot, 270, 'portrait upside down')
+  pf.plugin.stop()
+  assert.match((await h.call('PUT /api/config', { layouts: [{ id: 'x', mdl: 'page a\n  value v' }], displays: [{ id: 'mast', layout: 'x', flip: 'yes' }] })).body.errors[0].message, /flip/)
+
+  // remote control: directory of displays with their pages and current page
+  {
+    const list = h.last('displays.list')
+    const m = list.find(d => d.id === 'mast')
+    assert.deepStrictEqual(m.pages.map(p => p.id), ['sail', 'wind', 'nav', 'boat'])
+    assert.strictEqual(m.pageId, 'wind')
+    assert.strictEqual(m.online, true)
+    assert.ok(list.find(d => d.id === 'cockpit' && !d.configured))
+    await h.put('displays.mast.page', 'nav')
+    assert.strictEqual(h.last('displays.list').find(d => d.id === 'mast').pageId, 'nav', 'list follows page changes')
+  }
+  // scenes: define over PUT (no admin), apply by id or name
+  assert.strictEqual((await h.put('displays.scenes', [
+    { id: 'anchoring', name: 'Anchoring', icon: '⚓', pages: { mast: 'boat', helm: 'main', ghost: 'x' } },
+    { id: 'sailing', name: 'Sailing', pages: { mast: 'sail', cockpit: 'wind' } }
+  ])).statusCode, 200)
+  assert.strictEqual(h.last('displays.scenes').length, 2)
+  assert.strictEqual((await h.put('displays.scene', 'Anchoring')).statusCode, 200)
+  assert.strictEqual(h.last('displays.mast.page'), 3)
+  assert.strictEqual(h.last('displays.helm.page'), 0)
+  const act = h.last('displays.activeScene')
+  assert.strictEqual(act.id, 'anchoring')
+  assert.strictEqual(act.applied, 2)
+  assert.deepStrictEqual(act.skipped, ['ghost: display unknown'])
+  await h.put('displays.scene', 'sailing')
+  assert.strictEqual(h.last('displays.mast.page'), 0)
+  assert.strictEqual(h.last('displays.cockpit.page'), 1)
+  assert.strictEqual((await h.put('displays.scene', 'nope')).statusCode, 404)
+  assert.match((await h.put('displays.scenes', [{ id: 'Bad Id', name: 'x' }])).message, /id/)
+  assert.match((await h.put('displays.scenes', [{ id: 'a', name: 'A' }, { id: 'a', name: 'B' }])).message, /duplicate/)
+  assert.strictEqual((await h.put('displays.announce', { id: 'list' })).statusCode, 400, 'reserved id')
+  assert.strictEqual(h.plugin._state().config.scenes.length, 2)
+
+  // REST: compile + config validation + save (restart with the new config)
+  assert.strictEqual((await h.call('POST /api/compile', { mdl: 'page a\n  value v' })).body.ok, true)
+  assert.match((await h.call('POST /api/compile', { mdl: 'page a\n  bogus v' })).body.error, /line 2/)
+  const badCfg = await h.call('PUT /api/config', {
+    layouts: [{ id: 'x', mdl: 'page a\n  bogus v' }, { id: 'x', mdl: 'page a\n  value v' }],
+    displays: [{ id: 'mast', layout: 'nope' }, { id: 'Mast!', layout: 'x' }]
+  })
+  assert.strictEqual(badCfg.code, 400)
+  const msgs = badCfg.body.errors.map(e => e.where + ': ' + e.message).join('\n')
+  assert.match(msgs, /layout x: line 2/)
+  assert.match(msgs, /duplicate layout id/)
+  assert.match(msgs, /layout "nope" does not exist/)
+  assert.match(msgs, /display Mast!: id/)
+  assert.strictEqual(h.restarted, null)
+  const good = { nightMode: 'auto', layouts: [{ id: 'x', name: 'X', mdl: 'page a\n  value v path=p.q' }], displays: [{ id: 'mast', layout: 'x' }, { id: 'cockpit', name: 'Cockpit', layout: 'x' }] }
+  assert.strictEqual((await h.call('PUT /api/config', good)).body.ok, true)
+  assert.deepStrictEqual(h.restarted.displays.map(d => d.id), ['mast', 'cockpit'])
+  assert.strictEqual(h.restarted.scenes.length, 2, 'saving from the layout editor keeps the scenes')
+  assert.strictEqual(h.restarted.displays[1].name, 'Cockpit')
+
+  // REST: remote control
+  assert.strictEqual((await h.call('POST /api/displays/:id/:what', { value: 'nav' }, { id: 'mast', what: 'page' })).body.ok, true)
+  assert.strictEqual(h.last('displays.mast.page'), 2)
+  assert.strictEqual((await h.call('POST /api/displays/:id/:what', { value: 'x' }, { id: 'nobody', what: 'page' })).code, 404)
+
+  // restart keeps page state and status (closure state)
+  h.plugin.stop()
+  h.plugin.start(h.restarted)
+  const st2 = h.plugin._state()
+  assert.deepStrictEqual(st2.config.layouts.map(l => l.id), ['x'])
+  assert.strictEqual(st2.displays.find(d => d.id === 'mast').online, true)
+  assert.strictEqual(h.last('displays.mast.config').pages[0].id, 'a')
+  h.plugin.stop()
+
+  // a broken stored layout falls back to the example and reports the error
+  const hb = harness({ layouts: [{ id: 'b', mdl: 'page a\n  bogus' }], displays: [{ id: 'mast', layout: 'b' }] })
+  assert.strictEqual(hb.last('displays.mast.config').pages.length, 4)
+  assert.match(hb.errors.join(), /error in layout b/)
+  hb.plugin.stop()
+
+  console.log('compiler + plugin tests passed')
+})().catch(e => { console.error(e); process.exit(1) })

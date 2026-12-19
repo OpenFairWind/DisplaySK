@@ -1,0 +1,164 @@
+# MDL: Mast Display Language
+
+MDL describes the display's **pages and widgets**. Like a Nextion HMI file, it says
+what each page shows and which widgets react to touch. Unlike Nextion, widgets
+bind straight to Signal K paths, and touch events go back to Signal K.
+
+The **signalk-mast-display** plugin turns the MDL text into compact JSON, checking
+it as it goes and reporting errors with their line numbers. The displays only ever
+receive that JSON. The plugin keeps a library of layouts, and each display shows one of them.
+
+You can edit a layout in two ways:
+
+* **Visually**, in the **Mast Display Editor** web app (Signal K → Webapps). It reads and writes MDL for you.
+* **As text**, in the editor's **MDL source** tab. The text can also be edited in Admin → Plugin Config.
+
+Displays update as soon as you save, without reflashing.
+
+In the paths below, `<id>` is the display's id (for example `mast`), set in its firmware.
+
+## Syntax
+
+```
+# comment
+keyword  [id]  ["positional text"]  key=value  key="quoted value"  flag
+```
+
+* Each statement goes on its own line, and indentation is ignored.
+* `#` starts a comment only at the start of a word. `color=#ff8800` is a color, not a comment.
+* Widget lines belong to the most recent `page` line.
+* Widget ids must be unique across **all** pages (letters, digits, `_`, up to 15 characters).
+
+## Global statements
+
+| Statement | Keys | Default |
+|---|---|---|
+| `display` | `orientation`: `portrait` (720×1280) or `landscape` (1280×720). `w`, `h`: other sizes (optional). `swipe`: `horizontal`, `vertical` or `off`. `indicator`: page title `top`, `bottom` or `off`. `tapnext`: tapping an empty area goes to the next page (`on`/`off`). `stale`: seconds after which an old value shows `--`. | `orientation=portrait swipe=horizontal indicator=top tapnext=off stale=5` |
+| `theme day` / `theme night` | Palette colors: `bg fg dim accent panel port stbd line` | Day: white on black. Night: red on black. |
+
+Night mode switches the palette. Widgets that use slot names (`fg`, `accent`…) follow
+it automatically, and literal `#rrggbb` colors are turned into a dark red so they
+don't ruin night vision. Night mode is set by the plugin (`auto` follows
+`environment.mode`), by `night on`, or by a PUT to `displays.<id>.night`. The night palette applies to all displays.
+
+### Portrait or landscape
+
+A layout is either portrait or landscape, and the display rotates its panel to match. The same firmware handles both, and the display rotates its touch input too.
+
+* The setting for a screen mounted **upside down** is per display: tick it in the editor's Displays tab, and it turns the panel another 180°.
+* In the editor, switching a layout's orientation re-flows its stack and grid pages. Free-layout pages are scaled to the new size, so check them afterwards.
+* A grid suits landscape best. Stacked rows become very wide in landscape.
+* See `examples/landscape.mdl`.
+
+## Pages and layouts
+
+```
+page <id> ["Title"]
+  layout stack                 # default: full-width rows, top to bottom
+  layout grid COLSxROWS        # cells in reading order; span=, rowspan=
+  layout free                  # every widget gives x= y= w= h=
+```
+
+`layout` also accepts `gap=` and `pad=` in pixels. The defaults are 0 for `stack` and 12 for `grid`.
+
+* **stack**: rows share the height. Use `weight=2` to make a row twice as tall. Rows are separated by a line when `gap=0`.
+* **grid**: widgets get a `panel` background and rounded corners. Space is kept clear for the page indicator.
+* **free**: absolute positions on the canvas (720×1280 in portrait, 1280×720 in landscape).
+
+## Widgets
+
+| Widget | Shows | Specific keys | Default events |
+|---|---|---|---|
+| `value` | Label, unit and a large number from `path` | | none |
+| `text` | Static text, or the value of `path` (string, number or bool) | `font=20\|28\|40\|48`, `align=left\|center\|right` | none |
+| `button` | Text. Filled with `accent` while `state` is true. | `state=` (path) | `click` |
+| `bar` | Label, value and a bar from `min` to `max` | `min=` `max=` | none |
+| `slider` | Like a bar, but draggable. Sends the new value. | `min=` `max=` | `change` |
+| `dial` | Round scale with a needle | `min` `max` `sweep` (degrees) `rotation` (0° = 3 o'clock) `ticks` `major` `labels=on\|off` | none |
+| `led` | Colored lamp and a label. Lit when `path` is true or non-zero. | `oncolor=` `offcolor=` | none |
+
+These keys work on all widgets:
+
+* **Content**: `label=`, `text=` (or a quoted positional string), `path=`, `unit=`, `dec=` (0–3 decimals)
+* **Style**: `color=`, `bg=`, `radius=`
+* **Free layout**: `x= y= w= h=`
+* **Grid layout**: `span=`, `rowspan=`
+* **Stack layout**: `weight=`
+
+**Units** convert the Signal K SI value for display:
+
+| Unit | Shows |
+|---|---|
+| `raw` | The value unchanged |
+| `kn`, `m/s`, `km/h` | Speed |
+| `deg` | Degrees |
+| `angle` | Signed angle, for example `42°P` in red or `42°S` in green |
+| `bearing` | 0–359° |
+| `m`, `ft`, `nm` | Distance or depth |
+| `C` | Degrees Celsius |
+| `V`, `A` | Volts, amps |
+| `%` | A 0–1 ratio shown as a percentage |
+
+A widget's `min` and `max` are in the units it displays.
+
+## Touch: events and actions
+
+Any widget becomes **active** when it has `events=`, an action, or `goto=`.
+
+| Event | When |
+|---|---|
+| `click` | Tap and release. It isn't sent if the finger swiped. |
+| `long` | Held for the long-press time (1 s by default) |
+| `press` / `release` | Finger down / finger up. A release is always sent after a press, even if the finger slides away. |
+| `change` | A slider was released. The value is in Signal K SI units. |
+
+Each event reaches the plugin as `{page, id, event, value}`. The plugin re-publishes
+it on **`displays.<id>.event`** (with the display id added), so Node-RED, other plugins or KIP can react to any
+touch, just like a Nextion's touch messages to an MCU. The plugin then runs the
+widget's action:
+
+| Key | Action |
+|---|---|
+| `put=path` | Signal K **PUT** to `path`. The device that owns the path (a switch, an autopilot…) carries it out. |
+| `emit=path` | Publishes a delta on `path`. Use this for virtual switches with no PUT handler. |
+| `toggle` | The value sent is the opposite of the current one (read from `state=`, or from `put`/`emit`) |
+| `value=X` | Sends this value (`true`, `false`, a number or a string). Without it, the event's value is sent, or `true`. |
+| `value.press=X value.release=Y` | A different value for each event. This also sets `events=`. |
+| `trigger=event` | Which event runs the action (default: `click`, or `change` for sliders) |
+| `goto=next\|prev\|<page id>` | Changes page on the display itself, so it reacts instantly |
+
+## Commands to the display (Nextion style)
+
+PUT a string to **`displays.<id>.command`**, or use the editor's Displays tab. Separate several commands with `;` or a new line:
+
+```
+bsp.text="hi"          # text of a text or button widget
+dpt.visible=0          # hide or show a widget
+soc.color=port         # color, or bg=, as a slot name or #rrggbb
+soc.value=0.5          # value for a widget without a path (SI units)
+page wind              # page id, index, next or prev
+night on
+```
+
+For example, with curl:
+
+```sh
+curl -X PUT -H 'Content-Type: application/json' \
+  -d '{"value":"page wind; aws.color=#ff8800"}' \
+  http://SK:3000/signalk/v1/api/vessels/self/displays/mast/command
+```
+
+## Complete example
+
+See `signalk-plugin/examples/default.mdl`. It has four pages:
+
+* Sail: 4 stacked values
+* Wind: a dial and 2 values
+* Nav
+* Boat: light switches with toggle, a horn with press/release, a battery bar, a dimmer slider, a bilge LED and a goto button
+
+## Limits
+
+* 16 pages, 160 widgets (32 per page) and 128 different Signal K paths
+* Ids: 15 characters. Text: 31 characters. Labels: 15 characters.
+* Large numbers use a digits-only font. A `value` widget that receives a string (for example `ON`) switches to a text font.
