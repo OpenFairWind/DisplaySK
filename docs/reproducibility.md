@@ -79,10 +79,13 @@ cd host-test
 cc -Wall -Wextra -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c -o test_touch && ./test_touch
 cd sim && ./run.sh test && cd ..          # first run also fetches LVGL v9.6.0 and cJSON v1.7.19
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o test_layout && ./test_layout
+cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o test_access && ./test_access
+cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url && ./test_url
 ```
 
-Expected output: `touch descriptor + gesture tests passed`, `UI simulation passed`
-and `layout tests passed`, with no compiler warnings.
+Expected output: `touch descriptor + gesture tests passed`, `UI simulation passed`,
+`layout tests passed`, `access request tests passed` and `sk_url tests passed`, with no
+compiler warnings.
 
 The simulator compiles the unmodified `ui.c` and `layout.c` against LVGL 9.6, with
 FreeRTOS and `esp_timer` replaced by small stubs (`host-test/sim/stub/`). LVGL is
@@ -103,6 +106,7 @@ stops the run instead of being silently ignored. The scenarios are:
 | 10 | Portrait at rotation 270° (upside down) | the tap still hits the NAV button (touch mapped through `lv_draw_sw_rotate`, as on the device) |
 | 11 | Landscape at 0° and 180° | swipe and tap work in both |
 | 12 | New layout during a page change | no access to the old layout's widgets (regression test) |
+| 13 | Settings → Server: `wss://…` typed, then `host:3000x`, then a `ws://` URL, then Automatic | TLS and bad-port messages, nothing saved; the URL is saved as `host:3000` and shown as "set here"; Automatic goes back to mDNS |
 
 ### 3.3 Interface conformance
 
@@ -198,7 +202,7 @@ is the reference reproduction of that commit.
 | Power over Ethernet | 802.3at (PoE+) injector or switch, 12–24 V DC input | 802.3bt for headroom |
 | At the display | Isolated PoE+ splitter, 12 V out; 12→5 V 2 A buck converter | Do not use a non-isolated module |
 | Cable | Outdoor, UV-resistant, shielded Cat6 | One cable up the mast |
-| Signal K server | Raspberry Pi 4/5 or any computer running signalk-server ≥ 2.38 | Sample data is enough for testing |
+| Signal K server | Raspberry Pi 4/5 or any computer running signalk-server ≥ 2.38 | Sample data, or the public demo server as a data connection (README §1, *Demo data*), is enough for testing |
 
 ### 4.2 Procedure
 
@@ -207,7 +211,9 @@ is the reference reproduction of that commit.
    In menuconfig, set the display id and, if needed, Wi-Fi and the Signal K token.
 3. Connect HDMI and the touch USB cable. Power the board.
 4. Expected log sequence (`idf.py monitor`): network up (`ethernet IP …` or `wifi IP …`),
-   `found Signal K server by mDNS`, `connected`, `subscribed to N paths`, `new layout: P pages, W widgets`.
+   `found Signal K server by mDNS` (or `Signal K at ws://…` for a server set on the screen), `connected`,
+   `subscribed to N paths`, `new layout: P pages, W widgets`. If mDNS finds no server, or the wrong one,
+   hold the screen 3 s and set it under Settings → **Server**.
 5. Expected behaviour: the built-in Sail page, then the layout from the plugin within about a
    second of connecting. The display appears as online in the editor's Displays tab.
 6. For each symptom that differs, use the debugging playbook in
@@ -227,6 +233,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Wi-Fi start-up after the SSID check (`net.c wifi_start()`) | Compiled; not linked, because CI builds with an empty SSID | **partly verified** |
 | Waveshare kit (ESP32-P4 v1.3) + MIPI-HDMI: boot, HDMI, USB touch, on-screen Wi-Fi settings, Wi-Fi via the C6 (factory slave firmware) | Manual bring-up with serial logs, 2026-12-19 | **verified on one kit** |
 | Device access request with security on (request, approval, stored token after a restart) | One display against a signalk-server 2.31.1 in Docker, 2026-12-19; reply parsing: `host-test/test_access.c` | **verified once** |
+| Signal K server set on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`) | Address parsing: `host-test/test_url.c`; screen: simulator scenario 13; firmware build | verified on the host; on the Waveshare kit 2026-12-19: server typed on the screen, reconnect in under 1 s (`Signal K server set on the screen`, `connected`, `subscribed to 16 paths`); restart persistence and Automatic not yet checked on hardware |
 | Olimex ESP32-P4-PC, Ethernet link, Ethernet/Wi-Fi failover, a plugin-driven layout on hardware | — | **not verified** |
 | Editor and remote with security on; other server versions | — | **not verified** |
 

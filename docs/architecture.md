@@ -135,7 +135,7 @@ sequenceDiagram
   M->>U: ui_create() — screens from the built-in layout
   M->>T: touch_create_indev() — LVGL pointer
   M->>N: net_start() — Ethernet and/or Wi-Fi in the background
-  M->>S: sk_client_start() — mDNS or fixed host, WebSocket
+  M->>S: sk_client_start() — server set on screen, menuconfig host or mDNS; WebSocket
   M->>T: touch_start() — USB host, HID driver
   Note over U: The display is usable (built-in page, "NO SIGNAL K")<br/>before any network exists
 ```
@@ -213,7 +213,7 @@ degraded operation to stopping:
 | Condition | Behaviour |
 |---|---|
 | No plugin answer yet | Built-in "Sail" page with the four primary values |
-| Signal K unreachable | "NO SIGNAL K" indicator; the client reconnects every 3 s; after 60 s without mDNS success it searches again |
+| Signal K unreachable | "NO SIGNAL K" indicator; the client reconnects every 3 s; after 60 s without mDNS success it searches again. If mDNS finds nothing, the server can be typed on the Settings screen (kept in NVS) |
 | Link carrying the traffic lost | The WebSocket restarts at once over the remaining link (`net_route_losses()`); silent failures are caught by a 20 s pong timeout |
 | Stale or non-finite value | `--` (NaN, ±Infinity and absurd magnitudes cannot hang the formatter) |
 | Malformed or oversized layout | Rejected; the previous layout stays |

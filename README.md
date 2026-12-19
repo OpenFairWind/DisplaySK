@@ -68,6 +68,51 @@ Enable **DisplaySK Editor** in Admin → Plugin Config. Then open **Webapps → 
 
 ![DisplaySK Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
 
+### Demo data: the public Signal K demo server
+
+Without a boat, your Signal K server can take live data from the public demo server at
+`wss://demo.signalk.org/signalk/v1/stream`: position, speed, heading, wind, depth and AIS
+targets from a real boat. The displays then show moving values, and the editor's preview
+does too. Your server connects to the demo server; the displays keep connecting to your
+server, as usual (they have no TLS, so they cannot use a `wss://` address themselves).
+
+In the Signal K admin, **Server → Data Connections → Add** (labels as in signalk-server 2.31):
+
+| Field | Value |
+|---|---|
+| Data Type | **Signal K** |
+| ID | `signalk-demo` (any name) |
+| SignalK Source | **WebSocket SSL** (`wss`) |
+| Host, Port | `demo.signalk.org`, `443` (discovery off) |
+| 'self' handling | **Map remote 'self' to local 'self'** (the default) |
+
+Save and restart the server. The *self* mapping makes the demo boat your `vessels.self`, which
+is what the displays read. Under **Dashboard**, the connection shows a deltas-per-second rate,
+and the **Data Browser** fills with `navigation.*`, `environment.wind.*` and the rest.
+
+The same thing in `~/.signalk/settings.json` (stop the server first, then add it to `pipedProviders`):
+
+```json
+{
+  "id": "signalk-demo",
+  "enabled": true,
+  "pipeElements": [{
+    "type": "providers/simple",
+    "options": {
+      "type": "SignalK",
+      "logging": false,
+      "subOptions": { "type": "wss", "host": "demo.signalk.org", "port": 443, "selfHandling": "useRemoteSelf" }
+    }
+  }]
+}
+```
+
+With the official Docker image the file is in the container's `/home/node/.signalk/` (a volume),
+so edit it with `docker exec`, or use the admin, then `docker restart <container>`. The demo server
+needs internet access, and its values replace any sample data on the same paths. To stop, disable
+or delete the connection. Tested with signalk-server 2.31.1 in Docker on 2026-12-19: the server
+connects and the data shows in the Data Browser.
+
 The editor has three tabs.
 
 **Layouts** is where you build pages:
@@ -237,7 +282,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
   * The swipe distance, long-press time and X/Y swap or invert are set in menuconfig.
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
 * **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`). Give each display on the boat its own id.
-* **Settings screen**: **hold the screen for 3 s** on an empty spot (not on a button) to open it. It shows the Wi-Fi, Ethernet and Signal K status, scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. The screen closes after 2 minutes without a touch. Screenshots: `docs/settings/`.
+* **Settings screen**: **hold the screen for 3 s** on an empty spot (not on a button) to open it. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*). The screen closes after 2 minutes without a touch. Screenshots: `docs/settings/`.
 * **Signal K**: one WebSocket handles everything. The display announces itself (`displays.announce`), values come in as deltas, and events and page changes go out as PUTs.
   * **Security on**: the display asks for access itself (a Signal K device access request) and shows "APPROVE THIS DISPLAY IN SIGNAL K ADMIN". In the admin, go to **Security → Access Requests** and approve "Mast display …" with **Read/Write**. The display keeps the token in NVS. If the token is later removed or expires, it asks again. If access is denied or read-only, Settings offers **Request Signal K access again**.
   * A token set in menuconfig (`MAST_SK_TOKEN`) is used instead, and then the display never asks.
@@ -245,8 +290,12 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 * **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
 * **HDMI**: 1280×720 by default, the mode Olimex validated. The panel is 16:10. For exact proportions, try the experimental `1280x800` mode.
 * **Network**: Ethernet (IP101 PHY, DHCP) and/or **Wi-Fi** (Waveshare profile). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, and power saving is off so touches are answered quickly.
-* **Finding the server**: leave the Signal K host empty in menuconfig (the default). The display then finds the server on the network by **mDNS**, which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again. A fixed host or IP still works.
-  * Signal K in **Docker Desktop** (macOS, Windows) cannot announce itself: multicast does not leave the container. Set a fixed host, or announce it from the host computer, e.g. on macOS `dns-sd -R "Signal K" _signalk-ws._tcp local 3000`.
+* **Finding the server**: by default the display finds the server on the network by **mDNS** (`_signalk-ws._tcp`), which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again.
+  * **Set it by hand** when mDNS doesn't find it, or finds the wrong one (several servers on the network): Settings → **Server**, type the address and **Save**. The display reconnects at once and keeps the server in NVS, so it survives a restart. **Automatic** goes back to mDNS.
+  * Accepted forms: `192.168.1.20` (port 3000), `192.168.1.20:3000`, `signalk.local:3000`, or a URL such as `ws://192.168.1.20:3000/signalk/v1/stream` (only the host and port are used; a URL without a port means port 80). `wss://` and `https://` are refused: the firmware has no TLS. IPv6 addresses are not accepted.
+  * Order of priority: the server set on the screen, then `MAST_SK_HOST`/`MAST_SK_PORT` from menuconfig (a build-time default for a fleet), then mDNS.
+  * A device token is kept when you change the server. If the new server refuses it, the display drops it and asks the new server for access.
+  * Signal K in **Docker Desktop** (macOS, Windows) cannot announce itself: multicast does not leave the container. Set the server by hand, or announce it from the host computer, e.g. on macOS `dns-sd -R "Signal K" _signalk-ws._tcp local 3000`.
 * **Status in the editor**: each display reports its board and active network (with the Wi-Fi signal in dBm). The editor's Displays tab shows them, and so does the remote.
 * **Extra button (optional)**: a GPIO to GND gives next/previous page. Don't use BOOT (GPIO35): it is shared with Ethernet.
 
@@ -255,6 +304,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 ```sh
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out     # touch parser
+gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out              # Signal K server address
 cd sim
 ./run.sh test                    # real UI code + LVGL on a simulated 1280x720 panel: swipes, taps, slider,
                                  # commands, portrait/landscape, upside down (touch mapped like the real port),

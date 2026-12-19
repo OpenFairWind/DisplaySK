@@ -66,7 +66,7 @@ sequenceDiagram
   participant D as Display (sk_client.c)
   participant S as Signal K server
   participant P as Plugin (index.js)
-  D->>S: mDNS query _signalk-ws._tcp (unless a host is configured)
+  D->>S: mDNS query _signalk-ws._tcp (unless a server is set on the screen or in menuconfig)
   D->>S: WebSocket /signalk/v1/stream?subscribe=none [Bearer token]
   D->>S: unsubscribe all, then subscribe displays.ID.* and every layout path (policy instant, minPeriod 200 ms)
   D->>S: PUT displays.announce {id, fw, w, h, touch, board, net, rssi}

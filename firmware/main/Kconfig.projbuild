@@ -53,7 +53,8 @@ config MAST_SK_HOST
     help
         Leave empty to find the server automatically: Signal K announces
         itself on the network as _signalk-ws._tcp. Handy on Wi-Fi, where
-        the server address may change.
+        the server address may change. A server set on the display's
+        Settings screen (hold 3 s, Server) takes priority over this one.
 
 config MAST_SK_PORT
     int "Signal K server port"

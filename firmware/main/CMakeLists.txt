@@ -4,6 +4,7 @@ idf_component_register(
         "layout.c"
         "sk_client.c"
         "sk_access.c"
+        "sk_url.c"
         "net.c"
         "ui.c"
         "settings_ui.c"

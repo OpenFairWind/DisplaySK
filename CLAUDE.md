@@ -47,6 +47,8 @@ There are two board profiles (see `firmware/profiles/`):
 | Waveshare kit (ESP32-P4 **v1.3**, built with `-DMAST_CHIP_REV=v1`) + MIPI-HDMI + 10.1" panel | ✅ Bring-up 2026-12-19 with serial logs: boot, HDMI 1280×720 (LT8912B at **100 kHz** I2C), PSRAM 32 MB, USB touch (ILITEK `222a:0001`, multi-touch after the feature reads), 3 s hold → settings, Wi-Fi scan + join + reconnect after a restart via the C6 (**factory slave firmware, version 0.0.0**) |
 | Settings screen (`settings_ui.c`) | ✅ Simulator scenarios (hold, scan, join, wrong password, hidden network, forget, idle close, landscape, access denied) and on the board |
 | Signal K device access request (`sk_access.c`, `sk_client.c`) | ✅ `host-test/test_access.c` (signalk-server 2.38 reply shapes, hostile tokens) and once on the board against signalk-server **2.31.1** in Docker with security on: request, admin approval, token in NVS used after a restart |
+| Signal K server set by hand on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`; NVS key `sk_server`; priority screen > menuconfig > mDNS) | ✅ `host-test/test_url.c` (forms, wss refused, bad ports, long hosts), simulator scenario (wss refused, bad port, `ws://` URL saved, Automatic), both profiles build with ESP-IDF v5.5.6 locally, 0 warnings (2026-12-19). ✅ On the Waveshare kit (2026-12-19): `192.168.1.113:3000` typed on the screen, the display reconnected in under 1 s with the stored token and re-subscribed its 16 paths. Not yet checked on the board: the saved server surviving a restart, Automatic |
+| Demo data from `wss://demo.signalk.org/signalk/v1/stream` (a Signal K data connection on the server, README §1) | ✅ signalk-server 2.31.1 in Docker (2026-12-19): connection open, data in the Data Browser |
 | Not yet on hardware: Olimex PC, Ethernet link (started, never got a link on the Waveshare kit), Ethernet/Wi-Fi failover, a plugin-driven layout (the Docker server had no plugin: PUT 405) | ❌ |
 | Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
@@ -83,9 +85,10 @@ firmware/
     main.c                startup: display -> UI -> touch indev -> network -> Signal K -> USB touch
     layout.c/.h           layout model: parses layout JSON v2, unit conversion and formatting, commands, colours
     ui.c/.h               LVGL renderer: screens per page, widgets, swipe and goto, events, rotation; 3 s hold opens settings
-    settings_ui.c/.h      on-screen settings: network status, Wi-Fi scan and join (keyboard), Signal K access status
-    sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, mDNS discovery, access request + NVS token
+    settings_ui.c/.h      on-screen settings: network status, Wi-Fi scan and join (keyboard), Signal K server (typed or mDNS), access status
+    sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, server (screen/NVS > menuconfig > mDNS), access request + NVS token
     sk_access.c/.h        pure: Signal K device access request body and reply parsing (host-tested)
+    sk_url.c/.h           pure: Signal K server address typed on the Settings screen (host:port, ws://...) (host-tested)
     net.c/.h              Ethernet (IP101 RMII) and Wi-Fi (esp_wifi_remote); Ethernet gets the higher route priority; Wi-Fi scan/set/forget (NVS)
     touch.c/.h            USB host + HID: finds tip switch and X/Y, LVGL pointer indev, fallback tap/long-press
     hid_touch_desc.c/.h   pure HID report descriptor parser (digitizer + mouse, feature reports) + gesture logic + release debounce (host-tested)
@@ -96,6 +99,8 @@ firmware/
 host-test/
   test_layout.c           layout.c tests (needs cJSON; run.sh downloads it)
   test_touch.c            HID descriptor parser + gesture tests
+  test_access.c           Signal K access request replies
+  test_url.c              Signal K server address parser (sk_url.c)
   example_layout.json     compiled examples/default.mdl, used by test_layout.c
   sim/run.sh, sim.c       LVGL host simulator: `test` (scripted) and `preview <file.mdl>` (PNGs)
   sim/figures.sh          regenerates the docs/ display figures (contact_sheet.py tiles the pages)
@@ -160,6 +165,7 @@ cd signalk-plugin && node test.js
 # Host C tests
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out
+gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out
 cd sim && ./run.sh test            # first run: clones LVGL v9.6.0 + cJSON into .build/, builds once (~1 min)
 cd .. && gcc -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm && ./a.out
 cd sim && ./run.sh preview ../../signalk-plugin/examples/landscape.mdl   # PNG per page, day and night
@@ -244,7 +250,7 @@ What remains:
 
 ### P3: polish and backlog
 
-* Wi-Fi provisioning without a rebuild: ✅ done on screen (`settings_ui.c`, NVS). Still open: the Signal K server host on screen (needed for Docker Desktop servers, whose mDNS does not leave the container), and the Wi-Fi password is stored in NVS unencrypted (consider NVS encryption).
+* Wi-Fi provisioning without a rebuild: ✅ done on screen (`settings_ui.c`, NVS). The Signal K server can be set on screen too (Settings → Server, NVS), for Docker Desktop servers whose mDNS does not leave the container or networks with several servers. Still open: the Wi-Fi password is stored in NVS unencrypted (consider NVS encryption).
 * OTA firmware update, perhaps pushed from the plugin.
 * Brightness control, if the panel accepts DDC/CI over HDMI or another channel.
 * A `layout columns` mode for landscape stacks.
@@ -266,7 +272,9 @@ What remains:
 | Boot loop with "mempool create failed: no mem" (ESP-Hosted) | `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y` (Waveshare profile) |
 | Bootloader: "requires chip revision v3.0-v3.99 (this chip is v1.3)" | Rebuild in a fresh build dir with `-DMAST_CHIP_REV=v1` (an existing sdkconfig keeps the old value) |
 | Shows "Sail" page only | The plugin never answered: check `displays.<id>.config` in the Signal K data browser and the plugin status |
-| "NO SIGNAL K" | `sk` log lines: mDNS not found (server mDNS disabled? TLS on? **server in Docker Desktop**: multicast stays in the container, set a fixed host), wrong host, token rejected (401) |
+| "NO SIGNAL K" | `sk` log lines: mDNS not found (server mDNS disabled? TLS on? **server in Docker Desktop**: multicast stays in the container: set the server under Settings → Server), wrong host, token rejected (401). Settings shows the server in use and where it came from |
+| Display shows the wrong server's data (several servers on the network, e.g. an e2e test server) | mDNS takes the first answer: `found Signal K server by mDNS: host:port`. Set the server under Settings → Server |
+| Want moving values without a boat | Add the public demo server as a Signal K data connection on your server (README §1, *Demo data*). The display itself cannot use `wss://` |
 | "APPROVE THIS DISPLAY IN SIGNAL K ADMIN" | Security is on: approve "Mast display …" with Read/Write in Security → Access Requests. "Access denied"/"read-only": Settings → Request Signal K access again |
 | `PUT refused (405) PUT not supported for displays.announce` | The `displaysk-editor` plugin is not installed or not enabled on that server |
 | Values show `--` | Stale after `stale` seconds (instant subscription). Is the path present in the data browser? Is the unit correct? |

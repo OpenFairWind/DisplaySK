@@ -25,6 +25,7 @@
 #include "net.h"
 #include "nvs.h"
 #include "sk_access.h"
+#include "sk_url.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -57,8 +58,13 @@ typedef struct {
 /* access (security on): written only by the client task, flags from the others */
 static char s_token[SKA_TOKEN_MAX];
 static char s_href[SKA_HREF_MAX];
-static char s_host[48];
+static char s_host[SKU_HOST_MAX];  /* written by the client task under s_srv_mux */
 static int s_port;
+static volatile sk_src_t s_src = SK_SRC_SEARCHING;
+static portMUX_TYPE s_srv_mux = portMUX_INITIALIZER_UNLOCKED;
+static char s_manual[SKU_HOST_MAX + 8];      /* "host:port" set on the screen (NVS), "" = none; client task */
+static char s_new_server[SKU_HOST_MAX + 8];  /* from the Settings screen, under s_srv_mux */
+static volatile bool s_server_changed;
 static volatile sk_auth_t s_auth = SK_AUTH_UNKNOWN;
 static volatile bool s_bad_token;      /* handshake answered 401 (websocket task) */
 static volatile bool s_write_refused;  /* a PUT came back 401/403 (websocket task) */
@@ -81,6 +87,29 @@ static void unlock(void) { xSemaphoreGive(g_layout_mtx); }
 bool sk_client_connected(void) { return s_connected; }
 sk_auth_t sk_client_auth(void) { return s_auth; }
 void sk_client_request_access(void) { s_ask_again = true; }
+
+void sk_client_server(sk_server_t *out)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    out->src = s_src;
+    snprintf(out->host, sizeof(out->host), "%s", s_src == SK_SRC_SEARCHING ? "" : s_host);
+    out->port = s_src == SK_SRC_SEARCHING ? 0 : s_port;
+    taskEXIT_CRITICAL(&s_srv_mux);
+}
+
+sku_err_t sk_client_set_server(const char *text)
+{
+    char host[SKU_HOST_MAX];
+    int port;
+    sku_err_t e = sk_url_parse(text, host, sizeof(host), &port);
+    if (e != SKU_OK && e != SKU_EMPTY) return e;
+    taskENTER_CRITICAL(&s_srv_mux);
+    if (e == SKU_OK) snprintf(s_new_server, sizeof(s_new_server), "%s:%d", host, port);
+    else s_new_server[0] = 0;
+    s_server_changed = true;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    return e;
+}
 
 void sk_client_set_panel(int w, int h)
 {
@@ -371,6 +400,7 @@ static void start_ws(void);
 #define NVS_NS     "mast"
 #define KEY_TOKEN  "sk_token"
 #define KEY_HREF   "sk_href"
+#define KEY_SERVER "sk_server"   /* "host:port" set on the Settings screen */
 
 static void nvs_put(const char *key, const char *val)
 {
@@ -503,8 +533,27 @@ static void restart_ws(void)
     start_ws();
 }
 
+/* A server set on the Settings screen: save it (the client task owns s_manual).
+   True when it differs from the one in use. */
+static bool take_server_change(void)
+{
+    if (!s_server_changed) return false;
+    char v[sizeof(s_new_server)];
+    taskENTER_CRITICAL(&s_srv_mux);
+    memcpy(v, s_new_server, sizeof(v));
+    s_server_changed = false;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    if (strcmp(v, s_manual) == 0) return false;
+    snprintf(s_manual, sizeof(s_manual), "%s", v);
+    nvs_put(KEY_SERVER, s_manual);
+    if (s_manual[0]) ESP_LOGI(TAG, "Signal K server set on the screen: %s", s_manual);
+    else ESP_LOGI(TAG, "Signal K server: back to automatic (mDNS)");
+    return true;
+}
+
 static void client_task(void *arg)
 {
+    nvs_get(KEY_SERVER, s_manual, sizeof(s_manual));
     if (strlen(CONFIG_MAST_SK_TOKEN) > 0) {
         snprintf(s_token, sizeof(s_token), "%s", CONFIG_MAST_SK_TOKEN);
         s_auth = SK_AUTH_MANUAL;
@@ -526,6 +575,23 @@ static void client_task(void *arg)
     int64_t down_since = 0;
     unsigned losses = net_route_losses();
     for (;;) {
+        /* a new server from the Settings screen: drop the old connection and go there */
+        if (take_server_change()) {
+            esp_websocket_client_stop(s_ws);
+            s_connected = false;
+            if (s_auth != SK_AUTH_MANUAL && s_auth != SK_AUTH_GRANTED) {
+                /* a request still pending, or an answer, belongs to the old server; a stored
+                   token is kept: if the new server refuses it, it is dropped (s_bad_token) */
+                s_href[0] = 0;
+                nvs_put(KEY_HREF, NULL);
+                s_auth = SK_AUTH_UNKNOWN;
+            }
+            resolve_uri();
+            esp_websocket_client_set_uri(s_ws, s_uri);
+            esp_websocket_client_start(s_ws);
+            down_since = 0;
+            if (s_auth == SK_AUTH_UNKNOWN) next_access = 1;
+        }
         /* the interface under the socket went away (cable pulled, Wi-Fi dropped): don't
            wait for the pong timeout, reconnect now over whatever link is left */
         unsigned l = net_route_losses();
@@ -539,7 +605,7 @@ static void client_task(void *arg)
             }
         }
         /* found by mDNS and gone for a minute (server moved to another address?): look again */
-        if (!s_connected && strlen(CONFIG_MAST_SK_HOST) == 0) {
+        if (!s_connected && s_src == SK_SRC_MDNS) {
             if (!down_since) down_since = now_ms();
             if (now_ms() - down_since > 60000) {
                 esp_websocket_client_stop(s_ws);
@@ -635,31 +701,44 @@ static bool discover(char *host, size_t n, int *port)
     return found;
 }
 
-/* Fixed host from menuconfig, or wait for the network and find the server. */
+static void use_server(const char *host, int port, sk_src_t src)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    snprintf(s_host, sizeof(s_host), "%s", host);
+    s_port = port;
+    s_src = src;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    if (src != SK_SRC_SEARCHING) snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", s_host, s_port);
+}
+
+/* The server set on the screen, else the menuconfig host, else wait for the network
+   and find one with mDNS. A server set on the screen meanwhile ends the search. */
 static void resolve_uri(void)
 {
-    if (strlen(CONFIG_MAST_SK_HOST) > 0) {
-        snprintf(s_host, sizeof(s_host), "%s", CONFIG_MAST_SK_HOST);
-        s_port = CONFIG_MAST_SK_PORT;
-        snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", s_host, s_port);
-        return;
-    }
     static bool mdns_ready;
     for (;;) {
+        take_server_change();
+        char host[SKU_HOST_MAX];
+        int port;
+        if (s_manual[0] && sk_url_parse(s_manual, host, sizeof(host), &port) == SKU_OK) {
+            use_server(host, port, SK_SRC_MANUAL);
+            return;
+        }
+        if (strlen(CONFIG_MAST_SK_HOST) > 0) {
+            use_server(CONFIG_MAST_SK_HOST, CONFIG_MAST_SK_PORT, SK_SRC_MENUCONFIG);
+            return;
+        }
+        use_server("", 0, SK_SRC_SEARCHING);
         if (net_up()) {
             if (!mdns_ready) mdns_ready = mdns_init() == ESP_OK;
-            char host[40];
-            int port;
             if (mdns_ready && discover(host, sizeof(host), &port)) {
-                snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", host, port);
-                snprintf(s_host, sizeof(s_host), "%s", host);
-                s_port = port;
+                use_server(host, port, SK_SRC_MDNS);
                 ESP_LOGI(TAG, "found Signal K server by mDNS: %s:%d", host, port);
                 return;
             }
-            ESP_LOGW(TAG, "no Signal K server found by mDNS yet");
+            ESP_LOGW(TAG, "no Signal K server found by mDNS yet (set one in Settings: hold the screen 3 s)");
         }
-        vTaskDelay(pdMS_TO_TICKS(3000));
+        for (int i = 0; i < 30 && !s_server_changed; i++) vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
 

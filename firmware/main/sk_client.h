@@ -4,6 +4,7 @@
 #include "freertos/semphr.h"
 #include "layout.h"
 #include "sk_access.h"
+#include "sk_url.h"
 
 /* Shared layout + values. Lock g_layout_mtx for every read/write. */
 extern layout_t *g_layout;
@@ -29,3 +30,26 @@ void sk_client_send_event(const char *page_id, const char *widget_id, const char
 sk_auth_t sk_client_auth(void);
 /* Forget the stored token and ask again (Settings button). */
 void sk_client_request_access(void);
+
+/* Which Signal K server the display uses, and how it got it. In order of
+   priority: a server set on the Settings screen (NVS), the menuconfig
+   MAST_SK_HOST, then mDNS (_signalk-ws._tcp). */
+typedef enum {
+    SK_SRC_SEARCHING,   /* no server yet: looking for one with mDNS */
+    SK_SRC_MDNS,        /* found by mDNS */
+    SK_SRC_MANUAL,      /* set on the Settings screen, kept in NVS */
+    SK_SRC_MENUCONFIG,  /* MAST_SK_HOST */
+} sk_src_t;
+
+typedef struct {
+    sk_src_t src;
+    char host[SKU_HOST_MAX];   /* "" while searching */
+    int port;
+} sk_server_t;
+
+void sk_client_server(sk_server_t *out);
+/* Set the server by hand ("host", "host:port", "ws://host:port/..."); an empty
+   text goes back to mDNS (or the menuconfig host). Checks the text, saves it and
+   reconnects in the background: safe from the LVGL task. SKU_EMPTY is a success
+   here; any other error leaves everything as it was. */
+sku_err_t sk_client_set_server(const char *text);

@@ -21,6 +21,23 @@ static sk_auth_t sim_auth = SK_AUTH_OPEN;
 static int nask;
 sk_auth_t sk_client_auth(void) { return sim_auth; }
 void sk_client_request_access(void) { nask++; sim_auth = SK_AUTH_PENDING; }
+/* Signal K server: found by mDNS until one is set on the Settings screen. */
+static sk_server_t sim_srv = { SK_SRC_MDNS, "192.168.1.113", 3000 };
+static char set_server[SKU_TEXT_MAX];
+static int nserver;
+void sk_client_server(sk_server_t *o) { *o = sim_srv; }
+sku_err_t sk_client_set_server(const char *text)
+{
+    char host[SKU_HOST_MAX];
+    int port;
+    sku_err_t e = sk_url_parse(text, host, sizeof host, &port);
+    if (e != SKU_OK && e != SKU_EMPTY) return e;
+    snprintf(set_server, sizeof set_server, "%s", text);
+    nserver++;
+    if (e == SKU_OK) { sim_srv.src = SK_SRC_MANUAL; snprintf(sim_srv.host, sizeof sim_srv.host, "%s", host); sim_srv.port = port; }
+    else { sim_srv.src = SK_SRC_SEARCHING; sim_srv.host[0] = 0; sim_srv.port = 0; }
+    return e;
+}
 static int last_page_sent = -1;
 void sk_client_set_page(int i) { g_layout->current = i; last_page_sent = i; }
 void sk_client_page_step(int d) { (void)d; }
@@ -462,6 +479,44 @@ int main(int argc, char **argv)
     assert(find_text(lv_screen_active(), "Wi-Fi: Mast-Lab") && find_text(lv_screen_active(), "192.168.4.23"));
     assert(find_text(lv_screen_active(), "Forget"));
     save("settings_joined.ppm");
+
+    printf("settings: Signal K server by hand: wss refused, host:port saved, Automatic\n");
+    assert(find_text(lv_screen_active(), "Server: 192.168.1.113:3000 (found by mDNS)"));
+    tap_text(LV_SYMBOL_EDIT " Server");
+    assert(find_text(lv_screen_active(), "Signal K server"));
+    {
+        lv_obj_t *skb = NULL;   /* the keyboard of the visible view */
+        lv_obj_t *scr = lv_screen_active();
+        for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) {
+            lv_obj_t *v = lv_obj_get_child(scr, i);
+            if (!lv_obj_is_hidden(v)) skb = find_type(v, &lv_keyboard_class);
+        }
+        assert(skb && lv_keyboard_get_textarea(skb));
+        lv_obj_t *sta = lv_keyboard_get_textarea(skb);
+        assert(!strcmp(lv_textarea_get_text(sta), ""));        /* found by mDNS: nothing typed yet */
+        lv_textarea_add_text(sta, "wss://demo.signalk.org/signalk/v1/stream");
+        tap_text("Save");
+        assert(nserver == 0 && find_text(lv_screen_active(), "not supported"));
+        lv_textarea_set_text(sta, "192.168.1.113:3000x");
+        run(100);
+        assert(!find_text(lv_screen_active(), "not supported"));   /* typing clears the message */
+        lv_obj_send_event(skb, LV_EVENT_READY, NULL);              /* Enter saves */
+        assert(nserver == 0 && find_text(lv_screen_active(), "1 to 65535"));
+        run(100); save("settings_server.ppm");
+        lv_textarea_set_text(sta, "ws://192.168.1.113:3000/signalk/v1/stream");
+        tap_text("Save");
+        assert(nserver == 1 && sim_srv.src == SK_SRC_MANUAL && sim_srv.port == 3000);
+        run(600);
+        assert(find_text(lv_screen_active(), "Server: 192.168.1.113:3000 (set here)"));
+        tap_text(LV_SYMBOL_EDIT " Server");
+        assert(!strcmp(lv_textarea_get_text(sta), "192.168.1.113:3000"));   /* the saved one, to edit */
+        tap_text(LV_SYMBOL_REFRESH " Automatic");
+        assert(nserver == 2 && set_server[0] == 0 && sim_srv.src == SK_SRC_SEARCHING);
+        run(600);
+        assert(find_text(lv_screen_active(), "Server: searching with mDNS"));
+        sim_srv = (sk_server_t){ SK_SRC_MDNS, "192.168.1.113", 3000 };
+        run(600);
+    }
 
     printf("settings: a new layout arrives while they are open, then Close\n");
     g_layout->gen++;

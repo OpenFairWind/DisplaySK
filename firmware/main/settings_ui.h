@@ -1,7 +1,8 @@
 #pragma once
 /*
- * On-screen settings: Wi-Fi network (scan, password, connect, forget) and a
- * read-only status of the links and Signal K. LVGL task only.
+ * On-screen settings: Wi-Fi network (scan, password, connect, forget), the
+ * Signal K server (found by mDNS, or typed by hand) and the status of the links
+ * and of Signal K access. LVGL task only.
  */
 #include <stdbool.h>
 #include <stdint.h>

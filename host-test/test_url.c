@@ -1,0 +1,67 @@
+/* gcc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out
+   Signal K server address typed on the Settings screen. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "sk_url.h"
+
+static char host[SKU_HOST_MAX];
+static int port;
+
+static sku_err_t P(const char *s) { return sk_url_parse(s, host, sizeof host, &port); }
+
+static void ok(const char *in, const char *h, int p)
+{
+    sku_err_t e = P(in);
+    if (e != SKU_OK || strcmp(host, h) || port != p) {
+        printf("FAIL %s -> %d %s:%d (want %s:%d)\n", in, e, host, port, h, p);
+        assert(0);
+    }
+}
+
+int main(void)
+{
+    ok("192.168.1.113", "192.168.1.113", 3000);
+    ok("192.168.1.113:3000", "192.168.1.113", 3000);
+    ok("  signalk.local:3443  ", "signalk.local", 3443);
+    ok("ws://192.168.1.113:3000/signalk/v1/stream?subscribe=none", "192.168.1.113", 3000);
+    ok("WS://Boat-Server:3000", "Boat-Server", 3000);
+    ok("ws://boat.local", "boat.local", 80);           /* a scheme without a port: its default */
+    ok("http://10.10.10.1:8080/", "10.10.10.1", 8080);
+    ok("ws://h:1/", "h", 1);
+    ok("pi:65535", "pi", 65535);
+    ok("pi/signalk", "pi", 3000);
+
+    assert(P("") == SKU_EMPTY && host[0] == 0 && port == 0);
+    assert(P("   ") == SKU_EMPTY);
+    assert(P(NULL) == SKU_EMPTY);
+    assert(P("wss://demo.signalk.org/signalk/v1/stream") == SKU_TLS);
+    assert(P("HTTPS://demo.signalk.org") == SKU_TLS);
+    assert(P("tcp://pi:10110") == SKU_SCHEME);
+    assert(P("ws://") == SKU_HOST);
+    assert(P(":3000") == SKU_HOST);
+    assert(P("my boat:3000") == SKU_HOST);
+    assert(P("[fe80::1]:3000") == SKU_HOST);           /* IPv6 not supported */
+    assert(P("-pi") == SKU_HOST && P("pi..local") == SKU_HOST && P(".pi") == SKU_HOST);
+    assert(P("pi:") == SKU_PORT);
+    assert(P("pi:0") == SKU_PORT);
+    assert(P("pi:65536") == SKU_PORT);
+    assert(P("pi:99999999999999999999") == SKU_PORT);
+    assert(P("pi:30x0") == SKU_PORT);
+    assert(P("pi:-1") == SKU_PORT);
+
+    char longh[100];
+    memset(longh, 'a', 64); longh[64] = 0;
+    assert(P(longh) == SKU_HOST);                      /* host longer than 63 */
+    longh[63] = 0;
+    assert(P(longh) == SKU_OK && strlen(host) == 63);
+    char tiny[4];
+    assert(sk_url_parse("pi.local", tiny, sizeof tiny, &port) == SKU_HOST);   /* never overflows */
+    memset(longh, 'a', 99); longh[99] = 0;
+    assert(P(longh) == SKU_TOO_LONG);
+
+    for (int e = SKU_OK; e <= SKU_TOO_LONG; e++) assert(sk_url_error_text((sku_err_t)e));
+    assert(strstr(sk_url_error_text(SKU_TLS), "ws://"));
+    printf("sk_url tests passed\n");
+    return 0;
+}

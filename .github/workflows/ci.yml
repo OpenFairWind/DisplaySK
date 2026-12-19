@@ -75,6 +75,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main -Isim/.build/cJSON test_access.c ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o test_access
           ./test_access
+      - name: Signal K server address (Settings screen)
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url
+          ./test_url
       - name: Documentation figures
         working-directory: host-test/sim
         run: ./figures.sh

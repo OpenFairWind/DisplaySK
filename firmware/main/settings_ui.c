@@ -5,6 +5,9 @@
  *                "Forget saved network"
  *  connect view  password (and, for "Other network", the name) typed on a
  *                large on-screen keyboard
+ *  server view   the Signal K server typed by hand (host:port or ws://...),
+ *                for networks where mDNS does not find it; "Automatic" goes
+ *                back to mDNS
  *
  * The screen is built on open and deleted on close. ui.c stops refreshing the
  * pages while it is open. Everything here runs in the LVGL task; net.c does
@@ -40,6 +43,7 @@ static lv_obj_t *s_scr, *s_list_view, *s_conn_view;
 static lv_obj_t *s_access_btn;
 static lv_obj_t *s_wifi_lbl, *s_eth_lbl, *s_sk_lbl, *s_list, *s_scan_btn, *s_spinner, *s_forget;
 static lv_obj_t *s_conn_title, *s_ssid_ta, *s_pass_ta, *s_show, *s_msg, *s_kb;
+static lv_obj_t *s_srv_view, *s_srv_ta, *s_srv_msg, *s_srv_kb;
 static lv_timer_t *s_timer;
 static net_ap_t s_aps[MAX_APS];
 static bool s_scanning;
@@ -155,8 +159,18 @@ static void update_status(void)
     set_text_if(s_eth_lbl, t);
     sk_auth_t auth = sk_client_auth();
     const char *at = sk_auth_text(auth);
-    snprintf(t, sizeof t, "Signal K: %s%s%s\nDisplay id: %s", sk_client_connected() ? "connected" : "not connected",
-             at[0] ? " - " : "", at, CONFIG_MAST_DISPLAY_ID);
+    sk_server_t srv;
+    sk_client_server(&srv);
+    char where[SKU_HOST_MAX + 40];
+    switch (srv.src) {
+    case SK_SRC_SEARCHING:  snprintf(where, sizeof where, "searching with mDNS ..."); break;
+    case SK_SRC_MDNS:       snprintf(where, sizeof where, "%s:%d (found by mDNS)", srv.host, srv.port); break;
+    case SK_SRC_MANUAL:     snprintf(where, sizeof where, "%s:%d (set here)", srv.host, srv.port); break;
+    case SK_SRC_MENUCONFIG: snprintf(where, sizeof where, "%s:%d (firmware setting)", srv.host, srv.port); break;
+    }
+    snprintf(t, sizeof t, "Signal K: %s%s%s\nServer: %s\nDisplay id: %s",
+             sk_client_connected() ? "connected" : "not connected", at[0] ? " - " : "", at, where,
+             CONFIG_MAST_DISPLAY_ID);
     set_text_if(s_sk_lbl, t);
     bool sk_bad = auth == SK_AUTH_PENDING || auth == SK_AUTH_DENIED || auth == SK_AUTH_READONLY || auth == SK_AUTH_REFUSED;
     lv_obj_set_style_text_color(s_sk_lbl, c(sk_bad ? C.bad : auth == SK_AUTH_GRANTED ? C.good : C.dim), 0);
@@ -231,6 +245,7 @@ static void start_scan(void)
 static void show_list(void)
 {
     lv_obj_set_hidden(s_conn_view, true);
+    lv_obj_set_hidden(s_srv_view, true);
     lv_obj_set_hidden(s_list_view, false);
     lv_textarea_set_text(s_pass_ta, "");   /* do not keep the password around */
     update_status();
@@ -284,6 +299,32 @@ static void open_connect(const char *ssid)
     lv_obj_set_hidden(s_conn_view, false);
 }
 
+/* ------------------------------------------------------- server view -- */
+
+static void open_server(void)
+{
+    sk_server_t srv;
+    sk_client_server(&srv);
+    char t[SKU_HOST_MAX + 8] = "";
+    if (srv.src == SK_SRC_MANUAL) snprintf(t, sizeof t, "%s:%d", srv.host, srv.port);
+    lv_textarea_set_text(s_srv_ta, t);   /* empty: the placeholder shows the form */
+    lv_label_set_text(s_srv_msg, "");
+    lv_keyboard_set_textarea(s_srv_kb, s_srv_ta);
+    lv_obj_add_state(s_srv_ta, LV_STATE_FOCUSED);
+    lv_obj_set_hidden(s_list_view, true);
+    lv_obj_set_hidden(s_srv_view, false);
+}
+
+static void save_server(const char *text)
+{
+    sku_err_t e = sk_client_set_server(text);
+    if (e != SKU_OK && e != SKU_EMPTY) {
+        lv_label_set_text(s_srv_msg, sk_url_error_text(e));
+        return;
+    }
+    show_list();
+}
+
 /* ------------------------------------------------------------- events -- */
 
 static void close_settings(void)
@@ -302,6 +343,22 @@ static void close_cb(lv_event_t *e) { (void)e; close_settings(); }
 static void scan_cb(lv_event_t *e) { (void)e; start_scan(); }
 static void back_cb(lv_event_t *e) { (void)e; show_list(); }
 static void connect_cb(lv_event_t *e) { (void)e; do_connect(); }
+static void server_cb(lv_event_t *e) { (void)e; open_server(); }
+static void srv_save_cb(lv_event_t *e) { (void)e; save_server(lv_textarea_get_text(s_srv_ta)); }
+static void srv_auto_cb(lv_event_t *e) { (void)e; save_server(""); }
+
+static void srv_ta_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_label_set_text(s_srv_msg, "");   /* the user is correcting it */
+}
+
+static void srv_kb_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_READY) save_server(lv_textarea_get_text(s_srv_ta));
+    else if (code == LV_EVENT_CANCEL) show_list();
+}
 
 static void access_cb(lv_event_t *e)
 {
@@ -407,9 +464,11 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_obj_set_width(s_wifi_lbl, lv_pct(100));
     lv_label_set_long_mode(s_wifi_lbl, LV_LABEL_LONG_MODE_WRAP);
     s_eth_lbl = mk_label(s_list_view, &lv_font_montserrat_20, C.dim, "");
-    s_sk_lbl = mk_label(s_list_view, &lv_font_montserrat_20, C.dim, "");
-    lv_obj_set_width(s_sk_lbl, lv_pct(100));
+    r = mk_row(s_list_view);
+    s_sk_lbl = mk_label(r, &lv_font_montserrat_20, C.dim, "");
+    lv_obj_set_flex_grow(s_sk_lbl, 1);
     lv_label_set_long_mode(s_sk_lbl, LV_LABEL_LONG_MODE_WRAP);
+    mk_btn(r, LV_SYMBOL_EDIT " Server", server_cb, NULL);
     s_access_btn = mk_btn(s_list_view, LV_SYMBOL_REFRESH " Request Signal K access again", access_cb, NULL);
     lv_obj_set_hidden(s_access_btn, true);
     r = mk_row(s_list_view);
@@ -461,6 +520,33 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_obj_set_style_text_color(s_kb, c(C.fg), LV_PART_ITEMS);
     lv_obj_add_event_cb(s_kb, kb_cb, LV_EVENT_ALL, NULL);
     lv_obj_set_hidden(s_conn_view, true);
+
+    /* server view */
+    s_srv_view = mk_view(s_scr, 16);
+    r = mk_row(s_srv_view);
+    mk_btn(r, LV_SYMBOL_LEFT " Back", back_cb, NULL);
+    lv_obj_t *st = mk_label(r, &lv_font_montserrat_28, C.fg, "Signal K server");
+    lv_obj_set_flex_grow(st, 1);
+    lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_DOTS);
+    mk_btn(r, LV_SYMBOL_OK " Save", srv_save_cb, NULL);
+    s_srv_ta = mk_textarea(s_srv_view, "host:port, e.g. 192.168.1.20:3000", SKU_TEXT_MAX - 1);
+    lv_obj_add_event_cb(s_srv_ta, srv_ta_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    r = mk_row(s_srv_view);
+    lv_obj_t *hint = mk_label(r, &lv_font_montserrat_20, C.dim,
+                              "Also ws://host:port. No wss:// (TLS). Automatic finds the server with mDNS.");
+    lv_obj_set_flex_grow(hint, 1);
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+    mk_btn(r, LV_SYMBOL_REFRESH " Automatic", srv_auto_cb, NULL);
+    s_srv_msg = mk_label(s_srv_view, &lv_font_montserrat_20, C.bad, "");
+    s_srv_kb = lv_keyboard_create(s_srv_view);
+    lv_obj_set_width(s_srv_kb, lv_pct(100));
+    lv_obj_set_flex_grow(s_srv_kb, 1);
+    lv_obj_set_style_text_font(s_srv_kb, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_bg_color(s_srv_kb, c(C.bg), 0);
+    lv_obj_set_style_bg_color(s_srv_kb, c(C.panel), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(s_srv_kb, c(C.fg), LV_PART_ITEMS);
+    lv_obj_add_event_cb(s_srv_kb, srv_kb_cb, LV_EVENT_ALL, NULL);
+    lv_obj_set_hidden(s_srv_view, true);
 
     s_timer = lv_timer_create(tick_cb, 500, NULL);
     lv_screen_load(s_scr);

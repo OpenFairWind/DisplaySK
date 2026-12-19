@@ -17,7 +17,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 
 | Path | What |
 |---|---|
-| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `net.c`, `touch.c`, `hid_touch_desc.c` (portable) |
+| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `sk_url.c` server address typed on the screen (portable), `net.c`, `touch.c`, `hid_touch_desc.c` (portable) |
 | `firmware/profiles/` | Board profiles `olimex_p4_pc`, `waveshare_p4_module_devkit`; chip revisions |
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
@@ -37,6 +37,7 @@ cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layo
    ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o l && ./l    # layout model
 cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c \
    ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o a && ./a     # Signal K access request
+cd host-test && cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o u && ./u   # server address
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/
 ```
