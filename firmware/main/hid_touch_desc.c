@@ -5,6 +5,8 @@
 #define USAGE_BUTTON_1    0x00090001u   /* Button page, Button 1 */
 #define USAGE_X           0x00010030u   /* Generic Desktop X */
 #define USAGE_Y           0x00010031u   /* Generic Desktop Y */
+#define USAGE_MAX_COUNT   0x000D0055u   /* Digitizer, Contact Count Maximum (feature) */
+#define USAGE_CERT_BLOB   0xFF0000C5u   /* Vendor, Windows touch certification blob (feature) */
 #define MAX_USAGES        32
 #define STACK_DEPTH       4
 
@@ -36,6 +38,8 @@ bool hid_touch_parse(const uint8_t *d, size_t len, hid_touch_field_t *out)
     int nus = 0;
     uint32_t umin = 0, umax = 0;
     bool umin_ext = false, have_range = false;
+    uint8_t feat[2];
+    int nfeat = 0;
 
     size_t i = 0;
     while (i < len) {
@@ -111,32 +115,63 @@ bool hid_touch_parse(const uint8_t *d, size_t len, hid_touch_field_t *out)
                     }
                 }
                 offset[g.id] += g.size * g.count;
+            } else if (tag == 11 && any_id && g.id != 0) {   /* Feature */
+                for (int k = 0; k < nus; k++) {
+                    uint32_t full = ext[k] ? usages[k] : (g.page << 16) | (usages[k] & 0xFFFF);
+                    bool known = full == USAGE_MAX_COUNT || full == USAGE_CERT_BLOB;
+                    bool dup = false;
+                    for (int j = 0; j < nfeat; j++) dup |= feat[j] == g.id;
+                    if (known && !dup && nfeat < 2) feat[nfeat++] = (uint8_t)g.id;
+                }
             }
             nus = 0;                           /* main items clear locals */
             have_range = false;
         }
     }
 
-    *out = tip.found ? tip : btn;
+    /* prefer a source with absolute X/Y; the digitizer before the mouse */
+#define XY_OK(id) (ax[id].x.found && ax[id].y.found && ax[id].x.lmax > ax[id].x.lmin && ax[id].y.lmax > ax[id].y.lmin)
+    bool tip_xy = tip.found && XY_OK(tip.report_id);
+    bool btn_xy = btn.found && XY_OK(btn.report_id);
+    const hid_touch_field_t *pri = tip_xy ? &tip : btn_xy ? &btn : tip.found ? &tip : &btn;
+    const hid_touch_field_t *alt = tip_xy && btn_xy && btn.report_id != tip.report_id ? &btn : NULL;
+    *out = *pri;
     out->uses_report_ids = any_id;
-    if (out->found && ax[out->report_id].x.found && ax[out->report_id].y.found &&
-        ax[out->report_id].x.lmax > ax[out->report_id].x.lmin && ax[out->report_id].y.lmax > ax[out->report_id].y.lmin) {
-        out->has_xy = true;
-        out->x = ax[out->report_id].x;
-        out->y = ax[out->report_id].y;
+    if (pri->found && pri->is_tip) {   /* only a digitizer needs switching */
+        out->n_features = (uint8_t)nfeat;
+        memcpy(out->feature_ids, feat, (size_t)nfeat);
     }
+    if (pri->found && XY_OK(pri->report_id)) {
+        out->has_xy = true;
+        out->x = ax[pri->report_id].x;
+        out->y = ax[pri->report_id].y;
+    }
+    if (alt && any_id) {
+        out->alt_found = true;
+        out->alt_report_id = alt->report_id;
+        out->alt_bit_offset = alt->bit_offset;
+        out->alt_x = ax[alt->report_id].x;
+        out->alt_y = ax[alt->report_id].y;
+    }
+#undef XY_OK
     return out->found;
+}
+
+/* Which source a report belongs to: 1 = main, 2 = alternative, 0 = neither. */
+static int source_of(const hid_touch_field_t *f, const uint8_t *rep, size_t len)
+{
+    if (!f->found || len == 0) return 0;
+    if (!f->uses_report_ids) return 1;
+    if (rep[0] == f->report_id) return 1;
+    if (f->alt_found && rep[0] == f->alt_report_id) return 2;
+    return 0;
 }
 
 int hid_touch_read(const hid_touch_field_t *f, const uint8_t *rep, size_t len)
 {
-    if (!f->found || len == 0) return -1;
-    size_t base = 0;
-    if (f->uses_report_ids) {
-        if (rep[0] != f->report_id) return -1;
-        base = 8;
-    }
-    size_t bit = base + f->bit_offset;
+    int src = source_of(f, rep, len);
+    if (!src) return -1;
+    size_t bit = (f->uses_report_ids ? 8 : 0) + (src == 1 ? f->bit_offset : f->alt_bit_offset);
     if (bit / 8 >= len) return -1;
     return (rep[bit / 8] >> (bit % 8)) & 1;
 }
@@ -162,18 +197,16 @@ static uint16_t norm(const hid_axis_t *a, uint32_t raw)
 
 bool hid_touch_read_xy(const hid_touch_field_t *f, const uint8_t *rep, size_t len, uint16_t *x, uint16_t *y)
 {
-    if (!f->has_xy || len == 0) return false;
-    size_t base = 0;
-    if (f->uses_report_ids) {
-        if (rep[0] != f->report_id) return false;
-        base = 8;
-    }
+    int src = source_of(f, rep, len);
+    if (!src || !f->has_xy) return false;
+    const hid_axis_t *ax = src == 1 ? &f->x : &f->alt_x, *ay = src == 1 ? &f->y : &f->alt_y;
+    size_t base = f->uses_report_ids ? 8 : 0;
     bool ok = true;
-    uint32_t rx = bits(rep, len, base + f->x.bit, f->x.size, &ok);
-    uint32_t ry = bits(rep, len, base + f->y.bit, f->y.size, &ok);
+    uint32_t rx = bits(rep, len, base + ax->bit, ax->size, &ok);
+    uint32_t ry = bits(rep, len, base + ay->bit, ay->size, &ok);
     if (!ok) return false;
-    *x = norm(&f->x, rx);
-    *y = norm(&f->y, ry);
+    *x = norm(ax, rx);
+    *y = norm(ay, ry);
     return true;
 }
 
@@ -205,4 +238,28 @@ int touch_gesture_step(touch_gesture_t *g, bool down, int64_t now)
     }
     g->was_down = down;
     return r;
+}
+
+void touch_debounce_init(touch_debounce_t *d, int release_ms)
+{
+    memset(d, 0, sizeof(*d));
+    d->release_ms = release_ms;
+}
+
+void touch_debounce_raw(touch_debounce_t *d, bool raw_down, int64_t now)
+{
+    if (raw_down) {
+        d->down = true;
+    } else if (d->raw) {
+        d->t_up = now;   /* released now: wait and see */
+    }
+    d->raw = raw_down;
+    if (!raw_down && d->release_ms <= 0) d->down = false;
+}
+
+bool touch_debounce_state(touch_debounce_t *d, int64_t now)
+{
+    if (d->raw) return true;
+    if (d->down && now - d->t_up >= d->release_ms) d->down = false;
+    return d->down;
 }

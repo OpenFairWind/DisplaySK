@@ -6,6 +6,8 @@
 #include <string.h>
 #include "lvgl.h"
 #include "ui.h"
+#include "net.h"
+#include "settings_ui.h"
 #include "sk_client.h"
 #include "esp_timer.h"
 
@@ -15,6 +17,10 @@ SemaphoreHandle_t g_layout_mtx;
 void (*sim_on_give)(void);
 static int s_conn = 1;
 bool sk_client_connected(void) { return s_conn; }
+static sk_auth_t sim_auth = SK_AUTH_OPEN;
+static int nask;
+sk_auth_t sk_client_auth(void) { return sim_auth; }
+void sk_client_request_access(void) { nask++; sim_auth = SK_AUTH_PENDING; }
 static int last_page_sent = -1;
 void sk_client_set_page(int i) { g_layout->current = i; last_page_sent = i; }
 void sk_client_page_step(int d) { (void)d; }
@@ -25,6 +31,44 @@ void sk_client_send_event(const char *p, const char *id, const char *ev, bool hv
     if (hv) snprintf(events[nev++], 64, "%s/%s/%s=%.3f", p, id, ev, v);
     else snprintf(events[nev++], 64, "%s/%s/%s", p, id, ev);
     printf("  event %s\n", events[nev - 1]);
+}
+
+/* Fake network for the settings screen: a scan answers after 1.5 s; joining a
+   network "connects" at once and records what the UI sent. */
+static net_wifi_status_t sim_st = { .state = NET_WIFI_NOT_SET, .eth_ip = "" };
+static int64_t sim_scan_at = -1;
+static char set_ssid[NET_SSID_MAX], set_pass[NET_PASS_MAX];
+static int nset, nforget;
+void net_wifi_status(net_wifi_status_t *s) { *s = sim_st; }
+const char *net_wifi_reason_text(uint8_t r) { return r ? "wrong password?" : ""; }
+esp_err_t net_wifi_scan_start(void) { sim_scan_at = sim_now_us + 1500000; return ESP_OK; }
+int net_wifi_scan_results(net_ap_t *out, int max)
+{
+    static const net_ap_t aps[] = { { "Marina Guest", -48, false }, { "Mast-Lab", -61, true }, { "Pontoon B", -80, true } };
+    if (sim_scan_at < 0 || sim_now_us < sim_scan_at) return -1;
+    int n = max < 3 ? max : 3;
+    memcpy(out, aps, sizeof(aps[0]) * n);
+    return n;
+}
+esp_err_t net_wifi_set(const char *ssid, const char *pass)
+{
+    snprintf(set_ssid, sizeof set_ssid, "%s", ssid);
+    snprintf(set_pass, sizeof set_pass, "%s", pass);
+    nset++;
+    sim_st.state = NET_WIFI_CONNECTED;
+    snprintf(sim_st.ssid, sizeof sim_st.ssid, "%s", ssid);
+    snprintf(sim_st.ip, sizeof sim_st.ip, "192.168.4.23");
+    sim_st.rssi = -61;
+    sim_st.from_nvs = true;
+    return ESP_OK;
+}
+esp_err_t net_wifi_forget(void)
+{
+    nforget++;
+    sim_st.state = NET_WIFI_NOT_SET;
+    sim_st.ssid[0] = 0;
+    sim_st.from_nvs = false;
+    return ESP_OK;
 }
 
 /* The simulated panel is the real one: 1280x720 landscape over HDMI.
@@ -106,6 +150,49 @@ static int widget_center(const char *id, int *x, int *y)
     *y = g_layout->wd[i].y + g_layout->wd[i].h / 2;
     return i;
 }
+/* Settings screen helpers: find a visible label by its text and tap it. */
+static lv_obj_t *find_text(lv_obj_t *o, const char *txt)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), txt)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *r = find_text(lv_obj_get_child(o, i), txt);
+        if (r) return r;
+    }
+    return NULL;
+}
+static void tap_text(const char *txt)
+{
+    lv_obj_t *o = find_text(lv_screen_active(), txt);
+    if (!o) { printf("FAIL: no visible \"%s\" on screen\n", txt); assert(o); }
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80);
+}
+static lv_obj_t *find_type(lv_obj_t *o, const lv_obj_class_t *cls)
+{
+    if (lv_obj_check_type(o, cls)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *r = find_type(lv_obj_get_child(o, i), cls);
+        if (r) return r;
+    }
+    return NULL;
+}
+/* centre of a widget on the current page that does not react to touch */
+static void passive_widget_center(int *x, int *y)
+{
+    const lpage_t *P = &g_layout->pages[g_layout->current];
+    for (int i = P->first; i < P->first + P->count; i++) {
+        const lwidget_t *w = &g_layout->wd[i];
+        if (w->type == WT_VALUE && !w->events && w->goto_page == GOTO_NONE) {
+            *x = w->x + w->w / 2;
+            *y = w->y + w->h / 2;
+            return;
+        }
+    }
+    assert(0 && "no passive widget on this page");
+}
+
 static int has_event(const char *e) { for (int i = 0; i < nev; i++) if (!strcmp(events[i], e)) return 1; return 0; }
 static void setv(const char *p, double v) { layout_set_path(g_layout, p, V_NUM, v, NULL, sim_now_us / 1000); }
 static void setb(const char *p, int v) { layout_set_path(g_layout, p, V_BOOL, v, NULL, sim_now_us / 1000); }
@@ -339,6 +426,100 @@ int main(int argc, char **argv)
     printf("stale values -> --\n");
     run(6000); save("stale.ppm");
 
+    printf("settings: a 1 s hold does nothing, a 3 s hold opens them\n");
+    g_layout->current = 0;
+    feed(); run(300);
+    nev = 0;
+    passive_widget_center(&x, &y);
+    tap(x, y, 1000);
+    assert(!settings_ui_is_open() && g_layout->current == 0);
+    tap(x, y, 3300);
+    assert(settings_ui_is_open());
+    assert(nev == 0 && g_layout->current == 0);   /* the hold was neither a click nor a swipe */
+    run(1800);                                    /* the scan answers after 1.5 s */
+    assert(find_text(lv_screen_active(), "Marina Guest") && find_text(lv_screen_active(), "Mast-Lab"));
+    assert(find_text(lv_screen_active(), "Wi-Fi: no network set"));
+    assert(!find_text(lv_screen_active(), "Forget"));   /* nothing saved yet */
+    save("settings.ppm");
+
+    printf("settings: join a secured network, short password refused\n");
+    tap_text("Mast-Lab");
+    assert(find_text(lv_screen_active(), "Join Mast-Lab"));
+    lv_obj_t *kb = find_type(lv_screen_active(), &lv_keyboard_class);
+    assert(kb && lv_keyboard_get_textarea(kb));
+    lv_obj_t *pw = lv_keyboard_get_textarea(kb);   /* the keyboard types into the password */
+    assert(lv_textarea_get_password_mode(pw));
+    lv_textarea_add_text(pw, "short");
+    tap_text("Connect");
+    assert(nset == 0 && find_text(lv_screen_active(), "8 to 64"));
+    lv_textarea_set_text(pw, "fair-winds-2026");
+    run(100);
+    assert(!find_text(lv_screen_active(), "8 to 64"));   /* typing clears the message */
+    save("settings_join.ppm");
+    tap_text("Connect");
+    assert(nset == 1 && !strcmp(set_ssid, "Mast-Lab") && !strcmp(set_pass, "fair-winds-2026"));
+    run(600);
+    assert(find_text(lv_screen_active(), "Wi-Fi: Mast-Lab") && find_text(lv_screen_active(), "192.168.4.23"));
+    assert(find_text(lv_screen_active(), "Forget"));
+    save("settings_joined.ppm");
+
+    printf("settings: a new layout arrives while they are open, then Close\n");
+    g_layout->gen++;
+    run(300);
+    assert(settings_ui_is_open());                 /* the pages wait */
+    tap_text("Close");
+    run(300);
+    assert(!settings_ui_is_open() && g_layout->current == 0);
+    assert(nev == 0);
+    {
+        const char *ind = lv_label_get_text(lv_obj_get_child(lv_layer_top(), 0));
+        assert(strstr(ind, g_layout->pages[0].title));
+    }
+    swipe(600, 640, 120, 640);                     /* pages work again */
+    assert(g_layout->current == 1);
+
+    printf("settings: open network joins at once; Forget; idle closes them\n");
+    passive_widget_center(&x, &y);
+    tap(x, y, 3300);
+    assert(settings_ui_is_open());
+    run(1800);
+    tap_text("Marina Guest");
+    assert(nset == 2 && !strcmp(set_ssid, "Marina Guest") && set_pass[0] == 0);
+    run(600);
+    tap_text("Forget");
+    assert(nforget == 1);
+    run(600);
+    assert(find_text(lv_screen_active(), "no network set"));
+    run(121000);
+    assert(!settings_ui_is_open() && g_layout->current == 1);
+
+    printf("Signal K security: the banner asks for approval; denied -> ask again from Settings\n");
+    {
+        lv_obj_t *il = lv_obj_get_child(lv_layer_top(), 0);
+        sim_auth = SK_AUTH_PENDING;
+        run(1100);
+        assert(!strcmp(lv_label_get_text(il), "APPROVE THIS DISPLAY IN SIGNAL K ADMIN"));
+        save("access_pending.ppm");
+        passive_widget_center(&x, &y);
+        tap(x, y, 3300);
+        assert(settings_ui_is_open());
+        run(300);
+        assert(find_text(lv_screen_active(), "Security > Access Requests"));
+        assert(!find_text(lv_screen_active(), "Request Signal K access again"));   /* pending: nothing to press */
+        sim_auth = SK_AUTH_DENIED;
+        run(600);
+        save("settings_denied.ppm");
+        tap_text("Request Signal K access again");
+        assert(nask == 1 && sim_auth == SK_AUTH_PENDING);
+        run(600);
+        assert(!find_text(lv_screen_active(), "Request Signal K access again"));
+        tap_text("Close");
+        run(300);
+        sim_auth = SK_AUTH_GRANTED;
+        run(1100);
+        assert(strstr(lv_label_get_text(il), g_layout->pages[g_layout->current].title));   /* back to the page title */
+    }
+
     printf("portrait, mounted upside down (rot 270): touch still lands on the right widget\n");
     g_layout->screen_rot = 270;
     g_layout->current = 3;
@@ -380,6 +561,40 @@ int main(int argc, char **argv)
         snprintf(want, sizeof want, "%s/%s/click", g_layout->pages[2].id, g_layout->wd[bi].id);
         assert(has_event(want));
         demo_values(); run(300); save("land2.ppm");
+
+        printf("settings in landscape\n");
+        g_layout->current = 0;   /* page change from Signal K: its first page has passive values */
+        demo_values(); run(500);
+        int lx = -1, ly = -1;
+        passive_widget_center(&lx, &ly);
+        tap(lx, ly, 3300);
+        assert(settings_ui_is_open());
+        run(1800); save("settings_land.ppm");
+        tap_text("Other network");
+        assert(find_text(lv_screen_active(), "Other network"));
+        lv_obj_t *kb2 = find_type(lv_screen_active(), &lv_keyboard_class);
+        assert(kb2 && lv_keyboard_get_textarea(kb2));   /* the keyboard starts on the network name */
+        assert(!strcmp(lv_textarea_get_placeholder_text(lv_keyboard_get_textarea(kb2)), "Network name"));
+        lv_textarea_add_text(lv_keyboard_get_textarea(kb2), "Hidden-Net");
+        lv_obj_send_event(kb2, LV_EVENT_READY, NULL);   /* Enter on the name: on to the password, no connect */
+        assert(nset == 2 && lv_textarea_get_password_mode(lv_keyboard_get_textarea(kb2)));
+        lv_textarea_add_text(lv_keyboard_get_textarea(kb2), "harbour-master");
+        lv_obj_send_event(kb2, LV_EVENT_READY, NULL);   /* Enter on the password: connect */
+        assert(nset == 3 && !strcmp(set_ssid, "Hidden-Net") && !strcmp(set_pass, "harbour-master"));
+        run(100);
+        assert(find_text(lv_screen_active(), "Forget"));
+        {   /* with a saved network the whole list, "Other network" included, still fits */
+            lv_area_t a, v;
+            lv_obj_get_coords(find_text(lv_screen_active(), "Other network"), &a);
+            lv_obj_get_coords(lv_obj_get_parent(lv_obj_get_parent(find_text(lv_screen_active(), "Other network"))), &v);
+            assert(a.y2 <= v.y2 && a.y2 < LH);
+        }
+        tap_text("Other network");   /* back on the list after connecting: open it again for the picture */
+        run(100); save("settings_land_other.ppm");
+        tap_text("Back");
+        tap_text("Close");
+        run(300);
+        assert(!settings_ui_is_open() && g_layout->current == 0);
 
         printf("new layout arrives while a page change from Signal K is being shown\n");
         g_layout->current = 1;          /* page change from Signal K ... */

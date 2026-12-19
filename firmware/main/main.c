@@ -14,6 +14,7 @@
 #include "bsp/esp32_p4_function_ev_board.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
@@ -69,8 +70,12 @@ void app_main(void)
 
     lv_display_t *disp = bsp_display_start();
     if (!disp) {
-        ESP_LOGE(TAG, "HDMI init failed");
-        return;
+        /* The HDMI bridge has no reset line in HDMI mode, so a bridge that did
+         * not answer on I2C may answer after a restart. Retry slowly instead of
+         * leaving a blank screen, and never in a fast loop. */
+        ESP_LOGE(TAG, "HDMI init failed, restarting in 10 s");
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        esp_restart();
     }
     if (bsp_display_lock(portMAX_DELAY)) {
         /* portrait/landscape is applied by the UI from each layout (see ui.c) */

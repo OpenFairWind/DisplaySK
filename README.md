@@ -194,7 +194,7 @@ idf.py -B build/pc build flash monitor
 
 # Waveshare ESP32-P4-Module-DEV-KIT + Olimex MIPI-HDMI
 idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4
-idf.py -B build/ws menuconfig          # Mast display → Network → Wi-Fi name and password
+idf.py -B build/ws menuconfig          # optional: Wi-Fi can also be set on the screen (see Settings)
 idf.py -B build/ws build flash monitor
 ```
 
@@ -210,14 +210,14 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 | Ethernet | IP101, address 1 | IP101GRI, address found by scanning. Same pins: MDC 31, MDIO 52, reset 51, REF_CLK 50 |
 | Wi-Fi | none (no radio on the board) | **Wi-Fi 6** through the ESP32-C6 on the module (ESP-Hosted over SDIO) |
 | USB touch | 4 USB-A behind a hub (hub reset on GPIO21) | 1 USB-A. Set its jumper caps to **HOST** mode. |
-| Chip revision (default) | ESP32-P4 v1.x | ESP32-P4 v3.x |
+| Chip revision (default) | ESP32-P4 v1.x | ESP32-P4 v3.x (kits also ship with v1.x: build with `-DMAST_CHIP_REV=v1`) |
 
 * **One HDMI driver for both boards**: the Olimex BSP's LT8912B driver works unchanged for the MIPI-HDMI module. It uses the same bridge, I2C on GPIO7/8 (which the Waveshare board also routes to its DSI connector), 2 DSI lanes, and DSI power from the P4's LDO_VO3 at 2.5 V (Waveshare's own examples use the same).
 * **Chip revision**: ESP32-P4 boards ship with v1.x or v3.x silicon, and the firmware must be built for the right one. If the bootloader refuses your chip, rebuild with `-DMAST_CHIP_REV=v1` or `-DMAST_CHIP_REV=v3`. `idf.py monitor` shows the chip revision.
-* **Wi-Fi co-processor**: the ESP32-C6 must run **ESP-Hosted slave firmware that matches the host version** (`esp_hosted` 2.12–2.x, the same versions as Waveshare's ESP32-P4-Platform examples).
+* **Wi-Fi co-processor**: ESP-Hosted expects **slave firmware that matches the host version** (`esp_hosted` 2.12–2.x) on the ESP32-C6.
+  * Tested on one kit whose C6 still ran its factory firmware (it reports version 0.0.0): scan, join and reconnect after a restart all worked, with a "Version mismatch … Upgrade co-proc" warning in the log.
   * If Wi-Fi doesn't start ("co-processor not answering" in the log), flash the matching C6 slave image through the board's separate C6 UART header. The ESP-Hosted repository has the images and the steps.
-  * This is the part I could not test without the hardware.
-* **Not checked**: Olimex tested the MIPI-HDMI module with its ESP32-P4-DevKit. I haven't confirmed it on the Waveshare board: the connector pins match on paper (15-pin, Raspberry Pi compatible, I2C on 7/8), but check it on your hardware first.
+* **HDMI on the Waveshare kit**: tested with the MIPI-HDMI module on a v1.3 kit (2026-12-19). The LT8912B needs **100 kHz I2C** there: at 400 kHz its first write failed on almost every boot. The Waveshare profile sets this. If the bridge still fails, the display restarts after 10 s instead of looping.
 * **Spare pin**: the BSP sets up GPIO23 as a backlight PWM output. On the Waveshare board that is a spare header pin, so leave it unconnected.
 
 * **Orientation**: the display is set to portrait or landscape at runtime. The panel is native 1280×720 landscape. Portrait layouts rotate it by 90°, landscape layouts don't rotate it, and "upside down" adds 180° (so 270° or 180°).
@@ -227,18 +227,24 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 * **Rendering**: the display builds LVGL screens from the layout JSON. Pages slide in when you swipe, when a goto button is pressed, or when Signal K changes the page.
   * Before the plugin answers, the display shows a built-in Sail page.
   * Only the visible page is refreshed, 10 times a second.
-* **Touch**: plug the screen's USB-A touch cable into any of the board's 4 USB ports.
+* **Touch**: plug the screen's USB-A touch cable into a USB port of the board.
   * The firmware reads the controller's HID report descriptor to find the Tip Switch and the absolute X/Y. These feed an LVGL pointer, and LVGL rotates them to portrait.
+  * Many touchscreens describe both a multi-touch digitizer and a mouse. Some start in mouse mode, where a finger held still is "released" after about 0.6 s. Like Windows, the firmware reads the controller's feature reports (contact count and certification) when it connects, which switches them to multi-touch. Tested with an ILITEK `222a:0001` (the 10.1" panel).
+  * If a finger on the screen flickers between pressed and released, set "Touch: a release counts after" in menuconfig (try 250 ms).
   * **Swiping** across a button doesn't click it, and dragging a slider doesn't change the page.
   * The swipe distance, long-press time and X/Y swap or invert are set in menuconfig.
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
 * **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`). Give each display on the boat its own id.
+* **Settings screen**: **hold the screen for 3 s** on an empty spot (not on a button) to open it. It shows the Wi-Fi, Ethernet and Signal K status, scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. The screen closes after 2 minutes without a touch. Screenshots: `docs/settings/`.
 * **Signal K**: one WebSocket handles everything. The display announces itself (`displays.announce`), values come in as deltas, and events and page changes go out as PUTs.
-  * Turning Signal K security on requires a device token in menuconfig. It needs **write** access, so the display can send events.
+  * **Security on**: the display asks for access itself (a Signal K device access request) and shows "APPROVE THIS DISPLAY IN SIGNAL K ADMIN". In the admin, go to **Security → Access Requests** and approve "Mast display …" with **Read/Write**. The display keeps the token in NVS. If the token is later removed or expires, it asks again. If access is denied or read-only, Settings offers **Request Signal K access again**.
+  * A token set in menuconfig (`MAST_SK_TOKEN`) is used instead, and then the display never asks.
+  * Security off: nothing to do (the server answers that access requests are not needed).
 * **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
 * **HDMI**: 1280×720 by default, the mode Olimex validated. The panel is 16:10. For exact proportions, try the experimental `1280x800` mode.
 * **Network**: Ethernet (IP101 PHY, DHCP) and/or **Wi-Fi** (Waveshare profile). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, and power saving is off so touches are answered quickly.
 * **Finding the server**: leave the Signal K host empty in menuconfig (the default). The display then finds the server on the network by **mDNS**, which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again. A fixed host or IP still works.
+  * Signal K in **Docker Desktop** (macOS, Windows) cannot announce itself: multicast does not leave the container. Set a fixed host, or announce it from the host computer, e.g. on macOS `dns-sd -R "Signal K" _signalk-ws._tcp local 3000`.
 * **Status in the editor**: each display reports its board and active network (with the Wi-Fi signal in dBm). The editor's Displays tab shows them, and so does the remote.
 * **Extra button (optional)**: a GPIO to GND gives next/previous page. Don't use BOOT (GPIO35): it is shared with Ethernet.
 

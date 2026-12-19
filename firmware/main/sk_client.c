@@ -16,11 +16,15 @@
 
 #include "cJSON.h"
 #include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_mac.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_websocket_client.h"
 #include "mdns.h"
 #include "net.h"
+#include "nvs.h"
+#include "sk_access.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -50,6 +54,16 @@ typedef struct {
     double value;
 } ev_msg_t;
 
+/* access (security on): written only by the client task, flags from the others */
+static char s_token[SKA_TOKEN_MAX];
+static char s_href[SKA_HREF_MAX];
+static char s_host[48];
+static int s_port;
+static volatile sk_auth_t s_auth = SK_AUTH_UNKNOWN;
+static volatile bool s_bad_token;      /* handshake answered 401 (websocket task) */
+static volatile bool s_write_refused;  /* a PUT came back 401/403 (websocket task) */
+static volatile bool s_ask_again;      /* Settings button (LVGL task) */
+
 static int s_panel_w = 1280, s_panel_h = 720;
 static char s_base[40];           /* "displays.<id>." */
 static char s_path[64];
@@ -65,6 +79,8 @@ static void lock(void) { xSemaphoreTake(g_layout_mtx, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(g_layout_mtx); }
 
 bool sk_client_connected(void) { return s_connected; }
+sk_auth_t sk_client_auth(void) { return s_auth; }
+void sk_client_request_access(void) { s_ask_again = true; }
 
 void sk_client_set_panel(int w, int h)
 {
@@ -277,6 +293,7 @@ static void handle_message(const char *txt, size_t len)
     const cJSON *code = cJSON_GetObjectItem(root, "statusCode");
     if (cJSON_IsString(state) && cJSON_IsNumber(code) && code->valueint >= 400) {
         const cJSON *msg = cJSON_GetObjectItem(root, "message");
+        if (code->valueint == 401 || code->valueint == 403) s_write_refused = true;
         ESP_LOGW(TAG, "PUT refused (%d) %s - plugin enabled? write access for the display token?",
                  code->valueint, cJSON_IsString(msg) ? msg->valuestring : "");
     }
@@ -291,6 +308,13 @@ static void ws_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         ESP_LOGI(TAG, "connected");
         s_connected = true;
         s_resubscribe = true;
+        break;
+    case WEBSOCKET_EVENT_ERROR:
+        /* the server refuses a token it does not know, or one that expired */
+        if (d && d->error_handle.error_type == WEBSOCKET_ERROR_TYPE_HANDSHAKE &&
+            d->error_handle.esp_ws_handshake_status_code == 401) {
+            s_bad_token = true;
+        }
         break;
     case WEBSOCKET_EVENT_DISCONNECTED:
     case WEBSOCKET_EVENT_CLOSED:
@@ -342,10 +366,162 @@ static char s_uri[160];
 static void resolve_uri(void);
 static void start_ws(void);
 
+/* ------------------------------------------------------------- access -- */
+
+#define NVS_NS     "mast"
+#define KEY_TOKEN  "sk_token"
+#define KEY_HREF   "sk_href"
+
+static void nvs_put(const char *key, const char *val)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    if (val && val[0]) nvs_set_str(h, key, val);
+    else nvs_erase_key(h, key);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void nvs_get(const char *key, char *out, size_t n)
+{
+    out[0] = 0;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    size_t len = n;
+    if (nvs_get_str(h, key, out, &len) != ESP_OK) out[0] = 0;
+    nvs_close(h);
+}
+
+static void forget_token(void)
+{
+    s_token[0] = 0;
+    s_href[0] = 0;
+    nvs_put(KEY_TOKEN, NULL);
+    nvs_put(KEY_HREF, NULL);
+}
+
+/* One HTTP request to the Signal K server: POST with a body, GET without. Returns the status (0 = no answer). */
+static int sk_http(const char *path, const char *body, char *resp, size_t rn, size_t *rlen)
+{
+    char url[200];
+    snprintf(url, sizeof(url), "http://%s:%d%s", s_host, s_port, path);
+    esp_http_client_config_t cfg = { .url = url, .timeout_ms = 5000, .disable_auto_redirect = true };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) return 0;
+    int status = 0;
+    *rlen = 0;
+    size_t blen = body ? strlen(body) : 0;
+    esp_http_client_set_method(c, body ? HTTP_METHOD_POST : HTTP_METHOD_GET);
+    if (body) esp_http_client_set_header(c, "Content-Type", "application/json");
+    if (esp_http_client_open(c, (int)blen) == ESP_OK) {
+        if (!blen || esp_http_client_write(c, body, (int)blen) == (int)blen) {
+            esp_http_client_fetch_headers(c);
+            status = esp_http_client_get_status_code(c);
+            int r;
+            while (*rlen + 1 < rn && (r = esp_http_client_read(c, resp + *rlen, (int)(rn - 1 - *rlen))) > 0) *rlen += r;
+        }
+    }
+    resp[*rlen] = 0;
+    esp_http_client_cleanup(c);
+    return status;
+}
+
+/* Ask for a token, or poll the request already made. Returns ms until the next step. */
+static int access_step(void)
+{
+    static char resp[2048];
+    static ska_reply_t r;
+    size_t n = 0;
+    int status;
+    if (s_href[0]) {
+        status = sk_http(s_href, NULL, resp, sizeof(resp), &n);
+        ska_parse(true, status, resp, n, &r);
+    } else {
+        uint8_t mac[6] = { 0 };
+        esp_read_mac(mac, ESP_MAC_BASE);
+        char id[48], desc[80], body[200];
+        snprintf(id, sizeof(id), "mast-display-%s-%02x%02x%02x", CONFIG_MAST_DISPLAY_ID, mac[3], mac[4], mac[5]);
+        snprintf(desc, sizeof(desc), "Mast display \"%s\" (%s)", CONFIG_MAST_DISPLAY_ID, CONFIG_MAST_BOARD_NAME);
+        if (ska_request_body(body, sizeof(body), id, desc) < 0) return 60000;
+        status = sk_http("/signalk/v1/access/requests", body, resp, sizeof(resp), &n);
+        ska_parse(false, status, resp, n, &r);
+        if (r.result == SKA_PENDING) ESP_LOGI(TAG, "access requested as %s", id);
+    }
+    switch (r.result) {
+    case SKA_NOT_NEEDED:
+        ESP_LOGI(TAG, "server security is off: no token needed");
+        s_auth = SK_AUTH_OPEN;
+        return 0;
+    case SKA_PENDING:
+        if (strcmp(s_href, r.href) != 0) {
+            snprintf(s_href, sizeof(s_href), "%s", r.href);
+            nvs_put(KEY_HREF, s_href);   /* a reboot keeps polling the same request */
+        }
+        if (s_auth != SK_AUTH_PENDING) ESP_LOGW(TAG, "%s", sk_auth_text(SK_AUTH_PENDING));
+        s_auth = SK_AUTH_PENDING;
+        return 3000;
+    case SKA_APPROVED:
+        snprintf(s_token, sizeof(s_token), "%s", r.token);
+        s_href[0] = 0;
+        nvs_put(KEY_TOKEN, s_token);
+        nvs_put(KEY_HREF, NULL);
+        ESP_LOGI(TAG, "access approved: token stored");
+        s_auth = SK_AUTH_GRANTED;
+        return 0;
+    case SKA_DENIED:
+        s_href[0] = 0;
+        nvs_put(KEY_HREF, NULL);
+        ESP_LOGW(TAG, "access denied");
+        s_auth = SK_AUTH_DENIED;
+        return 0;
+    case SKA_DUPLICATE:
+        /* asked before a reboot that lost the link: wait until the server forgets it */
+        s_auth = SK_AUTH_PENDING;
+        return 60000;
+    case SKA_GONE:
+        ESP_LOGW(TAG, "access request expired: asking again");
+        s_href[0] = 0;
+        nvs_put(KEY_HREF, NULL);
+        return 1000;
+    case SKA_REFUSED:
+        ESP_LOGW(TAG, "%s", sk_auth_text(SK_AUTH_REFUSED));
+        s_auth = SK_AUTH_REFUSED;
+        return 0;
+    default:
+        ESP_LOGW(TAG, "access request: no usable answer (HTTP %d), retrying", r.status);
+        return 15000;
+    }
+}
+
+/* Reconnect with the current token. */
+static void restart_ws(void)
+{
+    esp_websocket_client_stop(s_ws);
+    esp_websocket_client_destroy(s_ws);
+    s_ws = NULL;
+    s_connected = false;
+    start_ws();
+}
+
 static void client_task(void *arg)
 {
+    if (strlen(CONFIG_MAST_SK_TOKEN) > 0) {
+        snprintf(s_token, sizeof(s_token), "%s", CONFIG_MAST_SK_TOKEN);
+        s_auth = SK_AUTH_MANUAL;
+    } else {
+        nvs_get(KEY_TOKEN, s_token, sizeof(s_token));
+        nvs_get(KEY_HREF, s_href, sizeof(s_href));
+        if (s_token[0]) {
+            s_auth = SK_AUTH_GRANTED;
+            ESP_LOGI(TAG, "using the Signal K token stored on this display");
+        } else if (s_href[0]) {
+            ESP_LOGI(TAG, "an access request is pending: checking it");
+        }
+    }
     resolve_uri();
     start_ws();
+    int64_t next_access = 0;   /* 0 = no access step planned */
+    if (s_auth == SK_AUTH_UNKNOWN) next_access = 1;
     int64_t last_announce = 0;
     int64_t down_since = 0;
     unsigned losses = net_route_losses();
@@ -374,6 +550,40 @@ static void client_task(void *arg)
             }
         } else {
             down_since = 0;
+        }
+        /* access: never with a token from menuconfig */
+        if (s_auth != SK_AUTH_MANUAL) {
+            if (s_ask_again) {
+                s_ask_again = false;
+                s_bad_token = s_write_refused = false;
+                bool had = s_token[0];
+                forget_token();
+                s_auth = SK_AUTH_UNKNOWN;
+                if (had) restart_ws();
+                next_access = 1;
+            }
+            if (s_bad_token) {   /* removed in the admin, or expired */
+                s_bad_token = false;
+                ESP_LOGW(TAG, "the server refused the stored token: asking for a new one");
+                forget_token();
+                s_auth = SK_AUTH_UNKNOWN;
+                restart_ws();
+                next_access = 1;
+            }
+            if (s_write_refused) {
+                s_write_refused = false;
+                if (s_auth == SK_AUTH_GRANTED) {
+                    s_auth = SK_AUTH_READONLY;
+                    ESP_LOGW(TAG, "%s", sk_auth_text(SK_AUTH_READONLY));
+                } else if (s_auth == SK_AUTH_OPEN && !next_access) {
+                    next_access = 1;   /* security was turned on since */
+                }
+            }
+            if (next_access && now_ms() >= next_access && s_host[0]) {
+                int wait = access_step();
+                next_access = wait ? now_ms() + wait : 0;
+                if (s_auth == SK_AUTH_GRANTED) restart_ws();
+            }
         }
         if (s_connected && s_resubscribe) {
             s_resubscribe = false;
@@ -429,7 +639,9 @@ static bool discover(char *host, size_t n, int *port)
 static void resolve_uri(void)
 {
     if (strlen(CONFIG_MAST_SK_HOST) > 0) {
-        snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", CONFIG_MAST_SK_HOST, CONFIG_MAST_SK_PORT);
+        snprintf(s_host, sizeof(s_host), "%s", CONFIG_MAST_SK_HOST);
+        s_port = CONFIG_MAST_SK_PORT;
+        snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", s_host, s_port);
         return;
     }
     static bool mdns_ready;
@@ -440,6 +652,8 @@ static void resolve_uri(void)
             int port;
             if (mdns_ready && discover(host, sizeof(host), &port)) {
                 snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", host, port);
+                snprintf(s_host, sizeof(s_host), "%s", host);
+                s_port = port;
                 ESP_LOGI(TAG, "found Signal K server by mDNS: %s:%d", host, port);
                 return;
             }
@@ -451,11 +665,9 @@ static void resolve_uri(void)
 
 static void start_ws(void)
 {
-    static char headers[300];
+    static char headers[SKA_TOKEN_MAX + 32];
     headers[0] = 0;
-    if (strlen(CONFIG_MAST_SK_TOKEN) > 0) {
-        snprintf(headers, sizeof(headers), "Authorization: Bearer %s\r\n", CONFIG_MAST_SK_TOKEN);
-    }
+    if (s_token[0]) snprintf(headers, sizeof(headers), "Authorization: Bearer %s\r\n", s_token);
     esp_websocket_client_config_t cfg = {
         .uri = s_uri,
         .headers = headers[0] ? headers : NULL,

@@ -12,7 +12,17 @@ CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
 CONFIG_ESP_HOSTED_CP_TARGET_ESP32C6=y
 CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+# ESP-Hosted creates its SDIO buffer pool (~48 KB, DMA) before app_main, while
+# most internal RAM is still the startup stack. From internal RAM it fails
+# ("mempool create failed: no mem") and asserts: a boot loop, seen on a v1.3
+# module on 2026-12-19. The P4 can DMA from PSRAM, so put the pool there.
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 # more Wi-Fi buffers, as in Waveshare's factory firmware
 CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=16
 CONFIG_WIFI_RMT_DYNAMIC_RX_BUFFER_NUM=64
 CONFIG_WIFI_RMT_DYNAMIC_TX_BUFFER_NUM=64
+# The LT8912B sits on the MIPI-HDMI module, at the end of the 15-pin ribbon.
+# At 400 kHz its first register write failed on almost every boot (1 good boot
+# in ~30); at 100 kHz it came up on every boot (2026-12-19, v1.3 module).
+# Bridge set-up is a few dozen writes, so the slower clock costs nothing.
+# CONFIG_BSP_I2C_FAST_MODE is not set

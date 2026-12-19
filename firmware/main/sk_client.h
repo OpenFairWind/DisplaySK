@@ -3,6 +3,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "layout.h"
+#include "sk_access.h"
 
 /* Shared layout + values. Lock g_layout_mtx for every read/write. */
 extern layout_t *g_layout;
@@ -21,3 +22,10 @@ void sk_client_page_step(int delta);
 /* Touch event from an active widget -> PUT displays.mast.event (queued, non-blocking). */
 void sk_client_send_event(const char *page_id, const char *widget_id, const char *event,
                           bool has_value, double value);
+
+/* Access to a Signal K server with security on. Without a token from menuconfig
+   the display asks for one itself (device access request), and keeps it in NVS. */
+
+sk_auth_t sk_client_auth(void);
+/* Forget the stored token and ask again (Settings button). */
+void sk_client_request_access(void);

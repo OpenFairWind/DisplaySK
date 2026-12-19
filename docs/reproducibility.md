@@ -225,8 +225,10 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Wire format | Schema conformance (§3.3) | verified for the examples |
 | Firmware build for both profiles, including `sk_client.c`, `net.c`, `touch.c`, `main.c` | CI job (§3.6): ESP-IDF v5.5.7, 0 warnings | verified (compile and link) |
 | Wi-Fi start-up after the SSID check (`net.c wifi_start()`) | Compiled; not linked, because CI builds with an empty SSID | **partly verified** |
-| Behaviour on real hardware (HDMI, touch, Ethernet/Wi-Fi failover, C6 firmware) | — | **not verified** |
-| Signal K with security on; other server versions | — | **not verified** |
+| Waveshare kit (ESP32-P4 v1.3) + MIPI-HDMI: boot, HDMI, USB touch, on-screen Wi-Fi settings, Wi-Fi via the C6 (factory slave firmware) | Manual bring-up with serial logs, 2026-12-19 | **verified on one kit** |
+| Device access request with security on (request, approval, stored token after a restart) | One display against a signalk-server 2.31.1 in Docker, 2026-12-19; reply parsing: `host-test/test_access.c` | **verified once** |
+| Olimex ESP32-P4-PC, Ethernet link, Ethernet/Wi-Fi failover, a plugin-driven layout on hardware | — | **not verified** |
+| Editor and remote with security on; other server versions | — | **not verified** |
 
 ### Threats to validity
 

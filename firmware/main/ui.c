@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "esp_timer.h"
+#include "settings_ui.h"
 #include "sk_client.h"
 
 LV_FONT_DECLARE(font_value_220);
@@ -40,6 +41,8 @@ static uint32_t s_gen;
 static int s_night = -1;
 static lv_obj_t *s_ind;
 static bool s_gesture;     /* a swipe happened during the current press: no click */
+static int64_t s_press_ms; /* when the current press on the page background began */
+#define SETTINGS_HOLD_MS 3000   /* hold the page background this long for settings */
 
 #ifndef UI_ROTATION_OFFSET
 #ifdef CONFIG_MAST_ROTATION_OFFSET
@@ -85,8 +88,15 @@ static void update_indicator(void)
 {
     lock();
     const layout_t *L = g_layout;
-    if (!sk_client_connected()) {
-        lv_label_set_text(s_ind, "NO SIGNAL K");
+    sk_auth_t auth = sk_client_auth();
+    const char *warn = !sk_client_connected()     ? "NO SIGNAL K  -  hold 3 s for settings"
+                       : auth == SK_AUTH_PENDING  ? "APPROVE THIS DISPLAY IN SIGNAL K ADMIN"
+                       : auth == SK_AUTH_DENIED   ? "SIGNAL K ACCESS DENIED  -  hold 3 s for settings"
+                       : auth == SK_AUTH_READONLY ? "SIGNAL K: READ-ONLY ACCESS"
+                       : auth == SK_AUTH_REFUSED  ? "SIGNAL K TAKES NO ACCESS REQUESTS"
+                                                  : NULL;
+    if (warn) {
+        if (strcmp(lv_label_get_text(s_ind), warn) != 0) lv_label_set_text(s_ind, warn);
         lv_obj_set_style_text_color(s_ind, slot(L, C_PORT), 0);
         lv_obj_set_hidden(s_ind, false);
     } else if (L->indicator == 0 || s_shown < 0) {
@@ -135,11 +145,45 @@ static void step_page(int delta)
     go_page(((s_shown + delta) % n + n) % n, delta);
 }
 
+/* ----------------------------------------------------------- settings -- */
+
+static void settings_closed(void)
+{
+    /* back to the page that was shown; a new layout or palette that arrived
+       meanwhile is built by the next refresh() */
+    if (s_shown >= 0 && s_shown < s_npages) lv_screen_load(s_scr[s_shown]);
+    for (int i = 0; i < L_MAX_WIDGETS; i++) s_w[i].last[0] = 0x7F, s_w[i].last_on = -1, s_w[i].last_int = INT32_MIN;
+    lock();
+    bool same = g_layout->gen == s_gen && (int)g_layout->night_mode == s_night;
+    unlock();
+    if (same) update_indicator();   /* else s_shown is the old layout's: the rebuild updates it */
+}
+
+static void open_settings(void)
+{
+    lock();
+    const layout_t *L = g_layout;
+    settings_colors_t c = {
+        .bg = layout_slot(L, C_BG), .fg = layout_slot(L, C_FG), .dim = layout_slot(L, C_DIM),
+        .accent = layout_slot(L, C_ACCENT), .panel = layout_slot(L, C_PANEL), .line = layout_slot(L, C_LINE),
+        .bad = layout_slot(L, C_PORT), .good = layout_slot(L, C_STBD),
+    };
+    unlock();
+    lv_obj_set_hidden(s_ind, true);
+    settings_ui_open(&c, settings_closed);
+}
+
 static void screen_event_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED) {
         s_gesture = false;
+        s_press_ms = now_ms();
+    } else if (code == LV_EVENT_LONG_PRESSED_REPEAT) {
+        if (!s_gesture && now_ms() - s_press_ms >= SETTINGS_HOLD_MS) {
+            s_gesture = true;   /* the release must not count as a tap */
+            open_settings();
+        }
     } else if (code == LV_EVENT_GESTURE) {
         lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
         lock();
@@ -566,6 +610,7 @@ static void build(const layout_t *L)
 static void refresh(lv_timer_t *t)
 {
     (void)t;
+    if (settings_ui_is_open()) return;   /* pages wait; settings_closed() brings them back */
     int64_t now = now_ms();
     if (xSemaphoreTake(g_layout_mtx, pdMS_TO_TICKS(5)) != pdTRUE) return;
     const layout_t *L = g_layout;

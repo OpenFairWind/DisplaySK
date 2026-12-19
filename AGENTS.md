@@ -17,7 +17,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 
 | Path | What |
 |---|---|
-| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `sk_client.c` WebSocket, `net.c`, `touch.c`, `hid_touch_desc.c` (portable) |
+| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `net.c`, `touch.c`, `hid_touch_desc.c` (portable) |
 | `firmware/profiles/` | Board profiles `olimex_p4_pc`, `waveshare_p4_module_devkit`; chip revisions |
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
@@ -35,6 +35,8 @@ cd host-test && cc -Wall -Wextra -I../firmware/main test_touch.c ../firmware/mai
 cd host-test/sim && ./run.sh test                                   # UI simulator (fetches LVGL 9.6.0, cJSON 1.7.19)
 cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c \
    ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o l && ./l    # layout model
+cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c \
+   ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o a && ./a     # Signal K access request
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/
 ```
@@ -72,6 +74,8 @@ Pass `SK_PORT` if port 3000 is busy.
 
 Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.38.0, security off),
 `ui.c`/`layout.c`/HID parser (host + simulator), and the firmware build for **both** profiles
-(ESP-IDF 5.5.7 in CI, 0 warnings, a required check). **Not verified**: any hardware, the Wi-Fi
-start-up path at link time (CI builds with an empty SSID), Signal K with security on.
+(ESP-IDF 5.5.7 in CI, 0 warnings, a required check). **On hardware** (one Waveshare kit, v1.3):
+boot, HDMI, USB touch, the settings screen, Wi-Fi, and the Signal K device access request.
+**Not verified**: the Olimex board, Ethernet link and failover, a plugin-driven layout on hardware,
+the editor and remote with security on.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

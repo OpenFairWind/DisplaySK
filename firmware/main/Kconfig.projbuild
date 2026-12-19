@@ -118,6 +118,19 @@ config MAST_TOUCH_MIN_TAP_MS
     depends on MAST_TOUCH
     default 60
 
+config MAST_TOUCH_RELEASE_MS
+    int "Touch: a release counts after (ms, 0 = at once)"
+    depends on MAST_TOUCH
+    default 0
+    range 0 1000
+    help
+        Some touch controllers in mouse mode report a finger held still as
+        many short presses with a "released" report in between (an ILITEK
+        222a:0001 does it every 16-80 ms, until the firmware switches it to
+        multi-touch). A release only counts once it has lasted this long, so
+        that drags work. A tap is reported this much later. 0 = off; try 250
+        if a finger on the screen flickers between pressed and released.
+
 config MAST_TOUCH_LONG_MS
     int "Long press time (ms)"
     depends on MAST_TOUCH

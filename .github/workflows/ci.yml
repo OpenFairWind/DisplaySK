@@ -70,6 +70,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o test_layout
           ./test_layout
+      - name: Signal K access request
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main -Isim/.build/cJSON test_access.c ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o test_access
+          ./test_access
       - name: Documentation figures
         working-directory: host-test/sim
         run: ./figures.sh
