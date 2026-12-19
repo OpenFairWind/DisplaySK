@@ -1,8 +1,9 @@
 #!/bin/sh
 # Regenerate the display figures in docs/ from the real firmware UI code.
 #
-#   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png
-#                           and docs/pages/<layout>/<page>{,_night}.png (full size)
+#   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png,
+#                           docs/pages/<layout>/<page>{,_night}.png (full size)
+#                           and docs/settings/*.png (the on-screen settings, from run.sh test)
 #
 # Every image is rendered by ui.c + layout.c + LVGL 9.6 in the host simulator
 # (run.sh preview) from the example layouts in signalk-plugin/examples/, with
@@ -31,3 +32,11 @@ python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait.png" 640 "$TMP/portrait
 python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait-night.png" 640 "$TMP/portrait" night
 python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape.png" 360 "$TMP/landscape" day
 python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape-night.png" 360 "$TMP/landscape" night
+
+# the settings screen, as the scripted test leaves it at each step
+rm -f "$HERE"/*.png
+"$HERE/run.sh" test > /dev/null
+mkdir -p "$DOCS/settings"
+for f in settings settings_join settings_joined settings_land settings_land_other settings_denied settings_server access_pending; do
+  cp "$HERE/$f.png" "$DOCS/settings/$f.png"
+done

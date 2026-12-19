@@ -1,5 +1,5 @@
 {
-  "name": "signalk-mast-display",
+  "name": "displaysk-editor",
   "version": "0.3.0",
   "description": "Nextion-style touch displays (ESP32-P4) for Signal K: visual page/widget editor, multiple displays, touch events and commands",
   "main": "index.js",
@@ -19,7 +19,7 @@
     "test": "node test.js"
   },
   "signalk": {
-    "displayName": "Mast Display Editor",
+    "displayName": "DisplaySK Editor",
     "appIcon": "./icon.svg"
   }
 }

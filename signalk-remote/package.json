@@ -1,13 +1,13 @@
 {
-  "name": "signalk-mast-display-remote",
+  "name": "displaysk-remote",
   "version": "0.1.0",
-  "description": "Remote control for signalk-mast-display: see every display and its pages, switch pages, and apply named scenes (anchoring, sailing, racing start…)",
+  "description": "Remote control for displaysk-editor: see every display and its pages, switch pages, and apply named scenes (anchoring, sailing, racing start…)",
   "keywords": [
     "signalk-webapp",
     "signalk-category-utility"
   ],
   "signalk": {
-    "displayName": "Display Remote",
+    "displayName": "DisplaySK Remote",
     "appIcon": "./icon.svg"
   },
   "files": [

@@ -19,7 +19,7 @@ The project is a sailing **mast and cockpit display system** that works like a N
    * Serves many displays: one layout and one current page per display.
    * Runs widget actions (PUT or delta), handles Nextion-style commands, scenes and a REST API.
    * `public/` contains the visual editor (pages, widgets, drag and resize, inspector, MDL source view).
-3. **Display Remote web app** (`signalk-remote/`, vanilla JS, phone-first)
+3. **DisplaySK Remote web app** (`signalk-remote/`, vanilla JS, phone-first)
    * Lists displays and their pages, sets the page on a display, and manages named **scenes** (anchoring, sailing, starting…).
    * Uses standard Signal K paths and PUT only. No admin rights needed.
 
@@ -44,18 +44,24 @@ There are two board profiles (see `firmware/profiles/`):
 | Layout JSON against `docs/schemas/layout-v2.schema.json` | ✅ `docs/schemas/validate.py` (both examples and `host-test/example_layout.json`) |
 | CI workflow (`.github/workflows/ci.yml`) | ✅ Runs on GitHub; every job passed on PR #1 (2026-12-19). An e2e flake there (`bounding_box()` read during a redraw) was fixed by waiting for the element. |
 | Full firmware build (`idf.py build`) for both profiles | ✅ CI, `espressif/idf:release-v5.5` (ESP-IDF v5.5.7), 0 warnings. App image 0x195aa0 bytes (Olimex) and 0x1d6640 bytes (Waveshare); 60 % and 54 % of the 4 MB partition free. A required check since 2026-12-19. |
-| Any real hardware: Olimex PC, Waveshare kit, MIPI-HDMI, the panel, USB touch, C6 Wi-Fi | ❌ **Never run** |
-| Signal K with **security enabled** (tokens, read-only users, admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
+| Waveshare kit (ESP32-P4 **v1.3**, built with `-DMAST_CHIP_REV=v1`) + MIPI-HDMI + 10.1" panel | ✅ Bring-up 2026-12-19 with serial logs: boot, HDMI 1280×720 (LT8912B at **100 kHz** I2C), PSRAM 32 MB, USB touch (ILITEK `222a:0001`, multi-touch after the feature reads), 3 s hold → settings, Wi-Fi scan + join + reconnect after a restart via the C6 (**factory slave firmware, version 0.0.0**) |
+| Settings screen (`settings_ui.c`) | ✅ Simulator scenarios (tap on the page title, or a hold on the page with `indicator=off`; scan, join, wrong password, hidden network, forget, idle close, landscape, access denied) and on the board; opening it with a tap on the page title or on the red "NO SIGNAL K" warning confirmed on the Waveshare kit (2026-12-20). The 3 s hold with `indicator=off` is tested only in the simulator |
+| Signal K device access request (`sk_access.c`, `sk_client.c`) | ✅ `host-test/test_access.c` (signalk-server 2.38 reply shapes, hostile tokens) and once on the board against signalk-server **2.31.1** in Docker with security on: request, admin approval, token in NVS used after a restart |
+| Signal K server set by hand on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`; NVS key `sk_server`; priority screen > menuconfig > mDNS) | ✅ `host-test/test_url.c` (forms, wss refused, bad ports, long hosts), simulator scenario (wss refused, bad port, `ws://` URL saved, Automatic), both profiles build with ESP-IDF v5.5.6 locally, 0 warnings (2026-12-19). ✅ On the Waveshare kit (2026-12-19): `192.168.1.113:3000` typed on the screen, the display reconnected in under 1 s with the stored token and re-subscribed its 16 paths; after a restart it went straight to the saved server (no mDNS). Automatic goes back to mDNS on the board (2026-12-20: `Signal K server: back to automatic (mDNS)`; mDNS then found nothing, as expected with the server in Docker Desktop) |
+| Demo data from `wss://demo.signalk.org/signalk/v1/stream` (a Signal K data connection on the server, README §1) | ✅ signalk-server 2.31.1 in Docker (2026-12-19): connection open, data in the Data Browser |
+| Not yet on hardware: Olimex PC, Ethernet link (started, never got a link on the Waveshare kit), Ethernet/Wi-Fi failover | ❌ |
+| Plugin-driven layout on hardware (plugin 0.3.0, packaged before the DisplaySK rename as `signalk-mast-display`, installed from a local package in the Docker signalk-server 2.31.1, security on) | ✅ Waveshare kit 2026-12-19: announce accepted, `new layout: 4 pages, 19 widgets, 16 paths`, 16 paths subscribed, the plugin's pages on screen |
+| Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
 
 Assumptions made from documentation or source reading that still need checking on hardware or a real build:
 
-* **Olimex BSP**: the BSP snapshot at `ESP32-P4-PC/SOFTWARE/ESP-IDF/p4_board_demo/components/esp-bsp/bsp/esp32_p4_function_ev_board` drives the MIPI-HDMI module on the Waveshare board unchanged. That means I2C on GPIO7/8, the LT8912B, 2 DSI lanes, and DSI PHY power on LDO_VO3 at 2.5 V. The 15-pin pinout matching the Raspberry Pi style is not confirmed.
-* **ESP-Hosted on IDF 5.5**: `espressif/esp_hosted` `>=2.12,<3.0` and `espressif/esp_wifi_remote` `>=1.6,<2.0` work on IDF 5.5. They **resolve and build** (2.13.1 and 1.6.5 on IDF 5.5.7, and `CONFIG_ESP_HOSTED_ENABLED` exists); whether they work on the board is unconfirmed. The C6 slave firmware version must match the host version (2.13.1 for this build).
+* **Olimex BSP**: ✅ confirmed on one Waveshare kit (2026-12-19): the BSP drives the MIPI-HDMI module unchanged (I2C on GPIO7/8, LT8912B, 2 DSI lanes, LDO_VO3), but only with I2C at 100 kHz (`# CONFIG_BSP_I2C_FAST_MODE is not set` in the Waveshare profile).
+* **ESP-Hosted on IDF 5.5**: ✅ works on the board (host 2.13.1, esp_wifi_remote 1.6.5) even with the C6 on its factory slave firmware (reports 0.0.0, logs a version-mismatch warning): scan, join and reconnect work. Its DMA mempool must be in PSRAM (`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`), or the boot loops. Untested: long runs with the old slave (the warning mentions RPC timeouts).
 * **Runtime rotation**: `esp_lvgl_port` (the copy inside the Olimex BSP) handles rotation changes at runtime. It reacts to `LV_EVENT_RESOLUTION_CHANGED` and rotates with `lv_draw_sw_rotate`.
 * **mDNS**: Signal K announces `_signalk-ws._tcp` (or `_signalk-wss` when TLS is on, which the firmware doesn't support yet). mDNS can be turned off in the server settings.
 * **Ethernet PHY**: the IP101 PHY address on Waveshare is found by scanning (`MAST_ETH_PHY_ADDR=-1`).
-* **Chip revision**: Olimex defaults to ESP32-P4 v1.x and Waveshare to v3.x (`-DMAST_CHIP_REV=v1|v3`).
+* **Chip revision**: Olimex defaults to ESP32-P4 v1.x and Waveshare to v3.x (`-DMAST_CHIP_REV=v1|v3`). The Waveshare kit tested was v1.3, so kits ship with both.
 
 ---
 
@@ -79,11 +85,14 @@ firmware/
   main/
     main.c                startup: display -> UI -> touch indev -> network -> Signal K -> USB touch
     layout.c/.h           layout model: parses layout JSON v2, unit conversion and formatting, commands, colours
-    ui.c/.h               LVGL renderer: screens per page, widgets, swipe and goto, events, rotation
-    sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, mDNS discovery
-    net.c/.h              Ethernet (IP101 RMII) and Wi-Fi (esp_wifi_remote); Ethernet gets the higher route priority
+    ui.c/.h               LVGL renderer: screens per page, widgets, swipe and goto, events, rotation; a tap on the page title (or a 3 s hold on the page, with no title) opens settings
+    settings_ui.c/.h      on-screen settings: network status, Wi-Fi scan and join (keyboard), Signal K server (typed or mDNS), access status
+    sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, server (screen/NVS > menuconfig > mDNS), access request + NVS token
+    sk_access.c/.h        pure: Signal K device access request body and reply parsing (host-tested)
+    sk_url.c/.h           pure: Signal K server address typed on the Settings screen (host:port, ws://...) (host-tested)
+    net.c/.h              Ethernet (IP101 RMII) and Wi-Fi (esp_wifi_remote); Ethernet gets the higher route priority; Wi-Fi scan/set/forget (NVS)
     touch.c/.h            USB host + HID: finds tip switch and X/Y, LVGL pointer indev, fallback tap/long-press
-    hid_touch_desc.c/.h   pure HID report descriptor parser + tap/long-press gesture logic (host-tested)
+    hid_touch_desc.c/.h   pure HID report descriptor parser (digitizer + mouse, feature reports) + gesture logic + release debounce (host-tested)
     Kconfig.projbuild     all MAST_* options (board, network, Signal K, touch, Ethernet pins)
     idf_component.yml     websocket client, usb_host_hid, mdns, esp_wifi_remote, esp_hosted
     fonts/font_value_*.c  GENERATED digit fonts (lv_font_conv, DejaVu Sans Condensed Bold). Do not edit by hand.
@@ -91,6 +100,8 @@ firmware/
 host-test/
   test_layout.c           layout.c tests (needs cJSON; run.sh downloads it)
   test_touch.c            HID descriptor parser + gesture tests
+  test_access.c           Signal K access request replies
+  test_url.c              Signal K server address parser (sk_url.c)
   example_layout.json     compiled examples/default.mdl, used by test_layout.c
   sim/run.sh, sim.c       LVGL host simulator: `test` (scripted) and `preview <file.mdl>` (PNGs)
   sim/figures.sh          regenerates the docs/ display figures (contact_sheet.py tiles the pages)
@@ -104,7 +115,7 @@ signalk-plugin/
   test-e2e/               reset.sh, fake_display.js, e2e.py (editor), e2e_remote.py (remote)
 
 signalk-remote/
-  public/index.html, remote.js, remote.css   Display Remote web app
+  public/index.html, remote.js, remote.css   DisplaySK Remote web app
 ```
 
 ---
@@ -155,6 +166,7 @@ cd signalk-plugin && node test.js
 # Host C tests
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out
+gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out
 cd sim && ./run.sh test            # first run: clones LVGL v9.6.0 + cJSON into .build/, builds once (~1 min)
 cd .. && gcc -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm && ./a.out
 cd sim && ./run.sh preview ../../signalk-plugin/examples/landscape.mdl   # PNG per page, day and night
@@ -239,7 +251,7 @@ What remains:
 
 ### P3: polish and backlog
 
-* Wi-Fi provisioning without a rebuild (BLE or SoftAP or a Signal K-delivered config), and NVS-stored settings.
+* Wi-Fi provisioning without a rebuild: ✅ done on screen (`settings_ui.c`, NVS). The Signal K server can be set on screen too (Settings → Server, NVS), for Docker Desktop servers whose mDNS does not leave the container or networks with several servers. Still open: the Wi-Fi password is stored in NVS unencrypted (consider NVS encryption).
 * OTA firmware update, perhaps pushed from the plugin.
 * Brightness control, if the panel accepts DDC/CI over HDMI or another channel.
 * A `layout columns` mode for landscape stacks.
@@ -257,10 +269,18 @@ What remains:
 | Bootloader refuses the image | Chip revision: rebuild with `-DMAST_CHIP_REV=v1` or `v3` |
 | HDMI black (Olimex PC) | Monitor log for the LT8912B I2C init; try another HDMI mode in `sdkconfig.defaults` |
 | HDMI black (Waveshare + MIPI-HDMI) | FPC orientation, 15-pin pinout, I2C 7/8 ACK at the LT8912B address, 3.3 V on the DSI cable, LDO_VO3 |
+| `lt8912b: send command failed` / "HDMI init failed, restarting in 10 s" | I2C too fast for the bridge: the Waveshare profile must keep `CONFIG_BSP_I2C_FAST_MODE` off (100 kHz) |
+| Boot loop with "mempool create failed: no mem" (ESP-Hosted) | `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y` (Waveshare profile) |
+| Bootloader: "requires chip revision v3.0-v3.99 (this chip is v1.3)" | Rebuild in a fresh build dir with `-DMAST_CHIP_REV=v1` (an existing sdkconfig keeps the old value) |
 | Shows "Sail" page only | The plugin never answered: check `displays.<id>.config` in the Signal K data browser and the plugin status |
-| "NO SIGNAL K" | `sk` log lines: mDNS not found (server mDNS disabled? TLS on?), wrong host, token rejected (401) |
+| "NO SIGNAL K" | `sk` log lines: mDNS not found (server mDNS disabled? TLS on? **server in Docker Desktop**: multicast stays in the container: set the server under Settings → Server), wrong host, token rejected (401). Settings shows the server in use and where it came from |
+| Display shows the wrong server's data (several servers on the network, e.g. an e2e test server) | mDNS takes the first answer: `found Signal K server by mDNS: host:port`. Set the server under Settings → Server |
+| Want moving values without a boat | Add the public demo server as a Signal K data connection on your server (README §1, *Demo data*). The display itself cannot use `wss://` |
+| "APPROVE THIS DISPLAY IN SIGNAL K ADMIN" | Security is on: approve "Mast display …" with Read/Write in Security → Access Requests. "Access denied"/"read-only": Settings → Request Signal K access again |
+| `PUT refused (405) PUT not supported for displays.announce` | The `displaysk-editor` plugin is not installed or not enabled on that server |
 | Values show `--` | Stale after `stale` seconds (instant subscription). Is the path present in the data browser? Is the unit correct? |
 | Touch does nothing | `touch` log: HID interface found? `has_xy`? Waveshare: USB jumpers set to HOST? Olimex: hub reset GPIO21 |
+| Taps work, a 3 s hold on the page does nothing (layout with `indicator=off`) | The controller is in mouse mode (releases after ~0.6 s): check the log for "feature report N: read"; an unknown controller may need its own feature report |
 | Touch lands in the wrong place | menuconfig: swap/invert X/Y, `MAST_ROTATION_OFFSET`; verify with `host-test/sim` (`port_rotate_point`) |
 | Buttons do nothing on the boat | Plugin log for `PUT … failed`: the target path has no PUT handler; use `emit=` or add a provider |
 | "PUT refused (403)" on the display | The device token needs **write** access |

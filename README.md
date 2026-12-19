@@ -6,7 +6,7 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 * **Pages and widgets** are designed in a **visual editor** (a Signal K web app) or written in a small text language, [MDL](MDL.md), and change at runtime.
 * **Several displays** (mast, helm, cockpit…) can share one Signal K server. Each one has its own layout and current page.
-* **Remote control and scenes**: a second web app, **Display Remote**, shows every display with its pages and the page it shows now. From your phone you can switch any display to any page, or apply a named **scene** (anchoring, sailing, starting…) that sets several displays in one tap.
+* **Remote control and scenes**: a second web app, **DisplaySK Remote**, shows every display with its pages and the page it shows now. From your phone you can switch any display to any page, or apply a named **scene** (anchoring, sailing, starting…) that sets several displays in one tap.
 * **Portrait or landscape**: each layout is one or the other, and the display rotates itself to match. A display can also be marked as mounted upside down.
 * **Swipe** to change pages. **Touch** buttons, sliders and other active widgets.
 * **Touch events** go back to Signal K, and the plugin can turn them into PUTs (switches, autopilot) or deltas.
@@ -15,7 +15,7 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 ```
  Signal K server (Pi, below deck)                Mast, helm, cockpit…
  ┌──────────────────────────────┐   Cat6 + PoE+   ┌──────────────────────────────┐
- │ signalk-mast-display plugin  │ ─────────────── │ PoE+ splitter (isolated)     │
+ │ displaysk-editor plugin      │ ─────────────── │ PoE+ splitter (isolated)     │
  │  editor web app, MDL → JSON  │  config, page,  │  12 V → Sailproof 10.1" HDMI │
  │  events → PUT / deltas       │  night, command │  12→5 V → ESP32-P4-PC (USB-C)│
  │  commands → display          │ ◀── events ──── │  USB touch → board USB port  │
@@ -58,13 +58,60 @@ Install it on the Signal K server:
 ```sh
 cd ~/.signalk
 npm install /path/to/signalk-plugin
-npm install /path/to/signalk-remote      # optional: the Display Remote web app
+npm install /path/to/signalk-remote      # optional: the DisplaySK Remote web app
 sudo systemctl restart signalk
 ```
 
-Enable **Mast Display** in Admin → Plugin Config. Then open **Webapps → Mast Display Editor**. If Signal K security is on, you need to be logged in as an administrator.
+Enable **DisplaySK Editor** in Admin → Plugin Config. Then open **Webapps → DisplaySK Editor** (`http://<server>:3000/displaysk-editor/`); the remote is at `/displaysk-remote/`. If Signal K security is on, you need to be logged in as an administrator.
 
-![Mast Display Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
+> **Upgrading from `signalk-mast-display`**: the packages were renamed `displaysk-editor` and `displaysk-remote`, which changes the web app paths and the plugin id. Uninstall the old packages (`npm uninstall signalk-mast-display signalk-mast-display-remote` in `~/.signalk`), install the new ones, and keep your layouts and scenes by renaming `~/.signalk/plugin-config-data/signalk-mast-display.json` to `displaysk-editor.json` before restarting.
+
+![DisplaySK Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
+
+### Demo data: the public Signal K demo server
+
+Without a boat, your Signal K server can take live data from the public demo server at
+`wss://demo.signalk.org/signalk/v1/stream`: position, speed, heading, wind, depth and AIS
+targets from a real boat. The displays then show moving values, and the editor's preview
+does too. Your server connects to the demo server; the displays keep connecting to your
+server, as usual (they have no TLS, so they cannot use a `wss://` address themselves).
+
+In the Signal K admin, **Server → Data Connections → Add** (labels as in signalk-server 2.31):
+
+| Field | Value |
+|---|---|
+| Data Type | **Signal K** |
+| ID | `signalk-demo` (any name) |
+| SignalK Source | **WebSocket SSL** (`wss`) |
+| Host, Port | `demo.signalk.org`, `443` (discovery off) |
+| 'self' handling | **Map remote 'self' to local 'self'** (the default) |
+
+Save and restart the server. The *self* mapping makes the demo boat your `vessels.self`, which
+is what the displays read. Under **Dashboard**, the connection shows a deltas-per-second rate,
+and the **Data Browser** fills with `navigation.*`, `environment.wind.*` and the rest.
+
+The same thing in `~/.signalk/settings.json` (stop the server first, then add it to `pipedProviders`):
+
+```json
+{
+  "id": "signalk-demo",
+  "enabled": true,
+  "pipeElements": [{
+    "type": "providers/simple",
+    "options": {
+      "type": "SignalK",
+      "logging": false,
+      "subOptions": { "type": "wss", "host": "demo.signalk.org", "port": 443, "selfHandling": "useRemoteSelf" }
+    }
+  }]
+}
+```
+
+With the official Docker image the file is in the container's `/home/node/.signalk/` (a volume),
+so edit it with `docker exec`, or use the admin, then `docker restart <container>`. The demo server
+needs internet access, and its values replace any sample data on the same paths. To stop, disable
+or delete the connection. Tested with signalk-server 2.31.1 in Docker on 2026-12-19: the server
+connects and the data shows in the Data Browser.
 
 The editor has three tabs.
 
@@ -110,16 +157,16 @@ The editor has three tabs.
 
 ### Remote control and scenes (`signalk-remote/`)
 
-**Display Remote** is a separate web app, made for a phone in the cockpit. It uses only standard Signal K paths and PUT requests, so crew users with write access can use it without administrator rights. See [signalk-remote/README.md](signalk-remote/README.md).
+**DisplaySK Remote** is a separate web app, made for a phone in the cockpit. It uses only standard Signal K paths and PUT requests, so crew users with write access can use it without administrator rights. See [signalk-remote/README.md](signalk-remote/README.md).
 
 <p>
-  <img src="docs/screenshots/remote-displays.png" width="230" alt="Display Remote: displays and pages">
-  <img src="docs/screenshots/remote-scene-applied.png" width="230" alt="Display Remote: scene applied">
-  <img src="docs/screenshots/remote-edit-scene.png" width="230" alt="Display Remote: creating a scene">
-  <img src="docs/screenshots/remote-night.png" width="230" alt="Display Remote: night palette">
+  <img src="docs/screenshots/remote-displays.png" width="230" alt="DisplaySK Remote: displays and pages">
+  <img src="docs/screenshots/remote-scene-applied.png" width="230" alt="DisplaySK Remote: scene applied">
+  <img src="docs/screenshots/remote-edit-scene.png" width="230" alt="DisplaySK Remote: creating a scene">
+  <img src="docs/screenshots/remote-night.png" width="230" alt="DisplaySK Remote: night palette">
 </p>
 
-*Display Remote on a phone: displays and their pages, the Anchoring scene applied, creating a scene, and the night palette.*
+*DisplaySK Remote on a phone: displays and their pages, the Anchoring scene applied, creating a scene, and the night palette.*
 
 * **Displays**: whether each display is online, its orientation, all its pages and the page it shows now. Tap a page to show it on that display.
 * **Scenes**: named display→page sets, for example ⚓ Anchoring, 🧭 Navigation, ⛵ Sailing, 🏁 Starting, ⬆️ Windward or ⬇️ Running. One tap applies a scene to every display.
@@ -159,7 +206,7 @@ Every display runs the same firmware with its own **display id**, set in menucon
 
 These routes are admin-only when security is on:
 
-* `GET /plugins/signalk-mast-display/api/state`
+* `GET /plugins/displaysk-editor/api/state`
 * `PUT …/api/config`
 * `POST …/api/compile`
 * `POST …/api/displays/<id>/page|night|command`
@@ -176,7 +223,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * saving and checking that the displays receive the new layout
   * adding a newly detected display and assigning it a layout
   * live page control and the MDL source round trip
-  * `e2e_remote.py` tests Display Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
+  * `e2e_remote.py` tests DisplaySK Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
 
 ## 2. Firmware (`firmware/`)
@@ -184,8 +231,8 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
 The firmware uses ESP-IDF **v5.5.x**, the toolchain Olimex validated. HDMI support comes from Olimex's LT8912B BSP, so clone their repo next to this folder:
 
 ```sh
-git clone https://github.com/OLIMEX/ESP32-P4-PC.git     # next to mast-display/
-cd mast-display/firmware
+git clone https://github.com/OLIMEX/ESP32-P4-PC.git     # next to DisplaySK/
+cd DisplaySK/firmware
 
 # Olimex ESP32-P4-PC
 idf.py -B build/pc -DMAST_BOARD=olimex_p4_pc set-target esp32p4
@@ -194,7 +241,7 @@ idf.py -B build/pc build flash monitor
 
 # Waveshare ESP32-P4-Module-DEV-KIT + Olimex MIPI-HDMI
 idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4
-idf.py -B build/ws menuconfig          # Mast display → Network → Wi-Fi name and password
+idf.py -B build/ws menuconfig          # optional: Wi-Fi can also be set on the screen (see Settings)
 idf.py -B build/ws build flash monitor
 ```
 
@@ -210,14 +257,14 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 | Ethernet | IP101, address 1 | IP101GRI, address found by scanning. Same pins: MDC 31, MDIO 52, reset 51, REF_CLK 50 |
 | Wi-Fi | none (no radio on the board) | **Wi-Fi 6** through the ESP32-C6 on the module (ESP-Hosted over SDIO) |
 | USB touch | 4 USB-A behind a hub (hub reset on GPIO21) | 1 USB-A. Set its jumper caps to **HOST** mode. |
-| Chip revision (default) | ESP32-P4 v1.x | ESP32-P4 v3.x |
+| Chip revision (default) | ESP32-P4 v1.x | ESP32-P4 v3.x (kits also ship with v1.x: build with `-DMAST_CHIP_REV=v1`) |
 
 * **One HDMI driver for both boards**: the Olimex BSP's LT8912B driver works unchanged for the MIPI-HDMI module. It uses the same bridge, I2C on GPIO7/8 (which the Waveshare board also routes to its DSI connector), 2 DSI lanes, and DSI power from the P4's LDO_VO3 at 2.5 V (Waveshare's own examples use the same).
 * **Chip revision**: ESP32-P4 boards ship with v1.x or v3.x silicon, and the firmware must be built for the right one. If the bootloader refuses your chip, rebuild with `-DMAST_CHIP_REV=v1` or `-DMAST_CHIP_REV=v3`. `idf.py monitor` shows the chip revision.
-* **Wi-Fi co-processor**: the ESP32-C6 must run **ESP-Hosted slave firmware that matches the host version** (`esp_hosted` 2.12–2.x, the same versions as Waveshare's ESP32-P4-Platform examples).
+* **Wi-Fi co-processor**: ESP-Hosted expects **slave firmware that matches the host version** (`esp_hosted` 2.12–2.x) on the ESP32-C6.
+  * Tested on one kit whose C6 still ran its factory firmware (it reports version 0.0.0): scan, join and reconnect after a restart all worked, with a "Version mismatch … Upgrade co-proc" warning in the log.
   * If Wi-Fi doesn't start ("co-processor not answering" in the log), flash the matching C6 slave image through the board's separate C6 UART header. The ESP-Hosted repository has the images and the steps.
-  * This is the part I could not test without the hardware.
-* **Not checked**: Olimex tested the MIPI-HDMI module with its ESP32-P4-DevKit. I haven't confirmed it on the Waveshare board: the connector pins match on paper (15-pin, Raspberry Pi compatible, I2C on 7/8), but check it on your hardware first.
+* **HDMI on the Waveshare kit**: tested with the MIPI-HDMI module on a v1.3 kit (2026-12-19). The LT8912B needs **100 kHz I2C** there: at 400 kHz its first write failed on almost every boot. The Waveshare profile sets this. If the bridge still fails, the display restarts after 10 s instead of looping.
 * **Spare pin**: the BSP sets up GPIO23 as a backlight PWM output. On the Waveshare board that is a spare header pin, so leave it unconnected.
 
 * **Orientation**: the display is set to portrait or landscape at runtime. The panel is native 1280×720 landscape. Portrait layouts rotate it by 90°, landscape layouts don't rotate it, and "upside down" adds 180° (so 270° or 180°).
@@ -227,18 +274,28 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 * **Rendering**: the display builds LVGL screens from the layout JSON. Pages slide in when you swipe, when a goto button is pressed, or when Signal K changes the page.
   * Before the plugin answers, the display shows a built-in Sail page.
   * Only the visible page is refreshed, 10 times a second.
-* **Touch**: plug the screen's USB-A touch cable into any of the board's 4 USB ports.
+* **Touch**: plug the screen's USB-A touch cable into a USB port of the board.
   * The firmware reads the controller's HID report descriptor to find the Tip Switch and the absolute X/Y. These feed an LVGL pointer, and LVGL rotates them to portrait.
+  * Many touchscreens describe both a multi-touch digitizer and a mouse. Some start in mouse mode, where a finger held still is "released" after about 0.6 s. Like Windows, the firmware reads the controller's feature reports (contact count and certification) when it connects, which switches them to multi-touch. Tested with an ILITEK `222a:0001` (the 10.1" panel).
+  * If a finger on the screen flickers between pressed and released, set "Touch: a release counts after" in menuconfig (try 250 ms).
   * **Swiping** across a button doesn't click it, and dragging a slider doesn't change the page.
   * The swipe distance, long-press time and X/Y swap or invert are set in menuconfig.
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
 * **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`). Give each display on the boat its own id.
+* **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*). The screen closes after 2 minutes without a touch. Screenshots: `docs/settings/`.
 * **Signal K**: one WebSocket handles everything. The display announces itself (`displays.announce`), values come in as deltas, and events and page changes go out as PUTs.
-  * Turning Signal K security on requires a device token in menuconfig. It needs **write** access, so the display can send events.
+  * **Security on**: the display asks for access itself (a Signal K device access request) and shows "APPROVE THIS DISPLAY IN SIGNAL K ADMIN". In the admin, go to **Security → Access Requests** and approve "Mast display …" with **Read/Write**. The display keeps the token in NVS. If the token is later removed or expires, it asks again. If access is denied or read-only, Settings offers **Request Signal K access again**.
+  * A token set in menuconfig (`MAST_SK_TOKEN`) is used instead, and then the display never asks.
+  * Security off: nothing to do (the server answers that access requests are not needed).
 * **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
 * **HDMI**: 1280×720 by default, the mode Olimex validated. The panel is 16:10. For exact proportions, try the experimental `1280x800` mode.
 * **Network**: Ethernet (IP101 PHY, DHCP) and/or **Wi-Fi** (Waveshare profile). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, and power saving is off so touches are answered quickly.
-* **Finding the server**: leave the Signal K host empty in menuconfig (the default). The display then finds the server on the network by **mDNS**, which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again. A fixed host or IP still works.
+* **Finding the server**: by default the display finds the server on the network by **mDNS** (`_signalk-ws._tcp`), which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again.
+  * **Set it by hand** when mDNS doesn't find it, or finds the wrong one (several servers on the network): Settings → **Server**, type the address and **Save**. The display reconnects at once and keeps the server in NVS, so it survives a restart. **Automatic** goes back to mDNS.
+  * Accepted forms: `192.168.1.20` (port 3000), `192.168.1.20:3000`, `signalk.local:3000`, or a URL such as `ws://192.168.1.20:3000/signalk/v1/stream` (only the host and port are used; a URL without a port means port 80). `wss://` and `https://` are refused: the firmware has no TLS. IPv6 addresses are not accepted.
+  * Order of priority: the server set on the screen, then `MAST_SK_HOST`/`MAST_SK_PORT` from menuconfig (a build-time default for a fleet), then mDNS.
+  * A device token is kept when you change the server. If the new server refuses it, the display drops it and asks the new server for access.
+  * Signal K in **Docker Desktop** (macOS, Windows) cannot announce itself: multicast does not leave the container. Set the server by hand, or announce it from the host computer, e.g. on macOS `dns-sd -R "Signal K" _signalk-ws._tcp local 3000`.
 * **Status in the editor**: each display reports its board and active network (with the Wi-Fi signal in dBm). The editor's Displays tab shows them, and so does the remote.
 * **Extra button (optional)**: a GPIO to GND gives next/previous page. Don't use BOOT (GPIO35): it is shared with Ethernet.
 
@@ -247,6 +304,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 ```sh
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out     # touch parser
+gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out              # Signal K server address
 cd sim
 ./run.sh test                    # real UI code + LVGL on a simulated 1280x720 panel: swipes, taps, slider,
                                  # commands, portrait/landscape, upside down (touch mapped like the real port),

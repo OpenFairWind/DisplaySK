@@ -21,6 +21,11 @@ CONFIG_BSP_LCD_COLOR_FORMAT_RGB888=y
 CONFIG_BSP_LCD_TYPE_HDMI=y
 CONFIG_BSP_LCD_HDMI_1280x720_60HZ=y
 CONFIG_BSP_LCD_USE_DMA2D=y
+# BSP errors return an error code instead of aborting. With =y, any HDMI bridge
+# failure aborts in the BSP clean-up (bsp_display_brightness_deinit pauses a
+# backlight timer that HDMI mode never starts): a fast boot loop, seen on the
+# Waveshare kit on 2026-12-19. main.c handles a failed bsp_display_start().
+CONFIG_BSP_ERROR_CHECK=n
 
 # LVGL: heap allocator (PSRAM-backed), fonts and widgets used by the UI
 CONFIG_LV_USE_CLIB_MALLOC=y
@@ -34,6 +39,13 @@ CONFIG_LV_USE_SLIDER=y
 CONFIG_LV_USE_BAR=y
 CONFIG_LV_USE_BUTTON=y
 CONFIG_LV_USE_LINE=y
+# settings screen (settings_ui.c)
+CONFIG_LV_USE_LIST=y
+CONFIG_LV_USE_TEXTAREA=y
+CONFIG_LV_USE_KEYBOARD=y
+CONFIG_LV_USE_BUTTONMATRIX=y
+CONFIG_LV_USE_CHECKBOX=y
+CONFIG_LV_USE_SPINNER=y
 CONFIG_LV_USE_FONT_COMPRESSED=y
 
 # Signal K / websocket

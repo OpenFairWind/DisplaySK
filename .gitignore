@@ -23,3 +23,6 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+
+# resolved component versions: refers to the Olimex BSP by local path (CLAUDE.md 7 P0)
+firmware/dependencies.lock

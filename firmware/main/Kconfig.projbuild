@@ -45,7 +45,7 @@ config MAST_DISPLAY_ID
     help
         Several displays can share one Signal K server. Each one uses
         displays.<id>.* paths and gets the layout assigned to it in the
-        Mast Display Editor. New ids show up in the editor automatically.
+        DisplaySK Editor. New ids show up in the editor automatically.
 
 config MAST_SK_HOST
     string "Signal K server host or IP (empty = find it with mDNS)"
@@ -53,7 +53,8 @@ config MAST_SK_HOST
     help
         Leave empty to find the server automatically: Signal K announces
         itself on the network as _signalk-ws._tcp. Handy on Wi-Fi, where
-        the server address may change.
+        the server address may change. A server set on the display's
+        Settings screen (tap the page title, Server) takes priority over this one.
 
 config MAST_SK_PORT
     int "Signal K server port"
@@ -117,6 +118,19 @@ config MAST_TOUCH_MIN_TAP_MS
     int "Shortest touch that counts as a tap (ms, filters spray/rain)"
     depends on MAST_TOUCH
     default 60
+
+config MAST_TOUCH_RELEASE_MS
+    int "Touch: a release counts after (ms, 0 = at once)"
+    depends on MAST_TOUCH
+    default 0
+    range 0 1000
+    help
+        Some touch controllers in mouse mode report a finger held still as
+        many short presses with a "released" report in between (an ILITEK
+        222a:0001 does it every 16-80 ms, until the firmware switches it to
+        multi-touch). A release only counts once it has lasted this long, so
+        that drags work. A tap is reported this much later. 0 = off; try 250
+        if a finger on the screen flickers between pressed and released.
 
 config MAST_TOUCH_LONG_MS
     int "Long press time (ms)"

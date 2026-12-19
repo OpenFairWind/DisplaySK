@@ -20,6 +20,20 @@ typedef struct {
     uint16_t bit_offset;    /* offset inside the report, after the ID byte */
     bool has_xy;            /* absolute X/Y in the same report (touchscreens) */
     hid_axis_t x, y;
+    /* A second source in another report. Many touchscreens describe both a
+       multi-touch digitizer and a mouse with absolute X/Y, then send only one
+       of them (an ILITEK 222a:0001 sends only the mouse). Reports from either
+       are read, matched by report ID. Only set when both have X/Y. */
+    bool alt_found;
+    uint8_t alt_report_id;
+    uint16_t alt_bit_offset;
+    hid_axis_t alt_x, alt_y;
+    /* Feature reports to read once at start, as Windows and Linux do: Contact
+       Count Maximum and the vendor certification blob. Reading them switches
+       some touchscreens (an ILITEK 222a:0001) from mouse to multi-touch
+       reports; in mouse mode a finger held still is released after ~0.6 s. */
+    uint8_t n_features;
+    uint8_t feature_ids[2];
 } hid_touch_field_t;
 
 bool hid_touch_parse(const uint8_t *desc, size_t len, hid_touch_field_t *out);
@@ -40,3 +54,19 @@ typedef struct {
 void touch_gesture_init(touch_gesture_t *g, int min_tap_ms, int long_ms, int lockout_ms);
 /* Returns +1 (next page), -1 (previous page) or 0. */
 int touch_gesture_step(touch_gesture_t *g, bool down, int64_t now_ms);
+
+/* Release debounce. Some controllers report a finger held still as a stream of
+   short presses, each followed by one "released" report (an ILITEK 222a:0001
+   does it every 16-80 ms, back down 20-170 ms later). A long press then never
+   builds up. A release counts only once it has lasted release_ms (0 = off). */
+typedef struct {
+    int release_ms;
+    volatile bool raw, down;
+    volatile int64_t t_up;
+} touch_debounce_t;
+
+void touch_debounce_init(touch_debounce_t *d, int release_ms);
+/* Feed the state of every report, with its time. */
+void touch_debounce_raw(touch_debounce_t *d, bool raw_down, int64_t now_ms);
+/* The debounced state at now_ms. */
+bool touch_debounce_state(touch_debounce_t *d, int64_t now_ms);

@@ -12,6 +12,8 @@
  */
 #include "net.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_eth.h"
@@ -19,6 +21,11 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 #if CONFIG_MAST_NET_WIFI
 #include "esp_wifi.h"
@@ -28,6 +35,8 @@ static const char *TAG = "net";
 
 static volatile bool s_eth_ip, s_wifi_ip;
 static volatile unsigned s_route_losses;
+static char s_eth_ip_str[16];   /* under s_mtx */
+static SemaphoreHandle_t s_mtx;
 
 bool net_up(void) { return s_eth_ip || s_wifi_ip; }
 unsigned net_route_losses(void) { return s_route_losses; }
@@ -52,11 +61,19 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == IP_EVENT && id == IP_EVENT_ETH_GOT_IP) {
         ip_event_got_ip_t *e = data;
         ESP_LOGI(TAG, "ethernet IP " IPSTR, IP2STR(&e->ip_info.ip));
+        xSemaphoreTake(s_mtx, portMAX_DELAY);
+        snprintf(s_eth_ip_str, sizeof s_eth_ip_str, IPSTR, IP2STR(&e->ip_info.ip));
+        xSemaphoreGive(s_mtx);
         s_eth_ip = true;
     }
     if (base == IP_EVENT && id == IP_EVENT_ETH_LOST_IP) {
         if (s_eth_ip) s_route_losses++;
         s_eth_ip = false;
+    }
+    if (!s_eth_ip) {
+        xSemaphoreTake(s_mtx, portMAX_DELAY);
+        s_eth_ip_str[0] = 0;
+        xSemaphoreGive(s_mtx);
     }
 }
 
@@ -100,44 +117,222 @@ static esp_err_t eth_start(void)
 #endif
 
 /* ---------------------------------------------------------------- Wi-Fi -- */
+/* The settings below are shared by the event handler (event task), the
+   control task and the UI (LVGL task): read and write them under s_mtx. */
+static char s_ssid[NET_SSID_MAX];
+static bool s_from_nvs;
+static uint8_t s_reason;            /* last disconnect reason, 0 after a success */
+static char s_wifi_ip_str[16];
+#if CONFIG_MAST_NET_WIFI
+static char s_pass[NET_PASS_MAX];
+static bool s_wifi_ready;           /* esp_wifi_init() succeeded */
+#endif
+static net_ap_t s_aps[16];
+static int s_naps = -1;             /* -1: no results (yet) */
+
+static void mlock(void) { xSemaphoreTake(s_mtx, portMAX_DELAY); }
+static void munlock(void) { xSemaphoreGive(s_mtx); }
+
+const char *net_wifi_reason_text(uint8_t r)
+{
+#if CONFIG_MAST_NET_WIFI
+    switch (r) {
+    case 0: return "";
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD: return "network not found";
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD: return "security not supported";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT: return "wrong password?";
+    case WIFI_REASON_BEACON_TIMEOUT: return "signal lost";
+    default: break;
+    }
+    static char t[24];   /* LVGL task only */
+    snprintf(t, sizeof t, "error %u", r);
+    return t;
+#else
+    (void)r;
+    return "";
+#endif
+}
+
 #if CONFIG_MAST_NET_WIFI
 static esp_timer_handle_t s_retry;
 static int s_backoff_ms = 1000;
+static QueueHandle_t s_ctl_q;
+typedef enum { CTL_SCAN, CTL_APPLY } ctl_t;
+
+/* NVS keys; the password is stored in plain text, like the menuconfig one */
+#define NVS_NS "mast"
+#define NVS_SSID "wifi_ssid"
+#define NVS_PASS "wifi_pass"
+
+static void load_settings(void)
+{
+    nvs_handle_t h;
+    size_t n1 = sizeof s_ssid, n2 = sizeof s_pass;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_str(h, NVS_SSID, s_ssid, &n1) == ESP_OK && s_ssid[0]) {
+            if (nvs_get_str(h, NVS_PASS, s_pass, &n2) != ESP_OK) s_pass[0] = 0;
+            s_from_nvs = true;
+        }
+        nvs_close(h);
+    }
+    if (!s_from_nvs) {
+        snprintf(s_ssid, sizeof s_ssid, "%s", CONFIG_MAST_WIFI_SSID);
+        snprintf(s_pass, sizeof s_pass, "%s", CONFIG_MAST_WIFI_PASSWORD);
+    }
+}
+
+static void fill_config(wifi_config_t *wc)
+{
+    memset(wc, 0, sizeof(*wc));
+    mlock();
+    memcpy(wc->sta.ssid, s_ssid, strnlen(s_ssid, sizeof(wc->sta.ssid)));
+    memcpy(wc->sta.password, s_pass, strnlen(s_pass, sizeof(wc->sta.password)));
+    wc->sta.threshold.authmode = s_pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    munlock();
+    wc->sta.pmf_cfg.capable = true;
+}
+
+static bool have_ssid(void)
+{
+    mlock();
+    bool r = s_ssid[0] != 0;
+    munlock();
+    return r;
+}
 
 static void wifi_retry(void *arg)
 {
-    esp_wifi_connect();
+    if (have_ssid()) esp_wifi_connect();
 }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (have_ssid()) esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *d = data;
         if (s_wifi_ip && !s_eth_ip) s_route_losses++;   /* Wi-Fi carried the traffic */
         s_wifi_ip = false;
+        /* ASSOC_LEAVE is our own esp_wifi_disconnect() (new settings, scan):
+           whoever called it connects again, so it is neither a failure nor a retry */
+        bool own = d->reason == WIFI_REASON_ASSOC_LEAVE;
+        mlock();
+        if (!own) s_reason = d->reason;
+        s_wifi_ip_str[0] = 0;
+        munlock();
+        if (own || !have_ssid()) return;
         ESP_LOGW(TAG, "wifi disconnected (reason %d), retry in %d ms", d->reason, s_backoff_ms);
         esp_timer_stop(s_retry);
         esp_timer_start_once(s_retry, (uint64_t)s_backoff_ms * 1000);
         if (s_backoff_ms < 30000) s_backoff_ms *= 2;
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = data;
-        ESP_LOGI(TAG, "wifi IP " IPSTR " (%s)", IP2STR(&e->ip_info.ip), CONFIG_MAST_WIFI_SSID);
+        mlock();
+        ESP_LOGI(TAG, "wifi IP " IPSTR " (%s)", IP2STR(&e->ip_info.ip), s_ssid);
+        snprintf(s_wifi_ip_str, sizeof s_wifi_ip_str, IPSTR, IP2STR(&e->ip_info.ip));
+        s_reason = 0;
+        munlock();
         s_wifi_ip = true;
         s_backoff_ms = 1000;
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
         if (s_wifi_ip && !s_eth_ip) s_route_losses++;
         s_wifi_ip = false;
+        mlock();
+        s_wifi_ip_str[0] = 0;
+        munlock();
+    }
+}
+
+static int ap_cmp(const void *a, const void *b)
+{
+    return ((const net_ap_t *)b)->rssi - ((const net_ap_t *)a)->rssi;
+}
+
+static void do_scan(void)
+{
+    wifi_scan_config_t sc = { .show_hidden = false };
+    esp_err_t err = esp_wifi_scan_start(&sc, true);
+    if (err == ESP_ERR_WIFI_STATE) {
+        /* a connection attempt is running (e.g. to a network that is not
+           there): stop it, scan, and let the retry timer start a new one */
+        esp_timer_stop(s_retry);
+        esp_wifi_disconnect();
+        err = esp_wifi_scan_start(&sc, true);
+        if (have_ssid()) esp_timer_start_once(s_retry, 500 * 1000);
+    }
+    uint16_t n = 0;
+    wifi_ap_record_t *rec = NULL;
+    if (err == ESP_OK && esp_wifi_scan_get_ap_num(&n) == ESP_OK && n) {
+        if (n > 40) n = 40;
+        rec = calloc(n, sizeof(*rec));
+        if (!rec || esp_wifi_scan_get_ap_records(&n, rec) != ESP_OK) n = 0;
+    }
+    if (!rec) esp_wifi_clear_ap_list();
+    if (err != ESP_OK) ESP_LOGW(TAG, "wifi scan failed (%s)", esp_err_to_name(err));
+
+    net_ap_t aps[16];
+    int na = 0;
+    for (int i = 0; i < n; i++) {
+        const char *name = (const char *)rec[i].ssid;
+        if (!name[0]) continue;
+        int k = 0;
+        while (k < na && strcmp(aps[k].ssid, name)) k++;
+        if (k < na) {   /* same network seen from another access point: keep the strongest */
+            if (rec[i].rssi > aps[k].rssi) aps[k].rssi = rec[i].rssi;
+            continue;
+        }
+        if (na == (int)(sizeof aps / sizeof aps[0])) continue;
+        snprintf(aps[na].ssid, sizeof aps[na].ssid, "%s", name);
+        aps[na].rssi = rec[i].rssi;
+        aps[na].secure = rec[i].authmode != WIFI_AUTH_OPEN;
+        na++;
+    }
+    free(rec);
+    qsort(aps, na, sizeof aps[0], ap_cmp);
+    ESP_LOGI(TAG, "wifi scan: %d networks (%u access points)", na, n);
+    mlock();
+    memcpy(s_aps, aps, sizeof(aps[0]) * na);
+    s_naps = na;
+    munlock();
+}
+
+static void do_apply(void)
+{
+    wifi_config_t wc;
+    fill_config(&wc);
+    esp_timer_stop(s_retry);
+    s_backoff_ms = 2000;
+    /* drop the current network; with a name set, connect to the new one */
+    esp_wifi_disconnect();
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &wc);
+    if (err != ESP_OK) ESP_LOGE(TAG, "wifi config refused (%s)", esp_err_to_name(err));
+    if (wc.sta.ssid[0]) {
+        ESP_LOGI(TAG, "wifi: connecting to %s", (const char *)wc.sta.ssid);
+        esp_wifi_connect();
+    } else {
+        ESP_LOGI(TAG, "wifi: no network set");
+    }
+}
+
+static void ctl_task(void *arg)
+{
+    for (;;) {
+        ctl_t c;
+        if (xQueueReceive(s_ctl_q, &c, portMAX_DELAY) != pdTRUE) continue;
+        if (c == CTL_SCAN) do_scan();
+        else do_apply();
     }
 }
 
 static esp_err_t wifi_start(void)
 {
-    if (strlen(CONFIG_MAST_WIFI_SSID) == 0) {
-        ESP_LOGW(TAG, "wifi enabled but no SSID set (menuconfig > Mast display > Network)");
-        return ESP_ERR_INVALID_ARG;
-    }
+    load_settings();
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     esp_err_t err = esp_wifi_init(&init);   /* talks to the ESP32-C6 over SDIO */
@@ -151,18 +346,132 @@ static esp_err_t wifi_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, wifi_event, NULL));
 
-    wifi_config_t wc = { 0 };
-    strncpy((char *)wc.sta.ssid, CONFIG_MAST_WIFI_SSID, sizeof(wc.sta.ssid) - 1);
-    strncpy((char *)wc.sta.password, CONFIG_MAST_WIFI_PASSWORD, sizeof(wc.sta.password) - 1);
-    wc.sta.threshold.authmode = strlen(CONFIG_MAST_WIFI_PASSWORD) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    wc.sta.pmf_cfg.capable = true;
+    wifi_config_t wc;
+    fill_config(&wc);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
     /* a display must answer touches quickly: no modem sleep */
     esp_wifi_set_ps(WIFI_PS_NONE);
-    return esp_wifi_start();
+    s_ctl_q = xQueueCreate(4, sizeof(ctl_t));
+    if (!s_ctl_q || xTaskCreate(ctl_task, "net_ctl", 4096, NULL, 3, NULL) != pdPASS) return ESP_ERR_NO_MEM;
+    if (!wc.sta.ssid[0]) ESP_LOGW(TAG, "wifi: no network set (tap the page title for settings)");
+    err = esp_wifi_start();
+    if (err == ESP_OK) s_wifi_ready = true;
+    return err;
+}
+
+static esp_err_t ctl_post(ctl_t c)
+{
+    if (!s_wifi_ready) return ESP_ERR_INVALID_STATE;
+    return xQueueSend(s_ctl_q, &c, 0) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+static esp_err_t save_settings(const char *ssid, const char *pass)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    if (ssid) {
+        err = nvs_set_str(h, NVS_SSID, ssid);
+        if (err == ESP_OK) err = nvs_set_str(h, NVS_PASS, pass);
+    } else {
+        nvs_erase_key(h, NVS_SSID);
+        nvs_erase_key(h, NVS_PASS);
+    }
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
 }
 #endif
+
+esp_err_t net_wifi_scan_start(void)
+{
+#if CONFIG_MAST_NET_WIFI
+    if (!s_wifi_ready) return ESP_ERR_INVALID_STATE;
+    mlock();
+    s_naps = -1;
+    munlock();
+    return ctl_post(CTL_SCAN);
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+int net_wifi_scan_results(net_ap_t *out, int max)
+{
+    if (!s_mtx) return -1;
+    mlock();
+    int n = s_naps < max ? s_naps : max;
+    if (n > 0) memcpy(out, s_aps, sizeof(*out) * n);
+    munlock();
+    return n;
+}
+
+esp_err_t net_wifi_set(const char *ssid, const char *password)
+{
+#if CONFIG_MAST_NET_WIFI
+    if (!s_wifi_ready) return ESP_ERR_INVALID_STATE;
+    if (!ssid || !ssid[0] || strlen(ssid) >= NET_SSID_MAX) return ESP_ERR_INVALID_ARG;
+    if (!password) password = "";
+    size_t pl = strlen(password);
+    if (pl >= NET_PASS_MAX || (pl > 0 && pl < 8)) return ESP_ERR_INVALID_ARG;   /* WPA2: 8..64 */
+    esp_err_t err = save_settings(ssid, password);
+    if (err != ESP_OK) ESP_LOGE(TAG, "wifi settings not saved (%s)", esp_err_to_name(err));
+    mlock();
+    snprintf(s_ssid, sizeof s_ssid, "%s", ssid);
+    snprintf(s_pass, sizeof s_pass, "%s", password);
+    s_from_nvs = err == ESP_OK;
+    s_reason = 0;
+    munlock();
+    esp_err_t e2 = ctl_post(CTL_APPLY);
+    return err != ESP_OK ? err : e2;
+#else
+    (void)ssid; (void)password;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t net_wifi_forget(void)
+{
+#if CONFIG_MAST_NET_WIFI
+    if (!s_wifi_ready) return ESP_ERR_INVALID_STATE;
+    esp_err_t err = save_settings(NULL, NULL);
+    mlock();
+    snprintf(s_ssid, sizeof s_ssid, "%s", CONFIG_MAST_WIFI_SSID);
+    snprintf(s_pass, sizeof s_pass, "%s", CONFIG_MAST_WIFI_PASSWORD);
+    s_from_nvs = false;
+    s_reason = 0;
+    munlock();
+    esp_err_t e2 = ctl_post(CTL_APPLY);
+    return err != ESP_OK ? err : e2;
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+void net_wifi_status(net_wifi_status_t *st)
+{
+    memset(st, 0, sizeof(*st));
+    if (s_mtx) {
+        mlock();
+        snprintf(st->ssid, sizeof st->ssid, "%s", s_ssid);
+        st->from_nvs = s_from_nvs;
+        st->reason = s_reason;
+        snprintf(st->ip, sizeof st->ip, "%s", s_wifi_ip_str);
+        snprintf(st->eth_ip, sizeof st->eth_ip, "%s", s_eth_ip_str);
+        munlock();
+    }
+#if CONFIG_MAST_NET_WIFI
+    if (!s_wifi_ready) st->state = NET_WIFI_NO_CHIP;
+    else if (!st->ssid[0]) st->state = NET_WIFI_NOT_SET;
+    else if (s_wifi_ip) st->state = NET_WIFI_CONNECTED;
+    else if (st->reason) st->state = NET_WIFI_FAILED;
+    else st->state = NET_WIFI_CONNECTING;
+    st->rssi = net_wifi_rssi();
+#else
+    st->state = NET_WIFI_ABSENT;
+#endif
+}
 
 int net_wifi_rssi(void)
 {
@@ -175,6 +484,8 @@ int net_wifi_rssi(void)
 
 esp_err_t net_start(void)
 {
+    s_mtx = xSemaphoreCreateMutex();
+    if (!s_mtx) return ESP_ERR_NO_MEM;
     ESP_ERROR_CHECK(esp_netif_init());
     esp_err_t err = esp_event_loop_create_default();
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;

@@ -1,7 +1,7 @@
 #pragma once
 /*
  * Display model built from the compiled MDL layout (JSON v2 from the
- * signalk-mast-display plugin). Pure C + cJSON, no ESP-IDF deps (host-testable).
+ * displaysk-editor plugin). Pure C + cJSON, no ESP-IDF deps (host-testable).
  */
 #include <stdbool.h>
 #include <stddef.h>

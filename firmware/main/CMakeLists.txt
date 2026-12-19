@@ -3,8 +3,11 @@ idf_component_register(
         "main.c"
         "layout.c"
         "sk_client.c"
+        "sk_access.c"
+        "sk_url.c"
         "net.c"
         "ui.c"
+        "settings_ui.c"
         "touch.c"
         "hid_touch_desc.c"
         "fonts/font_value_220.c"
@@ -25,5 +28,6 @@ idf_component_register(
         json
         usb
         esp_hw_support
+        esp_http_client
 )
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)

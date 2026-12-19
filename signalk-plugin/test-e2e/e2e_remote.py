@@ -1,4 +1,4 @@
-# Display Remote web app against a real Signal K server with three simulated displays
+# DisplaySK Remote web app against a real Signal K server with three simulated displays
 # (mast, cockpit, helm: see reset.sh + `node fake_display.js helm`).
 import json, os, time, urllib.request
 from playwright.sync_api import sync_playwright
@@ -15,7 +15,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
     pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
-    pg.goto(BASE + '/signalk-mast-display-remote/')
+    pg.goto(BASE + '/displaysk-remote/')
     pg.wait_for_function('document.querySelectorAll(".disp").length >= 3', timeout=15000)
     names = pg.locator('.disp h3').all_inner_texts()
     print('displays:', names)
@@ -95,7 +95,7 @@ with sync_playwright() as p:
     assert pg.locator('.scene:not(.add)').count() == 2
     b.close()
 
-conf = json.load(open(os.environ.get('CONF', '/tmp/skconf') + '/plugin-config-data/signalk-mast-display.json'))
+conf = json.load(open(os.environ.get('CONF', '/tmp/skconf') + '/plugin-config-data/displaysk-editor.json'))
 assert [s['id'] for s in conf['configuration']['scenes']] == ['anchoring', 'sailing']
 print('JS errors:', errors)
 assert not [e for e in errors if 'favicon' not in e]

@@ -87,7 +87,7 @@ values, and a 4×3 grid of switches, a bar, a slider and an LED.*
 
 ## 3. Building a page in the editor
 
-The **Mast Display Editor** (Signal K → Webapps) reads and writes the same MDL. The
+The **DisplaySK Editor** (Signal K → Webapps) reads and writes the same MDL. The
 preview uses the compiler and formatter the display uses, with live values from the server.
 
 ![Editor: stack page with live values](screenshots/editor-stack-page.png)
@@ -119,17 +119,17 @@ waiting to be added. The page column controls each display live.*
 ## 4. Controlling displays from a phone
 
 <p>
-  <img src="screenshots/remote-displays.png" width="260" alt="Display Remote: displays and their pages">
-  <img src="screenshots/remote-scene-applied.png" width="260" alt="Display Remote: Anchoring scene applied">
+  <img src="screenshots/remote-displays.png" width="260" alt="DisplaySK Remote: displays and their pages">
+  <img src="screenshots/remote-scene-applied.png" width="260" alt="DisplaySK Remote: Anchoring scene applied">
 </p>
 
-*Figure 10. Display Remote on a 390×844 phone viewport. Left: every display with its
+*Figure 10. DisplaySK Remote on a 390×844 phone viewport. Left: every display with its
 pages; the highlighted button is the page shown now. Right: after applying the
 ⚓ Anchoring scene, the mast display shows Boat and the cockpit display shows Wind.*
 
 <p>
-  <img src="screenshots/remote-edit-scene.png" width="260" alt="Display Remote: creating a scene">
-  <img src="screenshots/remote-night.png" width="260" alt="Display Remote: night palette">
+  <img src="screenshots/remote-edit-scene.png" width="260" alt="DisplaySK Remote: creating a scene">
+  <img src="screenshots/remote-night.png" width="260" alt="DisplaySK Remote: night palette">
 </p>
 
 *Figure 11. Left: creating a scene, with a name preset, an icon and the page for

@@ -36,7 +36,7 @@ The system combines three ideas:
 | Signal K plugin | `signalk-plugin/index.js` | Node.js | Configuration, multiple displays, PUT handlers, event actions, scenes, REST API |
 | MDL compiler | `signalk-plugin/public/mdl.js` | UMD JavaScript (Node and browser) | MDL parse, print and compile; unit formatting identical to `layout.c` |
 | Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management |
-| Display Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
+| DisplaySK Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
 | Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
 
 ```mermaid
@@ -44,10 +44,10 @@ flowchart LR
   subgraph Server["Signal K server (below deck)"]
     direction TB
     SK[(Signal K data model<br/>vessels.self)]
-    P[signalk-mast-display plugin<br/>index.js]
+    P[displaysk-editor plugin<br/>index.js]
     C[MDL compiler<br/>mdl.js]
     E[Layout editor<br/>web app]
-    R[Display Remote<br/>web app]
+    R[DisplaySK Remote<br/>web app]
     P --- C
     E -- "REST (admin)" --> P
     E -. "uses" .-> C
@@ -104,7 +104,7 @@ flowchart LR
     PAN -- "USB HID touch" --> BRD
   end
   SW == "one Cat6 cable<br/>(data + 25.5 W)" ==> SPL
-  PHONE["Phone<br/>Display Remote"] -. "Wi-Fi" .-> PI
+  PHONE["Phone<br/>DisplaySK Remote"] -. "Wi-Fi" .-> PI
 ```
 
 *Figure 2. Physical deployment of the Olimex profile over PoE+. On the Waveshare
@@ -135,7 +135,7 @@ sequenceDiagram
   M->>U: ui_create() — screens from the built-in layout
   M->>T: touch_create_indev() — LVGL pointer
   M->>N: net_start() — Ethernet and/or Wi-Fi in the background
-  M->>S: sk_client_start() — mDNS or fixed host, WebSocket
+  M->>S: sk_client_start() — server set on screen, menuconfig host or mDNS; WebSocket
   M->>T: touch_start() — USB host, HID driver
   Note over U: The display is usable (built-in page, "NO SIGNAL K")<br/>before any network exists
 ```
@@ -213,7 +213,7 @@ degraded operation to stopping:
 | Condition | Behaviour |
 |---|---|
 | No plugin answer yet | Built-in "Sail" page with the four primary values |
-| Signal K unreachable | "NO SIGNAL K" indicator; the client reconnects every 3 s; after 60 s without mDNS success it searches again |
+| Signal K unreachable | "NO SIGNAL K" indicator; the client reconnects every 3 s; after 60 s without mDNS success it searches again. If mDNS finds nothing, the server can be typed on the Settings screen (kept in NVS) |
 | Link carrying the traffic lost | The WebSocket restarts at once over the remaining link (`net_route_losses()`); silent failures are caught by a 20 s pong timeout |
 | Stale or non-finite value | `--` (NaN, ±Infinity and absurd magnitudes cannot hang the formatter) |
 | Malformed or oversized layout | Rejected; the previous layout stays |
@@ -248,7 +248,7 @@ error messages and unit formatting are therefore identical in all three places. 
 firmware re-implements only the formatting, and the contract tests keep the two
 implementations equal (`test.js` and `test_layout.c`).
 
-The **Display Remote** web app deliberately uses only standard Signal K paths
+The **DisplaySK Remote** web app deliberately uses only standard Signal K paths
 (`displays.list`, `displays.scenes`, `displays.scene`, `displays.activeScene`) and
 PUT requests. Crew members can therefore control the displays with an ordinary
 write-capable account, without administrator rights, and the same capability is

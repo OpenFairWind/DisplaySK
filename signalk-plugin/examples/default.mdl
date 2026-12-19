@@ -1,4 +1,4 @@
-# Mast display layout (MDL). Edit it with the "Mast Display Editor" web app
+# Mast display layout (MDL). Edit it with the "DisplaySK Editor" web app
 # (Signal K > Webapps) or as text in its "MDL source" tab. Swipe left/right to change page.
 
 display w=720 h=1280 swipe=horizontal indicator=top stale=5
