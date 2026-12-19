@@ -76,7 +76,7 @@ Pass `SK_PORT` if port 3000 is busy.
 Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.38.0, security off),
 `ui.c`/`layout.c`/HID parser (host + simulator), and the firmware build for **both** profiles
 (ESP-IDF 5.5.7 in CI, 0 warnings, a required check). **On hardware** (one Waveshare kit, v1.3):
-boot, HDMI, USB touch, the settings screen, Wi-Fi, and the Signal K device access request.
-**Not verified**: the Olimex board, Ethernet link and failover, a plugin-driven layout on hardware,
+boot, HDMI, USB touch, the settings screen, Wi-Fi, the Signal K device access request, and a plugin-driven layout.
+**Not verified**: the Olimex board, Ethernet link and failover,
 the editor and remote with security on.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

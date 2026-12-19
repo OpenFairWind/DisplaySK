@@ -233,8 +233,9 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Wi-Fi start-up after the SSID check (`net.c wifi_start()`) | Compiled; not linked, because CI builds with an empty SSID | **partly verified** |
 | Waveshare kit (ESP32-P4 v1.3) + MIPI-HDMI: boot, HDMI, USB touch, on-screen Wi-Fi settings, Wi-Fi via the C6 (factory slave firmware) | Manual bring-up with serial logs, 2026-12-19 | **verified on one kit** |
 | Device access request with security on (request, approval, stored token after a restart) | One display against a signalk-server 2.31.1 in Docker, 2026-12-19; reply parsing: `host-test/test_access.c` | **verified once** |
-| Signal K server set on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`) | Address parsing: `host-test/test_url.c`; screen: simulator scenario 13; firmware build | verified on the host; on the Waveshare kit 2026-12-19: server typed on the screen, reconnect in under 1 s (`Signal K server set on the screen`, `connected`, `subscribed to 16 paths`); restart persistence and Automatic not yet checked on hardware |
-| Olimex ESP32-P4-PC, Ethernet link, Ethernet/Wi-Fi failover, a plugin-driven layout on hardware | — | **not verified** |
+| Signal K server set on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`) | Address parsing: `host-test/test_url.c`; screen: simulator scenario 13; firmware build | verified on the host; on the Waveshare kit 2026-12-19: server typed on the screen, reconnect in under 1 s (`Signal K server set on the screen`, `connected`, `subscribed to 16 paths`); the saved server is used after a restart (no mDNS); Automatic not yet checked on hardware |
+| Plugin-driven layout on hardware | Plugin 0.3.0 (`signalk-mast-display`, before the rename) in a signalk-server 2.31.1 in Docker, security on, 2026-12-19: announce accepted, layout of 4 pages / 19 widgets / 16 paths received and shown | **verified once** |
+| Olimex ESP32-P4-PC, Ethernet link, Ethernet/Wi-Fi failover | — | **not verified** |
 | Editor and remote with security on; other server versions | — | **not verified** |
 
 ### Threats to validity
