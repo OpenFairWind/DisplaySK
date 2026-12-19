@@ -37,13 +37,13 @@ There are two board profiles (see `firmware/profiles/`):
 | Plugin logic (`index.js`, `public/mdl.js`) | ✅ Unit tests in `signalk-plugin/test.js` pass |
 | Editor and remote web apps | ✅ End-to-end tests against a **real signalk-server 2.38.0** with sample NMEA data and fake displays, in headless Chrome (`test-e2e/`). Last run 2026-12-19 (port set by `SK_PORT`); the screenshots in `docs/screenshots/` come from that run. |
 | Firmware UI (`ui.c`), layout model (`layout.c`), touch descriptor parser (`hid_touch_desc.c`) | ✅ Compiled on the PC with real LVGL 9.6 in a host simulator (`host-test/sim`). Covers swipes, taps, sliders, press and release, commands, all 4 rotations, and touch mapping through `lv_draw_sw_rotate`. |
-| `sk_client.c`, `net.c`, `touch.c`, `main.c` | ⚠️ **Only syntax-checked with gcc against hand-written stub headers.** Never compiled with ESP-IDF. The route-loss reconnect and `pingpong_timeout_sec` (2026-12-19) were not even syntax-checked: no stubs in the repo. |
+| `sk_client.c`, `net.c`, `touch.c`, `main.c` | ✅ Compiled and linked with ESP-IDF v5.5.7 in CI for both profiles, 0 warnings (2026-12-19), including the route-loss reconnect and `pingpong_timeout_sec`. Never run. ⚠️ CI builds with an empty Wi-Fi SSID, so the compiler drops the rest of `net.c wifi_start()` after the SSID check: that code is compiled but its `esp_wifi_*` calls are not linked. |
 | Hostile values (NaN, Infinity, 1e20 on an angle path) | ✅ `test_layout.c` and `test.js`: show `--` or a wrapped angle, no hang (fixed 2026-12-19) |
 | `ui.c refresh()` with a new layout arriving during a page change | ✅ Simulator scenario; the simulator now builds LVGL with `LV_CHECK_ARG_ASSERT_ON_FAIL`, so any NULL object handed to LVGL fails the run |
 | Page indicator after a rebuild (night switch, new layout) | ✅ Simulator scenario: the indicator shows the new page title at once (it used to lag up to 1 s; fixed 2026-12-19) |
 | Layout JSON against `docs/schemas/layout-v2.schema.json` | ✅ `docs/schemas/validate.py` (both examples and `host-test/example_layout.json`) |
-| CI workflow (`.github/workflows/ci.yml`) | ⚠️ Linted with actionlint; not yet run on GitHub |
-| Full firmware build (`idf.py build`) for either profile | ❌ **Never run.** Run this first. |
+| CI workflow (`.github/workflows/ci.yml`) | ✅ Runs on GitHub; every job passed on PR #1 (2026-12-19). An e2e flake there (`bounding_box()` read during a redraw) was fixed by waiting for the element. |
+| Full firmware build (`idf.py build`) for both profiles | ✅ CI, `espressif/idf:release-v5.5` (ESP-IDF v5.5.7), 0 warnings. App image 0x195aa0 bytes (Olimex) and 0x1d6640 bytes (Waveshare); 60 % and 54 % of the 4 MB partition free. A required check since 2026-12-19. |
 | Any real hardware: Olimex PC, Waveshare kit, MIPI-HDMI, the panel, USB touch, C6 Wi-Fi | ❌ **Never run** |
 | Signal K with **security enabled** (tokens, read-only users, admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
@@ -51,7 +51,7 @@ There are two board profiles (see `firmware/profiles/`):
 Assumptions made from documentation or source reading that still need checking on hardware or a real build:
 
 * **Olimex BSP**: the BSP snapshot at `ESP32-P4-PC/SOFTWARE/ESP-IDF/p4_board_demo/components/esp-bsp/bsp/esp32_p4_function_ev_board` drives the MIPI-HDMI module on the Waveshare board unchanged. That means I2C on GPIO7/8, the LT8912B, 2 DSI lanes, and DSI PHY power on LDO_VO3 at 2.5 V. The 15-pin pinout matching the Raspberry Pi style is not confirmed.
-* **ESP-Hosted on IDF 5.5**: `espressif/esp_hosted` `>=2.12,<3.0` and `espressif/esp_wifi_remote` `>=1.6,<2.0` resolve and work on IDF 5.5. The C6 slave firmware version must match the host version.
+* **ESP-Hosted on IDF 5.5**: `espressif/esp_hosted` `>=2.12,<3.0` and `espressif/esp_wifi_remote` `>=1.6,<2.0` work on IDF 5.5. They **resolve and build** (2.13.1 and 1.6.5 on IDF 5.5.7, and `CONFIG_ESP_HOSTED_ENABLED` exists); whether they work on the board is unconfirmed. The C6 slave firmware version must match the host version (2.13.1 for this build).
 * **Runtime rotation**: `esp_lvgl_port` (the copy inside the Olimex BSP) handles rotation changes at runtime. It reacts to `LV_EVENT_RESOLUTION_CHANGED` and rotates with `lv_draw_sw_rotate`.
 * **mDNS**: Signal K announces `_signalk-ws._tcp` (or `_signalk-wss` when TLS is on, which the firmware doesn't support yet). mDNS can be turned off in the server settings.
 * **Ethernet PHY**: the IP101 PHY address on Waveshare is found by scanning (`MAST_ETH_PHY_ADDR=-1`).
@@ -64,7 +64,7 @@ Assumptions made from documentation or source reading that still need checking o
 ```
 CLAUDE.md                 this brief
 AGENTS.md                 short tool-neutral guide for coding agents (keep in sync with this file)
-.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds (allowed to fail), releases
+.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, releases
 README.md                 user documentation (install, wiring, PoE+, editor, remote, profiles)
 MDL.md                    MDL language reference
 docs/                     architecture.md, data-flow.md, examples.md, reproducibility.md, schemas/ (JSON Schema + validate.py)
@@ -197,25 +197,22 @@ idf.py -B build/ws flash monitor
 
 ## 7. Known risks and suspicious spots (assessment starting points)
 
-### P0: the firmware build
+### P0: the firmware build (resolved 2026-12-19)
 
-* **`firmware/CMakeLists.txt`**: the `esp_video` deprecation workaround (`idf_component_get_property(... espressif__esp_video ...)`) fails if the BSP doesn't pull in `esp_video`. Guard it with `if(TARGET ...)`.
-* **`main/CMakeLists.txt` REQUIRES**: check that the `esp_wifi` header works on P4 with `esp_wifi_remote`, and that `usb` and `esp_driver_gpio` names are correct for IDF 5.5.
-* **APIs that have never been through a real ESP-IDF compile**:
-  * Checked only against upstream headers (latest versions, which may differ from what the component manager resolves):
-    * `esp_websocket_client_config_t` fields (`headers`, `ping_interval_sec`), `esp_websocket_client_set_uri` (esp-protocols)
-    * `hid_host_driver_config_t.core_id`, `hid_host_get_report_descriptor` (usb_host_hid 1.2.1)
-    * LVGL 9.6 calls such as `lv_display_get_original_horizontal_resolution` and `lv_indev_set_gesture_min_distance`
-  * Written from documentation only, never checked against a header (`net.c` was syntax-checked with hand-made stubs):
-    * `ESP_NETIF_BASE_DEFAULT_ETH`, `ESP_NETIF_NETSTACK_DEFAULT_ETH`
-    * `wifi_config_t.sta.pmf_cfg`
-    * the `mdns_query_ptr` result types
-* **Component versions**: esp_hosted and esp_wifi_remote on IDF 5.5 (they may need different versions); the `idf` constraint `>=5.5.3,<5.6.0` against the BSP's.
-* **Hosted Kconfig**: `CONFIG_ESP_HOSTED_ENABLED` must be a real Kconfig symbol in the resolved esp_hosted version, because `MAST_NET_WIFI` depends on it.
+Both profiles build in CI with ESP-IDF v5.5.7 and no warnings, so these earlier doubts are settled:
+
+* The `esp_video` workaround in `firmware/CMakeLists.txt` works, because the BSP pulls in `esp_video` 1.4.1. A `if(TARGET ...)` guard would still make it safer if the BSP ever drops it.
+* `main/CMakeLists.txt` REQUIRES, the esp_websocket_client 1.9.0 fields, the usb_host_hid 1.3.0 API, the LVGL 9.6 calls, `ESP_NETIF_*_DEFAULT_ETH`, `wifi_config_t.sta.pmf_cfg` and the `mdns_query_ptr` types all compile.
+* The component versions resolve on IDF 5.5, and `CONFIG_ESP_HOSTED_ENABLED` is a real Kconfig symbol.
+
+What remains:
+
+* **Wi-Fi link check**: CI builds with an empty SSID, so the compiler drops the rest of `net.c wifi_start()` after the SSID check, and its `esp_wifi_*` calls are never linked. Build once with an SSID set (menuconfig) to confirm they link.
+* **Unpinned versions**: the component manager resolves the newest versions in range, and the Olimex BSP is cloned from `main`. A future release can break the build. The `dependencies.lock` from the CI artifact lists what was used, but it refers to the BSP by local path, so it is not committed.
 
 ### P1: hardware behaviour to confirm
 
-* Wi-Fi/Ethernet failover: route priority 200 for Ethernet. `net.c` counts losses of the interface carrying the traffic (`net_route_losses()`), and `sk_client.c` restarts the WebSocket when it changes; `pingpong_timeout_sec = 20` catches silent dead links. Check on hardware that pulling the cable moves the display to Wi-Fi within seconds, and that `pingpong_timeout_sec` exists in the resolved esp_websocket_client.
+* Wi-Fi/Ethernet failover: route priority 200 for Ethernet. `net.c` counts losses of the interface carrying the traffic (`net_route_losses()`), and `sk_client.c` restarts the WebSocket when it changes; `pingpong_timeout_sec = 20` catches silent dead links. Check on hardware that pulling the cable moves the display to Wi-Fi within seconds. (`pingpong_timeout_sec` exists in the resolved esp_websocket_client 1.9.0: the build passes.)
 * USB touch on the Waveshare board (no hub): the default `usb_host_config_t` peripheral must be the high-speed OTG port.
 * GPIO23 is set up as backlight PWM by the BSP. On Waveshare it is a free header pin.
 * Frame rate with 1280×720 RGB888 and software rotation in portrait. Consider RGB565 or the PPA/DMA2D rotation if it's sluggish.

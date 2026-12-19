@@ -2,9 +2,11 @@
 # Each job reproduces one section of docs/reproducibility.md (section 3).
 name: CI
 
+# Pushes to main and version tags run here; every other branch is tested through its
+# pull request, so a PR commit runs once instead of twice (push + pull_request).
 on:
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -124,12 +126,11 @@ jobs:
           name: e2e-screenshots
           path: signalk-plugin/test-e2e/*.png
 
-  # 3.6: firmware for both board profiles. Never built successfully yet, so a failure
-  # is reported but does not fail the workflow (see docs/reproducibility.md section 5).
+  # 3.6: firmware for both board profiles. Both have built with 0 warnings since
+  # 2026-12-19, so a failed build now fails the workflow.
   firmware:
     name: Firmware (${{ matrix.profile }})
     runs-on: ubuntu-24.04
-    continue-on-error: true
     container: espressif/idf:release-v5.5
     strategy:
       fail-fast: false
@@ -161,7 +162,7 @@ jobs:
   # Delivery: on a tag v*, publish the plugin and remote packages and any firmware that built.
   release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     needs: [unit, host, e2e, firmware]
     permissions:

@@ -71,6 +71,7 @@ Pass `SK_PORT` if port 3000 is busy.
 ## Verification status (short)
 
 Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.38.0, security off),
-`ui.c`/`layout.c`/HID parser (host + simulator). **Not verified**: any ESP-IDF build, `sk_client.c`,
-`net.c`, `touch.c`, `main.c` on a real compiler, any hardware, Signal K with security on.
+`ui.c`/`layout.c`/HID parser (host + simulator), and the firmware build for **both** profiles
+(ESP-IDF 5.5.7 in CI, 0 warnings, a required check). **Not verified**: any hardware, the Wi-Fi
+start-up path at link time (CI builds with an empty SSID), Signal K with security on.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

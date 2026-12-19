@@ -30,7 +30,8 @@ with sync_playwright() as p:
     S = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
     print('dial after drag', S['x'], S['y'])
     assert (S['x'], S['y']) != ('60', '70')
-    handle = pg.locator('.w[data-id="awa"] .handle').bounding_box()
+    hl = pg.locator('.w[data-id="awa"] .handle'); hl.wait_for(state='visible')
+    handle = hl.bounding_box()
     pg.mouse.move(handle['x'] + 5, handle['y'] + 5); pg.mouse.down()
     pg.mouse.move(handle['x'] - 40, handle['y'] - 40, steps=6); pg.mouse.up()
     S = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
@@ -64,7 +65,10 @@ with sync_playwright() as p:
     assert 'put=electrical.switches.deck.state' in src and 'toggle' in src
 
     # reorder in grid by dragging button2 onto button
-    a = pg.locator('.w[data-id="button2"]').bounding_box(); bb = pg.locator('.w[data-id="button"]').bounding_box()
+    # bounding_box() does not wait, and the canvas is redrawn after each change: wait first
+    w2, w1 = pg.locator('.w[data-id="button2"]'), pg.locator('.w[data-id="button"]')
+    w2.wait_for(state='visible'); w1.wait_for(state='visible')
+    a = w2.bounding_box(); bb = w1.bounding_box()
     pg.mouse.move(a['x'] + 30, a['y'] + 30); pg.mouse.down()
     pg.mouse.move(bb['x'] + 30, bb['y'] + 30, steps=10); pg.mouse.up()
     order = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[2].widgets.map(w=>w.id)')

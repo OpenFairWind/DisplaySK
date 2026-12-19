@@ -267,8 +267,8 @@ open to any other Signal K client.
 
 ## 7. Limitations
 
-* The full firmware has not yet been built with ESP-IDF or run on hardware; see
-  the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
+* The firmware builds with ESP-IDF 5.5 for both boards, but it has not yet run on
+  hardware; see the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
 * There is no TLS: the firmware supports `ws://` only.
 * Wi-Fi credentials and the Signal K token are compiled in through menuconfig; there is no
   provisioning or OTA update yet.

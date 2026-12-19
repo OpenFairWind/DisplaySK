@@ -45,7 +45,8 @@ range is expected to give the same results.
 | signalk-server (e2e) | **2.38.0** | yes, in the commands below | only 2.38.0 tested |
 | Playwright (Python) | 1.64 | — | ≥ 1.40 |
 | Chromium / Chrome | Chrome 159 (local); Playwright's Chromium (CI) | — | any current |
-| ESP-IDF (firmware) | not yet built | — | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
+| ESP-IDF (firmware) | v5.5.7 (CI container `espressif/idf:release-v5.5`) | no | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
+| Firmware components | `esp_hosted` 2.13.1, `esp_wifi_remote` 1.6.5, `esp_websocket_client` 1.9.0, `usb_host_hid` 1.3.0, `mdns` 1.16.1 | no | resolved by the component manager on 2026-12-19; the CI build uploads `dependencies.lock` |
 | Olimex BSP | OLIMEX/ESP32-P4-PC `main` | no | pins `lvgl/lvgl 9.6.0~1`, `esp_lvgl_port 2.7.0` (vendored), `esp_video 1.4.1` |
 
 **Determinism.** The unit, host and simulator tests are deterministic: the
@@ -166,8 +167,17 @@ idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4 &&
 ```
 
 Use ESP-IDF 5.5.x (`. $IDF_PATH/export.sh`). The CI workflow runs the same two
-builds in the `espressif/idf:release-v5.5` container. They are marked as allowed to fail
-until the first successful build (see §5).
+builds in the `espressif/idf:release-v5.5` container and fails if either breaks.
+Expected result (ESP-IDF v5.5.7, 2026-12-19): `Project build complete`, no compiler
+warnings, and an application image of 0x195aa0 bytes for `olimex_p4_pc` and 0x1d6640
+bytes for `waveshare_p4_module_devkit`, which leaves 60 % and 54 % of the 4 MB app
+partition free. Sizes change with component versions, which are not pinned (the
+`dependencies.lock` refers to the Olimex BSP by its local path), so expect small differences.
+
+In the CI build the Wi-Fi SSID is empty, so the compiler removes the part of
+`net.c wifi_start()` after the SSID check. That code is compiled and type-checked, but
+its `esp_wifi_*` calls are not linked. A build with an SSID set in menuconfig is needed
+to check that they link.
 
 ### 3.7 Everything at once
 
@@ -213,8 +223,8 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Editor and remote behaviour | E2E against signalk-server 2.38.0, security **off** (§3.5) | verified |
 | Firmware UI, layout model, HID parser | Host tests and simulator with real LVGL 9.6 (§3.2) | verified on the host |
 | Wire format | Schema conformance (§3.3) | verified for the examples |
-| `sk_client.c`, `net.c`, `touch.c`, `main.c` | Code review only; never compiled with ESP-IDF | **not verified** |
-| Firmware build for either profile | CI job (§3.6), allowed to fail | **not verified** |
+| Firmware build for both profiles, including `sk_client.c`, `net.c`, `touch.c`, `main.c` | CI job (§3.6): ESP-IDF v5.5.7, 0 warnings | verified (compile and link) |
+| Wi-Fi start-up after the SSID check (`net.c wifi_start()`) | Compiled; not linked, because CI builds with an empty SSID | **partly verified** |
 | Behaviour on real hardware (HDMI, touch, Ethernet/Wi-Fi failover, C6 firmware) | — | **not verified** |
 | Signal K with security on; other server versions | — | **not verified** |
 
