@@ -107,6 +107,7 @@ stops the run instead of being silently ignored. The scenarios are:
 | 11 | Landscape at 0° and 180° | swipe and tap work in both |
 | 12 | New layout during a page change | no access to the old layout's widgets (regression test) |
 | 13 | Settings → Server: `wss://…` typed, then `host:3000x`, then a `ws://` URL, then Automatic | TLS and bad-port messages, nothing saved; the URL is saved as `host:3000` and shown as "set here"; Automatic goes back to mDNS |
+| 14 | Opening Settings: a 3 s hold on a value, a swipe that starts on the page title, a tap on the title; then `indicator=off` and a 3 s hold on the page | only the tap on the title opens them (the swipe still pages); with no title, the hold on the page does |
 
 ### 3.3 Interface conformance
 
@@ -213,7 +214,7 @@ is the reference reproduction of that commit.
 4. Expected log sequence (`idf.py monitor`): network up (`ethernet IP …` or `wifi IP …`),
    `found Signal K server by mDNS` (or `Signal K at ws://…` for a server set on the screen), `connected`,
    `subscribed to N paths`, `new layout: P pages, W widgets`. If mDNS finds no server, or the wrong one,
-   hold the screen 3 s and set it under Settings → **Server**.
+   tap the page title and set it under Settings → **Server**.
 5. Expected behaviour: the built-in Sail page, then the layout from the plugin within about a
    second of connecting. The display appears as online in the editor's Displays tab.
 6. For each symptom that differs, use the debugging playbook in
@@ -233,7 +234,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Wi-Fi start-up after the SSID check (`net.c wifi_start()`) | Compiled; not linked, because CI builds with an empty SSID | **partly verified** |
 | Waveshare kit (ESP32-P4 v1.3) + MIPI-HDMI: boot, HDMI, USB touch, on-screen Wi-Fi settings, Wi-Fi via the C6 (factory slave firmware) | Manual bring-up with serial logs, 2026-12-19 | **verified on one kit** |
 | Device access request with security on (request, approval, stored token after a restart) | One display against a signalk-server 2.31.1 in Docker, 2026-12-19; reply parsing: `host-test/test_access.c` | **verified once** |
-| Signal K server set on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`) | Address parsing: `host-test/test_url.c`; screen: simulator scenario 13; firmware build | verified on the host; on the Waveshare kit 2026-12-19: server typed on the screen, reconnect in under 1 s (`Signal K server set on the screen`, `connected`, `subscribed to 16 paths`); the saved server is used after a restart (no mDNS); Automatic not yet checked on hardware |
+| Signal K server set on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`) | Address parsing: `host-test/test_url.c`; screen: simulator scenario 13; firmware build | verified on the host; on the Waveshare kit 2026-12-19: server typed on the screen, reconnect in under 1 s (`Signal K server set on the screen`, `connected`, `subscribed to 16 paths`); the saved server is used after a restart (no mDNS); 2026-12-20: Automatic goes back to mDNS (`Signal K server: back to automatic (mDNS)`), and Settings opens with a tap on the page title and on the "NO SIGNAL K" warning |
 | Plugin-driven layout on hardware | Plugin 0.3.0 (`signalk-mast-display`, before the rename) in a signalk-server 2.31.1 in Docker, security on, 2026-12-19: announce accepted, layout of 4 pages / 19 widgets / 16 paths received and shown | **verified once** |
 | Olimex ESP32-P4-PC, Ethernet link, Ethernet/Wi-Fi failover | — | **not verified** |
 | Editor and remote with security on; other server versions | — | **not verified** |

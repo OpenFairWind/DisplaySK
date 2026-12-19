@@ -41,8 +41,12 @@ static uint32_t s_gen;
 static int s_night = -1;
 static lv_obj_t *s_ind;
 static bool s_gesture;     /* a swipe happened during the current press: no click */
-static int64_t s_press_ms; /* when the current press on the page background began */
-#define SETTINGS_HOLD_MS 3000   /* hold the page background this long for settings */
+static int64_t s_press_ms; /* when the current press on the page began */
+/* A tap on the page title (the indicator at the top or bottom, or the warning
+   that replaces it) opens settings. With no title shown (indicator=off and no
+   warning), holding an empty spot of the page this long does it instead, so
+   settings are always reachable. */
+#define SETTINGS_HOLD_MS 3000
 
 #ifndef UI_ROTATION_OFFSET
 #ifdef CONFIG_MAST_ROTATION_OFFSET
@@ -89,9 +93,9 @@ static void update_indicator(void)
     lock();
     const layout_t *L = g_layout;
     sk_auth_t auth = sk_client_auth();
-    const char *warn = !sk_client_connected()     ? "NO SIGNAL K  -  hold 3 s for settings"
+    const char *warn = !sk_client_connected()     ? "NO SIGNAL K  -  tap here for settings"
                        : auth == SK_AUTH_PENDING  ? "APPROVE THIS DISPLAY IN SIGNAL K ADMIN"
-                       : auth == SK_AUTH_DENIED   ? "SIGNAL K ACCESS DENIED  -  hold 3 s for settings"
+                       : auth == SK_AUTH_DENIED   ? "SIGNAL K ACCESS DENIED  -  tap here for settings"
                        : auth == SK_AUTH_READONLY ? "SIGNAL K: READ-ONLY ACCESS"
                        : auth == SK_AUTH_REFUSED  ? "SIGNAL K TAKES NO ACCESS REQUESTS"
                                                   : NULL;
@@ -108,7 +112,8 @@ static void update_indicator(void)
         lv_obj_set_style_text_color(s_ind, slot(L, C_DIM), 0);
         lv_obj_set_hidden(s_ind, false);
     }
-    lv_obj_align(s_ind, L->indicator == 2 ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, L->indicator == 2 ? -8 : 8);
+    /* the label's padding makes the touch target: keep the text where it was */
+    lv_obj_align(s_ind, L->indicator == 2 ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, 0);
     unlock();
 }
 
@@ -180,7 +185,8 @@ static void screen_event_cb(lv_event_t *e)
         s_gesture = false;
         s_press_ms = now_ms();
     } else if (code == LV_EVENT_LONG_PRESSED_REPEAT) {
-        if (!s_gesture && now_ms() - s_press_ms >= SETTINGS_HOLD_MS) {
+        bool on_page = lv_event_get_current_target(e) != s_ind;
+        if (!s_gesture && on_page && lv_obj_is_hidden(s_ind) && now_ms() - s_press_ms >= SETTINGS_HOLD_MS) {
             s_gesture = true;   /* the release must not count as a tap */
             open_settings();
         }
@@ -197,6 +203,10 @@ static void screen_event_cb(lv_event_t *e)
             step_page(delta);
         }
     } else if (code == LV_EVENT_CLICKED && !s_gesture) {
+        if (lv_event_get_current_target(e) == s_ind) {   /* tap on the page title */
+            open_settings();
+            return;
+        }
         lock();
         bool tap = g_layout->tapnext;
         unlock();
@@ -655,6 +665,14 @@ void ui_create(void)
     s_ind = lv_label_create(lv_layer_top());
     lv_obj_set_style_text_font(s_ind, &lv_font_montserrat_20, 0);
     lv_label_set_text(s_ind, "");
+    /* the page title is the way into settings: tap it (screen_event_cb). The
+       padding gives a finger-sized target (about 44 px high); a swipe or tap
+       that starts on it still pages, as on the page itself */
+    lv_obj_set_style_pad_hor(s_ind, 24, 0);
+    lv_obj_set_style_pad_ver(s_ind, 10, 0);
+    lv_obj_set_clickable(s_ind, true);
+    lv_obj_set_gesture_bubble(s_ind, false);
+    lv_obj_add_event_cb(s_ind, screen_event_cb, LV_EVENT_ALL, NULL);
     lv_timer_create(refresh, 100, NULL);
     refresh(NULL);
 }

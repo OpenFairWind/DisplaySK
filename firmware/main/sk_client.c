@@ -736,7 +736,7 @@ static void resolve_uri(void)
                 ESP_LOGI(TAG, "found Signal K server by mDNS: %s:%d", host, port);
                 return;
             }
-            ESP_LOGW(TAG, "no Signal K server found by mDNS yet (set one in Settings: hold the screen 3 s)");
+            ESP_LOGW(TAG, "no Signal K server found by mDNS yet (set one in Settings: tap the page title)");
         }
         for (int i = 0; i < 30 && !s_server_changed; i++) vTaskDelay(pdMS_TO_TICKS(100));
     }

@@ -210,6 +210,16 @@ static void passive_widget_center(int *x, int *y)
     assert(0 && "no passive widget on this page");
 }
 
+/* tap the page title (the indicator label on the top layer): the way into settings */
+static void tap_title(int ms)
+{
+    lv_obj_t *ind = lv_obj_get_child(lv_layer_top(), 0);
+    assert(ind && !lv_obj_is_hidden(ind));
+    lv_area_t a;
+    lv_obj_get_coords(ind, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, ms);
+}
+
 static int has_event(const char *e) { for (int i = 0; i < nev; i++) if (!strcmp(events[i], e)) return 1; return 0; }
 static void setv(const char *p, double v) { layout_set_path(g_layout, p, V_NUM, v, NULL, sim_now_us / 1000); }
 static void setb(const char *p, int v) { layout_set_path(g_layout, p, V_BOOL, v, NULL, sim_now_us / 1000); }
@@ -443,14 +453,24 @@ int main(int argc, char **argv)
     printf("stale values -> --\n");
     run(6000); save("stale.ppm");
 
-    printf("settings: a 1 s hold does nothing, a 3 s hold opens them\n");
+    printf("settings: holding the page does nothing, a swipe on the title pages, a tap on the title opens them\n");
     g_layout->current = 0;
     feed(); run(300);
     nev = 0;
     passive_widget_center(&x, &y);
-    tap(x, y, 1000);
-    assert(!settings_ui_is_open() && g_layout->current == 0);
     tap(x, y, 3300);
+    assert(!settings_ui_is_open() && g_layout->current == 0);
+    {   /* a swipe that starts on the title still pages */
+        lv_area_t a;
+        lv_obj_get_coords(lv_obj_get_child(lv_layer_top(), 0), &a);
+        int cy = (a.y1 + a.y2) / 2;
+        swipe(a.x2 - 10, cy, a.x2 - 10 - 480, cy);
+        assert(g_layout->current == 1 && !settings_ui_is_open());
+        swipe(120, 640, 600, 640);
+        assert(g_layout->current == 0);
+        nev = 0;
+    }
+    tap_title(80);
     assert(settings_ui_is_open());
     assert(nev == 0 && g_layout->current == 0);   /* the hold was neither a click nor a swipe */
     run(1800);                                    /* the scan answers after 1.5 s */
@@ -534,8 +554,7 @@ int main(int argc, char **argv)
     assert(g_layout->current == 1);
 
     printf("settings: open network joins at once; Forget; idle closes them\n");
-    passive_widget_center(&x, &y);
-    tap(x, y, 3300);
+    tap_title(80);
     assert(settings_ui_is_open());
     run(1800);
     tap_text("Marina Guest");
@@ -548,6 +567,22 @@ int main(int argc, char **argv)
     run(121000);
     assert(!settings_ui_is_open() && g_layout->current == 1);
 
+    printf("settings with no page title (indicator=off): holding the page opens them\n");
+    {
+        int keep = g_layout->indicator;
+        g_layout->indicator = 0;
+        run(1100);
+        assert(lv_obj_is_hidden(lv_obj_get_child(lv_layer_top(), 0)));
+        passive_widget_center(&x, &y);
+        tap(x, y, 3300);
+        assert(settings_ui_is_open());
+        tap_text("Close");
+        run(300);
+        assert(!settings_ui_is_open());
+        g_layout->indicator = keep;
+        run(1100);
+    }
+
     printf("Signal K security: the banner asks for approval; denied -> ask again from Settings\n");
     {
         lv_obj_t *il = lv_obj_get_child(lv_layer_top(), 0);
@@ -555,8 +590,7 @@ int main(int argc, char **argv)
         run(1100);
         assert(!strcmp(lv_label_get_text(il), "APPROVE THIS DISPLAY IN SIGNAL K ADMIN"));
         save("access_pending.ppm");
-        passive_widget_center(&x, &y);
-        tap(x, y, 3300);
+        tap_title(80);   /* the banner is the title now */
         assert(settings_ui_is_open());
         run(300);
         assert(find_text(lv_screen_active(), "Security > Access Requests"));
@@ -620,9 +654,7 @@ int main(int argc, char **argv)
         printf("settings in landscape\n");
         g_layout->current = 0;   /* page change from Signal K: its first page has passive values */
         demo_values(); run(500);
-        int lx = -1, ly = -1;
-        passive_widget_center(&lx, &ly);
-        tap(lx, ly, 3300);
+        tap_title(80);
         assert(settings_ui_is_open());
         run(1800); save("settings_land.ppm");
         tap_text("Other network");

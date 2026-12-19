@@ -33,7 +33,7 @@ keyword  [id]  ["positional text"]  key=value  key="quoted value"  flag
 
 | Statement | Keys | Default |
 |---|---|---|
-| `display` | `orientation`: `portrait` (720×1280) or `landscape` (1280×720). `w`, `h`: other sizes (optional). `swipe`: `horizontal`, `vertical` or `off`. `indicator`: page title `top`, `bottom` or `off`. `tapnext`: tapping an empty area goes to the next page (`on`/`off`). `stale`: seconds after which an old value shows `--`. | `orientation=portrait swipe=horizontal indicator=top tapnext=off stale=5` |
+| `display` | `orientation`: `portrait` (720×1280) or `landscape` (1280×720). `w`, `h`: other sizes (optional). `swipe`: `horizontal`, `vertical` or `off`. `indicator`: page title `top`, `bottom` or `off` (a tap on the title opens the display's Settings; with `off`, hold an empty area for 3 s instead). `tapnext`: tapping an empty area goes to the next page (`on`/`off`). `stale`: seconds after which an old value shows `--`. | `orientation=portrait swipe=horizontal indicator=top tapnext=off stale=5` |
 | `theme day` / `theme night` | Palette colors: `bg fg dim accent panel port stbd line` | Day: white on black. Night: red on black. |
 
 Night mode switches the palette. Widgets that use slot names (`fg`, `accent`…) follow

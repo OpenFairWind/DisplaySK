@@ -354,7 +354,7 @@ static esp_err_t wifi_start(void)
     esp_wifi_set_ps(WIFI_PS_NONE);
     s_ctl_q = xQueueCreate(4, sizeof(ctl_t));
     if (!s_ctl_q || xTaskCreate(ctl_task, "net_ctl", 4096, NULL, 3, NULL) != pdPASS) return ESP_ERR_NO_MEM;
-    if (!wc.sta.ssid[0]) ESP_LOGW(TAG, "wifi: no network set (hold the screen 3 s for settings)");
+    if (!wc.sta.ssid[0]) ESP_LOGW(TAG, "wifi: no network set (tap the page title for settings)");
     err = esp_wifi_start();
     if (err == ESP_OK) s_wifi_ready = true;
     return err;
