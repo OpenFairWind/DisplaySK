@@ -22,9 +22,13 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
-## Since v0.4.1 (on `main`, not released yet)
+## What's new in v0.4.2
+
+[Download v0.4.2](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.2): plugin, remote, firmware for the three board profiles, and ready-built players.
 
 * **Generate from Signal K** in the editor: **⚡ From Signal K** reads the values your server has and builds the pages and widgets for you, one page per group (Navigation, Wind, Depth, Performance, Steering, Environment, Engine, Electrical, Tanks), with units, decimals and labels chosen from each path and its Signal K units. Make a new layout from them or add the pages to the current one, then edit them as usual. See [the editor](#1-signal-k-plugin-and-visual-editor-signalk-plugin).
+* Only the editor plugin changed (`displaysk-editor` 0.4.2). The firmware and the players are the same as in v0.4.1 and still report 0.4.1; the remote is still 0.2.0.
+* Tested with unit tests and end-to-end against signalk-server 2.38.0 with sample data; not yet with a real boat's data.
 
 ## What's new in v0.4.1
 
