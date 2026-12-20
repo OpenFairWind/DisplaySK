@@ -2,6 +2,10 @@
 
 `displaysk-player.exe` is a single file with no installer and no dependencies.
 
+## Download
+
+`displaysk-player-windows-x86_64.zip` in the [releases](https://github.com/OpenFairWind/DisplaySK/releases).
+
 ## Build
 
 * On macOS or Linux, with Docker: `./build.sh` makes `build/displaysk-player.exe`. It is cross-compiled with MinGW-w64, with SDL2 linked in.

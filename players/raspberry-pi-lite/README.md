@@ -11,6 +11,16 @@ mice and keyboards from `/dev/input`, and it joins Wi-Fi through NetworkManager.
 
 ## Install
 
+**Ready-built (64-bit Raspberry Pi OS):** download `displaysk-player-raspberry-pi-lite-arm64.tar.gz` from the [releases](https://github.com/OpenFairWind/DisplaySK/releases), then:
+```sh
+tar xzf displaysk-player-raspberry-pi-lite-arm64.tar.gz
+cd displaysk-player-raspberry-pi-lite-arm64/raspberry-pi-lite
+sudo ./install.sh && sudo systemctl start displaysk-player
+```
+The release has no 32-bit build: on 32-bit Raspberry Pi OS, build it as below.
+
+**From source:**
+
 1. Write **Raspberry Pi OS Lite (bookworm)**, 64-bit (or 32-bit), with Raspberry Pi Imager. You can set Wi-Fi there, or later on the display's Settings screen.
 2. On the Pi:
    ```sh
