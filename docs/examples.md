@@ -297,3 +297,40 @@ If one screen's player stops, the supervisor starts it again after 2 s while the
 keeps running. The same layout on a Mac or a PC needs no configuration at all:
 `displaysk-player --server signalk.local:3000 --id saloon` opens a window that shows the
 display in [players.md](players.md#players-displaysk-on-computers).
+
+## 8. A real boat's data, made with From Signal K
+
+Source: [`signalk-plugin/examples/boat-data.mdl`](../signalk-plugin/examples/boat-data.mdl).
+**⚡ From Signal K** (Figure 10) made it from a real boat's server, with the dialog's
+defaults (portrait, grid, 4 per page), and it was then edited by hand so more groups fit in the
+display's 16 pages:
+* Navigation and Course hold 6 values a page, and VMG to the waypoint went to Course.
+* Solar shows each panel's power, and Cabin holds 8 temperature and humidity values.
+* The engine shares a page with the two DC-DC chargers.
+* An Under keel page follows Depth, and a few labels were shortened.
+
+The result is 16 pages and 80 values, as it runs on a Waveshare kit with a 10.1" panel:
+
+```text
+page batteries2 "House battery"
+  layout grid 2x3
+  bar house_soc label=SOC path=electrical.batteries.house.capacity.stateOfCharge unit=% dec=0 min=0 max=100
+  value house_volts label=VOLTS path=electrical.batteries.house.voltage unit=V dec=1
+  value house_amps label=AMPS path=electrical.batteries.house.current unit=A dec=1
+  value house_temp label=TEMP path=electrical.batteries.house.temperature unit=C dec=1
+  value hse_time_left label="TIME LEFT s" path=electrical.batteries.house.capacity.timeRemaining unit=raw dec=0
+  …
+```
+
+![A real boat's layout, 16 pages](display-boat.png)
+
+*Figure 14. The 16 pages in the day palette, with demo values: Navigation, Wind, Depth,
+Under keel, Steering, two Course pages, a page per battery, Solar, Tanks, Engine & charging,
+Outside, Cabin and Tide. The display shows a value with no unit of its own (seconds,
+pascals, hertz, watts) as a plain number, so its label names the unit. In the narrowest
+cells a long label runs into its unit or its bar's percentage (WATER LEVEL, TARGET SPD,
+the tanks, Cabin) and AUTOPILOT is cut: shorten such labels when you adapt the layout.*
+
+The paths name this boat's own devices (`house`, `orionStarter`, `bimini`, `saloon`…).
+Change them to yours, or generate your own layout from your server.
+Individual full-resolution pages are in [`pages/boat/`](pages/boat/).

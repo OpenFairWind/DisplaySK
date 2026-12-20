@@ -1,7 +1,7 @@
 #!/bin/sh
 # Regenerate the display figures in docs/ from the real firmware UI code.
 #
-#   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png,
+#   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png, docs/display-boat.png,
 #                           docs/pages/<layout>/<page>{,_night}.png (full size)
 #                           (docs/pages/kip/: the sample KIP configuration as the editor imports it)
 #                           docs/settings/*.png (the on-screen settings, from run.sh test)
@@ -29,6 +29,7 @@ render() {   # $1 = example name, $2 = MDL file
 
 render portrait "$ROOT/signalk-plugin/examples/default.mdl"
 render landscape "$ROOT/signalk-plugin/examples/landscape.mdl"
+render boat "$ROOT/signalk-plugin/examples/boat-data.mdl"
 # the sample KIP configuration, imported as the editor does (KIP's places, landscape)
 node -e "const m=require('$ROOT/signalk-plugin/public/mdl.js');process.stdout.write(m.print(m.importKip(require('fs').readFileSync('$ROOT/signalk-plugin/examples/kip-config.json','utf8')).doc))" > "$TMP/kip.mdl"
 render kip "$TMP/kip.mdl"
@@ -37,6 +38,7 @@ python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait.png" 640 "$TMP/portrait
 python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait-night.png" 640 "$TMP/portrait" night
 python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape.png" 360 "$TMP/landscape" day
 python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape-night.png" 360 "$TMP/landscape" night
+python3 "$HERE/contact_sheet.py" "$DOCS/display-boat.png" 480 "$TMP/boat" day
 
 # the settings screen, as the scripted test leaves it at each step
 rm -f "$HERE"/*.png

@@ -140,7 +140,7 @@ signalk-plugin/
   index.js                plugin: config, multi-display, PUT handlers, scenes, REST API
   public/mdl.js           MDL parse/print/compile + unit formatting + generate (pages from Signal K paths) + importKip (pages from KIP/SKip dashboards), UMD (used by Node AND the browser)
   public/index.html, app.js, style.css   visual layout editor (Signal K web app)
-  examples/default.mdl, landscape.mdl, kip-config.json (a sample KIP configuration: import tests, figures)
+  examples/default.mdl, landscape.mdl, boat-data.mdl (a real boat's 16 pages from From Signal K, edited), kip-config.json (a sample KIP configuration: import tests, figures)
   test.js                 unit tests (no dependencies)
   public/splash-default.png   the built-in splash logo (the editor's preview)
   test-e2e/               reset.sh, fake_display.js, e2e.py (editor), e2e_remote.py (remote)

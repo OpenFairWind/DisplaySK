@@ -25,6 +25,24 @@ assert.deepStrictEqual(boat.find(w => w.id === 'horn').ev, ['press', 'release'])
 assert.deepStrictEqual(ex.actions.horn.triggers, { press: true, release: false })
 assert.strictEqual(boat.find(w => w.id === 'back').goto, 'sail')
 
+// examples/boat-data.mdl: a real boat's layout at the firmware's page limit
+{
+  const src = fs.readFileSync(__dirname + '/examples/boat-data.mdl', 'utf8')
+  const r = mdl.compile(src)
+  assert.deepStrictEqual(r.warnings, [])
+  assert.deepStrictEqual([r.layout.w, r.layout.h, r.layout.orientation], [720, 1280, 'portrait'])
+  assert.strictEqual(r.layout.pages.length, mdl.LIMITS.pages)
+  const ws = r.layout.pages.flatMap(p => p.widgets)
+  assert.strictEqual(ws.length, 80)
+  assert.ok(r.paths.length <= mdl.LIMITS.paths)
+  assert.strictEqual(new Set(ws.map(w => w.id)).size, ws.length)
+  for (const w of ws) assert.ok(w.label.length <= mdl.LIMITS.label, w.label)
+  assert.deepStrictEqual(r.layout.pages.map(p => p.title), ['Navigation', 'Wind', 'Depth', 'Under keel', 'Steering', 'Course', 'Course 2',
+    'Bow thruster battery', 'House battery', 'Starter battery', 'Solar', 'Tanks', 'Engine & charging', 'Outside', 'Cabin', 'Tide'])
+  // the visual editor's round trip keeps it
+  assert.deepStrictEqual(mdl.compile(mdl.print(mdl.parse(src))).layout, r.layout)
+}
+
 const err = src => { try { mdl.compile(src); return null } catch (e) { return e.message } }
 assert.match(err('value x path=a'), /after a page/)
 assert.match(err('page a\n  wobble x'), /unknown keyword/)
