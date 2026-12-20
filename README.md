@@ -239,6 +239,10 @@ idf.py -B build/pc -DMAST_BOARD=olimex_p4_pc set-target esp32p4
 idf.py -B build/pc menuconfig          # Mast display → display id, Signal K, touch
 idf.py -B build/pc build flash monitor
 
+# Olimex ESP32-P4-PC + ESP32-C6-DevKit-Lipo on the UEXT ribbon (Wi-Fi)
+idf.py -B build/pcc6 -DMAST_BOARD=olimex_p4_pc_c6 set-target esp32p4
+idf.py -B build/pcc6 build flash monitor
+
 # Waveshare ESP32-P4-Module-DEV-KIT + Olimex MIPI-HDMI
 idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4
 idf.py -B build/ws menuconfig          # optional: Wi-Fi can also be set on the screen (see Settings)
@@ -255,7 +259,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 |---|---|---|
 | HDMI | LT8912B on the board | **Olimex MIPI-HDMI** module (also LT8912B) on the 15-pin DSI connector, with an FPC-15-1.0 cable |
 | Ethernet | IP101, address 1 | IP101GRI, address found by scanning. Same pins: MDC 31, MDIO 52, reset 51, REF_CLK 50 |
-| Wi-Fi | none (no radio on the board) | **Wi-Fi 6** through the ESP32-C6 on the module (ESP-Hosted over SDIO) |
+| Wi-Fi | none on the board; `olimex_p4_pc_c6` adds an ESP32-C6-DevKit-Lipo on UEXT (see below) | **Wi-Fi 6** through the ESP32-C6 on the module (ESP-Hosted over SDIO) |
 | USB touch | 4 USB-A behind a hub (hub reset on GPIO21) | 1 USB-A. Set its jumper caps to **HOST** mode. |
 | Chip revision (default) | ESP32-P4 v1.x | ESP32-P4 v3.x (kits also ship with v1.x: build with `-DMAST_CHIP_REV=v1`) |
 
@@ -265,6 +269,10 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
   * Tested on one kit whose C6 still ran its factory firmware (it reports version 0.0.0): scan, join and reconnect after a restart all worked, with a "Version mismatch … Upgrade co-proc" warning in the log.
   * If Wi-Fi doesn't start ("co-processor not answering" in the log), flash the matching C6 slave image through the board's separate C6 UART header. The ESP-Hosted repository has the images and the steps.
 * **HDMI on the Waveshare kit**: tested with the MIPI-HDMI module on a v1.3 kit (2026-12-19). The LT8912B needs **100 kHz I2C** there: at 400 kHz its first write failed on almost every boot. The Waveshare profile sets this. If the bridge still fails, the display restarts after 10 s instead of looping.
+* **Wi-Fi on the Olimex ESP32-P4-PC** (`olimex_p4_pc_c6`): an Olimex **ESP32-C6-DevKit-Lipo** on a 10-pin UEXT ribbon (UEXT1 to UEXT1) gives the board Wi-Fi through ESP-Hosted over **SPI** (UEXT carries no SDIO). MISO/MOSI/SCK/CS are UEXT pins 7–10, handshake and data-ready the two I2C pins (5, 6), C6 reset pin 4, 10 MHz.
+  * **C6 reset over the ribbon**: UEXT has no reset line, and ESP-Hosted's SPI link only comes up when the C6 restarts after the P4 starts listening. The P4 pulses UEXT pin 4 (its GPIO38, the unused UART0 RX) and the C6 restarts on it. No extra wire.
+  * Flash the C6 with the matching slave (same `esp_hosted` version as the P4 firmware, plus that reset handler): `sh coprocessor/prepare_c6_slave.sh` in `firmware/` after a P4 build, then `idf.py set-target esp32c6 build flash` in `build/c6-hosted/slave` through the C6's own USB port.
+  * UEXT pin 1 joins the two boards' 3.3 V. Power the pair from the P4; the C6's own USB is for flashing and logs.
 * **Spare pin**: the BSP sets up GPIO23 as a backlight PWM output. On the Waveshare board that is a spare header pin, so leave it unconnected.
 
 * **Orientation**: the display is set to portrait or landscape at runtime. The panel is native 1280×720 landscape. Portrait layouts rotate it by 90°, landscape layouts don't rotate it, and "upside down" adds 180° (so 270° or 180°).
@@ -280,6 +288,8 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
   * If a finger on the screen flickers between pressed and released, set "Touch: a release counts after" in menuconfig (try 250 ms).
   * **Swiping** across a button doesn't click it, and dragging a slider doesn't change the page.
   * The swipe distance, long-press time and X/Y swap or invert are set in menuconfig.
+* **USB keyboard and mouse** (optional, also through a wireless receiver): a mouse shows a round cursor that clicks, drags and swipes like a finger, and hides after 10 s without moving. A keyboard types into the Settings fields (Tab: network name → password, Enter: OK, Esc: back, or close Settings); elsewhere the arrow keys, Page Up/Down and Space change the page. Mice are read with their report descriptor (many ignore the boot protocol); keyboards use the boot protocol, US layout. Tested with a Rapoo `24ae:1006` keyboard + mouse receiver.
+* **Olimex ESP32-P4-PC USB**: its FE1.1s hub runs at high speed and ESP-IDF 5.5 has no transaction translator, so full- and low-speed devices behind it (touch controllers, keyboards, mice) are refused. The firmware runs the USB host at full speed on this board ("Touch: USB host at full speed", on by default for the Olimex boards). `CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100` (the default 30 ms was too short for the receiver above).
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
 * **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`). Give each display on the boat its own id.
 * **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*). The screen closes after 2 minutes without a touch. Screenshots: `docs/settings/`.
@@ -305,6 +315,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out     # touch parser
 gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out              # Signal K server address
+gcc -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c && ./a.out       # USB keyboard + mouse
 cd sim
 ./run.sh test                    # real UI code + LVGL on a simulated 1280x720 panel: swipes, taps, slider,
                                  # commands, portrait/landscape, upside down (touch mapped like the real port),

@@ -57,3 +57,9 @@ CONFIG_USB_HOST_HUB_MULTI_LEVEL=y
 
 # mDNS: find the Signal K server when no host is configured
 CONFIG_MDNS_MAX_SERVICES=4
+
+# USB devices behind a hub (the ESP32-P4-PC's FE1.1s): wait 100 ms, not 30, after
+# the hub resets a port. A Rapoo 24ae:1006 keyboard+mouse receiver failed its first
+# descriptor read on every boot at 30 ms ("CHECK_SHORT_DEV_DESC FAILED") and came
+# up every time at 100 ms (2026-12-20). ESP-IDF tries each port reset only once.
+CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100

@@ -17,8 +17,8 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 
 | Path | What |
 |---|---|
-| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `sk_url.c` server address typed on the screen (portable), `net.c`, `touch.c`, `hid_touch_desc.c` (portable) |
-| `firmware/profiles/` | Board profiles `olimex_p4_pc`, `waveshare_p4_module_devkit`; chip revisions |
+| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `sk_url.c` server address typed on the screen (portable), `net.c`, `touch.c`, `hid_touch_desc.c` and `hid_boot.c` (portable) |
+| `firmware/profiles/` | Board profiles `olimex_p4_pc`, `olimex_p4_pc_c6`, `waveshare_p4_module_devkit`; chip revisions. `firmware/coprocessor/`: C6 ESP-Hosted slave (config, reset handler, prepare script) |
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
 | `signalk-plugin/public/` | Layout editor web app |
@@ -38,6 +38,7 @@ cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layo
 cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c \
    ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o a && ./a     # Signal K access request
 cd host-test && cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o u && ./u   # server address
+cd host-test && cc -Wall -Wextra -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c -o k && ./k   # USB keyboard + mouse
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/
 ```
@@ -77,6 +78,8 @@ Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.3
 `ui.c`/`layout.c`/HID parser (host + simulator), and the firmware build for **both** profiles
 (ESP-IDF 5.5.7 in CI, 0 warnings, a required check). **On hardware** (one Waveshare kit, v1.3):
 boot, HDMI, USB touch, the settings screen, Wi-Fi, the Signal K device access request, and a plugin-driven layout.
-**Not verified**: the Olimex board, Ethernet link and failover,
+On the Olimex ESP32-P4-PC with an ESP32-C6 on UEXT (2026-12-20): HDMI, USB touch, a USB keyboard and mouse,
+Wi-Fi join, Signal K over Wi-Fi, and a cold power-up of both boards.
+**Not verified**: Ethernet link and failover,
 the editor and remote with security on.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

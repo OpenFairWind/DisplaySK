@@ -1,0 +1,54 @@
+# Olimex ESP32-P4-PC + Olimex ESP32-C6-DevKit-Lipo on a UEXT ribbon (10-pin IDC,
+# UEXT1 to UEXT1, pin N to pin N). The C6 runs the ESP-Hosted SPI slave built
+# by coprocessor/prepare_c6_slave.sh. Same board as olimex_p4_pc
+# (LT8912B HDMI, IP101 Ethernet, 4 USB-A behind the FE1.1s hub); the C6 adds
+# Wi-Fi. Use olimex_p4_pc for a board without the C6.
+#
+# UEXT pin   P4                 C6           ESP-Hosted
+#   1        +3.3V              +3.3V
+#   2        GND                GND
+#   7        GPIO54 MISO        GPIO14       MISO
+#   8        GPIO53 MOSI        GPIO1        MOSI
+#   9        GPIO4  SCK         GPIO0        CLK
+#   10       GPIO5  CS          GPIO8        CS
+#   5        GPIO23 I2C_SCL2    GPIO7        handshake (slave -> host)
+#   6        GPIO22 I2C_SDA2    GPIO6        data ready (slave -> host)
+#   4        GPIO38 UART0 RX    GPIO4        C6 reset (low pulse -> C6 restarts)
+#   3        GPIO37 UART0 TX    GPIO5        unused (console output, C6 ignores it)
+# UEXT has no SDIO and no reset line. The BSP's backlight PWM (GPIO23) is only
+# set up for MIPI LCDs, not HDMI, and GPIO53 (audio amp) is unused here.
+#
+# Reset: ESP-Hosted's SPI link needs the C6 to restart after the P4 starts
+# listening, and UEXT has no reset line. The P4 pulses GPIO38 (UART0 RX: the
+# console input, unused; logs go out on TX and USB) and the C6 slave restarts
+# on it (coprocessor/c6_host_reset.c). Pulse: high -> low 10 ms -> high.
+CONFIG_MAST_BOARD_OLIMEX_P4_PC=y
+CONFIG_MAST_NET_ETH=y
+CONFIG_MAST_NET_WIFI=y
+CONFIG_ESP_HOSTED_ENABLED=y
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_CP_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_P4_DEV_BOARD_NONE=y
+CONFIG_ESP_HOSTED_SPI_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SPI_HSPI=y
+CONFIG_ESP_HOSTED_SPI_PRIV_MODE_3_ESP32XX=y
+CONFIG_ESP_HOSTED_SPI_HSPI_GPIO_MOSI=53
+CONFIG_ESP_HOSTED_SPI_HSPI_GPIO_MISO=54
+CONFIG_ESP_HOSTED_SPI_HSPI_GPIO_CLK=4
+CONFIG_ESP_HOSTED_SPI_HSPI_GPIO_CS=5
+CONFIG_ESP_HOSTED_SPI_GPIO_HANDSHAKE=23
+CONFIG_ESP_HOSTED_SPI_GPIO_DATA_READY=22
+CONFIG_ESP_HOSTED_SPI_GPIO_RESET_SLAVE=38
+CONFIG_ESP_HOSTED_SPI_RESET_ACTIVE_HIGH=y
+# A ribbon cable through the GPIO matrix: 10 MHz is plenty for Signal K.
+CONFIG_ESP_HOSTED_SPI_FREQ_ESP32C6=10
+# If the C6 never answers, keep running on Ethernet instead of restarting the
+# P4 over and over (CLAUDE.md 6.8: fail-safe at sea).
+# CONFIG_ESP_HOSTED_HOST_RESTART_NO_COMMUNICATION_WITH_SLAVE is not set
+# DMA pool in PSRAM, or ESP-Hosted's boot-time pool allocation fails (see the
+# Waveshare profile).
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=16
+CONFIG_WIFI_RMT_DYNAMIC_RX_BUFFER_NUM=64
+CONFIG_WIFI_RMT_DYNAMIC_TX_BUFFER_NUM=64

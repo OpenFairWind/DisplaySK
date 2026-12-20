@@ -15,3 +15,9 @@ typedef struct {
    2 minutes without a touch); it must load the screen to return to. */
 void settings_ui_open(const settings_colors_t *c, void (*on_close)(void));
 bool settings_ui_is_open(void);
+
+/* A key from a USB keyboard (hid_boot.h HK_* codes or printable ASCII).
+   Returns false when settings are closed. While a text field is shown, keys
+   type into it: Enter = OK, Esc = back, Tab after the network name = next
+   field. On the main view, Esc closes settings. */
+bool settings_ui_key(uint32_t key);

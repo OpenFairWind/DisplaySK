@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.16)
 # Optional: -DMAST_CHIP_REV=v1|v3 (ESP32-P4 silicon revision, see profiles/).
 # Each build directory keeps its own sdkconfig, so profiles never mix.
 set(MAST_BOARD "olimex_p4_pc" CACHE STRING "Board profile (file name in profiles/ without .defaults)")
-if(MAST_BOARD STREQUAL "olimex_p4_pc")
+if(MAST_BOARD MATCHES "^olimex_p4_pc")
     set(_rev_default v1)
 else()
     set(_rev_default v3)
@@ -14,7 +14,7 @@ endif()
 set(MAST_CHIP_REV "${_rev_default}" CACHE STRING "ESP32-P4 chip revision family: v1 or v3")
 set(_profile "${CMAKE_CURRENT_LIST_DIR}/profiles/${MAST_BOARD}.defaults")
 if(NOT EXISTS "${_profile}")
-    message(FATAL_ERROR "Unknown MAST_BOARD '${MAST_BOARD}'. Profiles: olimex_p4_pc, waveshare_p4_module_devkit")
+    message(FATAL_ERROR "Unknown MAST_BOARD '${MAST_BOARD}'. Profiles: olimex_p4_pc, olimex_p4_pc_c6, waveshare_p4_module_devkit")
 endif()
 set(SDKCONFIG_DEFAULTS
     "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults"
