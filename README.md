@@ -22,6 +22,18 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
+## What's new in v0.4.0
+
+[Download v0.4.0](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.0): plugin, remote, firmware for the three board profiles, and ready-built players.
+
+* **Players**: DisplaySK on a **Raspberry Pi** (Zero 2 W and 3 on Raspberry Pi OS Lite, 64- or 32-bit; 4 and 5 with one or two HDMI outputs), a **Linux PC**, **Windows** or a **Mac**. They run the firmware's own UI and Settings screen, so the plugin and the remote treat each one as one more display. See [Players](#players-displaysk-on-a-raspberry-pi-a-pc-or-a-mac-players) and [docs/players.md](docs/players.md).
+* **Olimex ESP32-P4-PC + ESP32-C6** (`olimex_p4_pc_c6`): Wi-Fi through a C6 on the UEXT connector, alongside Ethernet.
+* **Ethernet ↔ Wi-Fi failover**: Signal K moves to Wi-Fi when the cable is pulled and back to Ethernet when it returns. Wi-Fi starts again by itself when the C6 restarts.
+* **USB keyboard and mouse**: run the whole display, Settings included, from a keyboard alone.
+* **Settings screen**: opens with a tap on the page title. You can set the Signal K server there (for servers in Docker Desktop, or networks with several servers), and turn Settings itself to portrait or landscape.
+* **Renamed** to DisplaySK Editor (`displaysk-editor`) and DisplaySK Remote (`displaysk-remote`).
+* Tested on the Waveshare kit and on the Olimex board with a C6 (see [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status)). The players have not yet run on a real Raspberry Pi.
+
 ## Screens
 
 The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9.6) running in the host simulator, from the two example layouts. Regenerate them with `host-test/sim/figures.sh`.
