@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/OpenFairWind/DisplaySK/docs/schemas/kip-import.schema.json",
+  "title": "KIP / SKip configuration, as the DisplaySK editor imports it",
+  "description": "The part of a KIP (github.com/mxtommy/Kip, app config version 11-12) or SKip (github.com/halos-org/skip, versions 13 and later) configuration that the editor's Import reads (signalk-plugin/public/mdl.js kipInfo/importKip). This is the file KIP or SKip downloads (KipConfig.json, SkipConfig.json) and the value they save on a Signal K server under applicationData/{global|user}/{kip|skip}/11/<name>. Every other key is allowed and ignored. Written from the KIP and SKip sources (December 2026), not published by either project.",
+  "type": "object",
+  "required": ["dashboards"],
+  "properties": {
+    "app": {
+      "type": ["object", "null"],
+      "properties": {
+        "configVersion": {
+          "type": "integer",
+          "description": "KIP stops at 12; SKip continues from 13. From 22 SKip stores gauge scales (displayScale) in SI units; before, they are in the unit the gauge shows (convertUnitTo)."
+        }
+      }
+    },
+    "theme": { "type": ["object", "null"] },
+    "dashboards": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/dashboard" }
+    }
+  },
+  "$defs": {
+    "dashboard": {
+      "type": "object",
+      "description": "One dashboard: one DisplaySK page.",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string", "description": "Page title (first 23 characters) and page id." },
+        "icon": { "type": "string" },
+        "configuration": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/node" }
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "description": "A gridstack node on a 24 x 24 grid that fills the screen: a widget, or a group of widgets (subGridOpts).",
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 24 },
+        "y": { "type": "number", "minimum": 0, "maximum": 24 },
+        "w": { "type": "number", "minimum": 1, "maximum": 24 },
+        "h": { "type": "number", "minimum": 1, "maximum": 24 },
+        "id": { "type": "string" },
+        "selector": {
+          "type": "string",
+          "description": "Widget type. Imported: widget-numeric (value), widget-text, widget-datetime, widget-multi-state-switch (text), widget-label (static text), widget-gauge-ng-radial, widget-gauge-steel (dial), widget-gauge-ng-compass, widget-gauge-steel-compass (360° dial), widget-gauge-ng-linear, widget-simple-linear (bar), widget-slider (slider with put=), widget-heel-gauge (value), widget-boolean-switch (buttons and LEDs), widget-wind-steer, widget-racesteer, widget-windtrends-chart, widget-horizon, widget-sea-horizon (several values). Others are reported and left out."
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "widgetProperties": {
+              "type": "object",
+              "properties": {
+                "type": { "type": "string" },
+                "uuid": { "type": "string" },
+                "config": { "$ref": "#/$defs/config" }
+              }
+            }
+          }
+        },
+        "subGridOpts": {
+          "type": "object",
+          "properties": {
+            "children": { "type": "array", "items": { "$ref": "#/$defs/node" } }
+          }
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "description": "Label (first 15 characters); text of a widget-label (first 31)." },
+        "numDecimal": { "type": "number", "description": "Decimals, kept within 0-3." },
+        "color": { "type": "string", "description": "KIP colour name: blue, green, orange, yellow, pink, purple, grey (contrast is the theme's)." },
+        "displayScale": {
+          "type": "object",
+          "properties": {
+            "lower": { "type": ["number", "null"] },
+            "upper": { "type": ["number", "null"] }
+          }
+        },
+        "paths": {
+          "description": "Slot name -> path, or (switch panels) a list of paths with a pathID.",
+          "oneOf": [
+            { "type": "object", "additionalProperties": { "$ref": "#/$defs/path" } },
+            { "type": "array", "items": { "$ref": "#/$defs/path" } }
+          ]
+        },
+        "multiChildCtrls": {
+          "type": "array",
+          "description": "Switch panel controls: type \"1\" toggle switch (button with toggle), \"2\" push button (press/release), \"3\" light (LED).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ctrlLabel": { "type": "string" },
+              "type": { "type": "string", "enum": ["1", "2", "3"] },
+              "pathID": { "type": "string" },
+              "color": { "type": "string" },
+              "isNumeric": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "path": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": ["string", "null"],
+          "description": "Signal K path; a leading self. or vessels.self. is dropped, other vessels are left out."
+        },
+        "pathID": { "type": "string" },
+        "convertUnitTo": {
+          "type": ["string", "null"],
+          "description": "KIP measure: knots, m/s, kph, celsius, deg, m, feet, nm, V, A, percent, ratio, unitless… mapped to the nearest DisplaySK unit; one DisplaySK does not have (mph, fahrenheit, hPa…) is reported."
+        }
+      }
+    }
+  }
+}

@@ -162,6 +162,93 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.strictEqual(mdl.generate(entries, { groups: [] }).pages, 0)
 }
 
+/* ------------------------------------------------ import from KIP / SKip -- */
+{
+  const KIP = fs.readFileSync(__dirname + '/examples/kip-config.json', 'utf8')
+  const info = mdl.kipInfo(KIP)
+  assert.deepStrictEqual(info, { source: 'KIP', version: 12, dashboards: [{ name: 'Sailing', widgets: 5 }, { name: 'Boat', widgets: 7 }, { name: 'Chart', widgets: 2 }] })
+  // free placement (default, landscape): KIP's 24 x 24 grid below the page indicator
+  const r = mdl.importKip(KIP)
+  const c = mdl.compile(r.doc)
+  assert.deepStrictEqual(c.warnings, [])
+  assert.deepStrictEqual([c.layout.w, c.layout.h], [1280, 720])
+  assert.deepStrictEqual(c.layout.pages.map(p => [p.id, p.title]), [['sailing', 'Sailing'], ['boat', 'Boat']])
+  assert.strictEqual(r.pages, 2); assert.strictEqual(r.widgets, 17)
+  assert.deepStrictEqual(r.skipped.map(s => [s.dashboard, s.reason]), [['Chart', 'a chart plotter has no DisplaySK widget'], ['Chart', 'a position has no DisplaySK widget']])
+  assert.deepStrictEqual(r.notes, ['Boat: Air: unit "fahrenheit" shown as C'])
+  const sail = Object.fromEntries(c.layout.pages[0].widgets.map(w => [w.id, w]))
+  assert.deepStrictEqual(['t', 'path', 'unit', 'dec', 'x', 'y', 'w', 'h'].map(k => sail.sog[k]), ['value', 'navigation.speedOverGround', 'kn', 1, 4, 44, 312, 219], '"self." dropped, knots -> kn, box from x=0 y=0 w=6 h=8')
+  assert.strictEqual(sail.stw.color, '#3298ff', 'KIP colour names')
+  // the wind steer widget: its four wind values in a 2 x 2 block of its box; the unset COG slot left out
+  assert.deepStrictEqual(['awa', 'aws', 'twa', 'tws'].map(id => [sail[id].unit, sail[id].x, sail[id].y]), [['angle', 644, 44], ['kn', 964, 44], ['angle', 644, 271], ['kn', 964, 271]])
+  assert.deepStrictEqual([sail.heading.t, sail.heading.unit, sail.heading.min, sail.heading.max, sail.heading.sweep, sail.heading.labels, sail.heading.major], ['dial', 'bearing', 0, 360, 360, false, 9], 'compass -> 360 dial, no numbers')
+  const boat = Object.fromEntries(c.layout.pages[1].widgets.map(w => [w.id, w]))
+  assert.deepStrictEqual(c.actions.nav_lights, { page: 'boat', put: 'electrical.switches.nav.state', emit: undefined, toggle: true, state: 'electrical.switches.nav.state', triggers: { click: undefined } }, 'switch -> toggle button')
+  assert.deepStrictEqual(c.actions.horn.triggers, { press: true, release: false }, 'push button -> press/release')
+  assert.deepStrictEqual([boat.bilge.t, boat.bilge.oncolor], ['led', '#fc0fc0'], 'light -> led')
+  assert.deepStrictEqual([boat.house_soc.t, boat.house_soc.unit, boat.house_soc.min, boat.house_soc.max], ['dial', '%', 0, 100])
+  assert.deepStrictEqual([boat.house_v.t, boat.house_v.min, boat.house_v.max], ['bar', 10, 15])
+  assert.deepStrictEqual([boat.cabin.t, boat.cabin.min, boat.cabin.max, c.actions.cabin.put], ['slider', 0, 1, 'electrical.switches.cabin.dimmingLevel'])
+  assert.deepStrictEqual([boat.water.y, boat.air.x, boat.air.unit], [554, 431, 'C'], 'widgets inside a group placed in the group')
+  assert.deepStrictEqual([boat.from_kip.t, boat.from_kip.text], ['text', 'From KIP'])
+  for (const p of c.layout.pages) for (const w of p.widgets) assert.ok(w.x >= 0 && w.y >= 40 && w.x + w.w <= 1280 && w.y + w.h <= 720, w.id)
+  // MDL round trip
+  assert.deepStrictEqual(mdl.compile(mdl.print(r.doc)).layout, c.layout)
+  // grid and stack, portrait; only the dashboards asked for
+  const g = mdl.importKip(KIP, { placement: 'grid', orientation: 'portrait', dashboards: [1] })
+  const gc = mdl.compile(g.doc).layout
+  assert.deepStrictEqual([gc.w, gc.h, gc.pages.length, g.doc.pages[0].layout.size], [720, 1280, 1, '3x3'])
+  assert.deepStrictEqual(g.skipped, [])
+  assert.strictEqual(mdl.compile(mdl.importKip(KIP, { placement: 'stack' }).doc).layout.pages[0].widgets.length, 8)
+  // added to an existing layout: its pages kept, no id clashes, the doc given is not changed
+  const base = mdl.parse(EXAMPLE)
+  const before = mdl.compile(base).layout
+  const a = mdl.importKip(KIP, { into: base, placement: 'grid' })
+  const ac = mdl.compile(a.doc).layout
+  assert.deepStrictEqual(ac.pages.slice(0, before.pages.length), before.pages)
+  assert.ok(ac.pages.some(p => p.id === 'boat2'), 'the example already has a "boat" page')
+  assert.strictEqual(base.pages.length, before.pages.length)
+  // SKip from config version 22: scales in SI; vessels.self. prefix; other vessels and empty paths skipped
+  const skip = {
+    app: { configVersion: 25 },
+    dashboards: [{ id: 'x', name: 'Engine room with a long name', configuration: [
+      { x: 0, y: 0, w: 24, h: 12, selector: 'widget-gauge-ng-radial', input: { widgetProperties: { type: 'widget-gauge-ng-radial', config: { displayName: 'Coolant temperature', paths: { gaugePath: { path: 'vessels.self.propulsion.main.coolantTemperature', convertUnitTo: 'celsius' } }, displayScale: { lower: 273.15, upper: 393.15 }, numDecimal: 0 } } } },
+      { x: 0, y: 12, w: 12, h: 12, selector: 'widget-numeric', input: { widgetProperties: { type: 'widget-numeric', config: { paths: { numericPath: { path: 'vessels.urn:mrn:imo:mmsi:123.navigation.speedOverGround' } } } } } },
+      { x: 12, y: 12, w: 12, h: 12, selector: 'widget-numeric', input: { widgetProperties: { type: 'widget-numeric', config: { paths: { numericPath: { path: null } } } } } },
+      { x: 0, y: 0, w: 1, h: 1, selector: 'widget-from-the-future' }
+    ] }]
+  }
+  const s = mdl.importKip(JSON.stringify(skip), { orientation: 'portrait' })
+  assert.strictEqual(s.source, 'SKip')
+  const sw = mdl.compile(s.doc).layout.pages[0]
+  assert.strictEqual(sw.title, 'Engine room with a long'.slice(0, 23))
+  assert.deepStrictEqual([sw.widgets[0].label, sw.widgets[0].unit, sw.widgets[0].min, sw.widgets[0].max], ['Coolant tempera', 'C', 0, 120])
+  assert.deepStrictEqual(s.skipped.map(x => x.reason), ['unknown widget "widget-from-the-future"', 'path "vessels.urn:mrn:imo:mmsi:123.navigation.speedOverGround" is not on this vessel', 'no path set'], 'in reading order')
+  // KIP (version <= 12) keeps scales in the unit shown
+  skip.app.configVersion = 12
+  skip.dashboards[0].configuration[0].input.widgetProperties.config.displayScale = { lower: 0, upper: 120 }
+  assert.deepStrictEqual(mdl.compile(mdl.importKip(skip).doc).layout.pages[0].widgets.map(w => [w.min, w.max]), [[0, 120]])
+  // other input: a bare dashboard list, one dashboard; refused: old KIP, other JSON, broken JSON
+  assert.strictEqual(mdl.kipInfo(skip.dashboards).dashboards.length, 1)
+  assert.strictEqual(mdl.kipInfo(skip.dashboards[0]).source, 'KIP or SKip')
+  assert.throws(() => mdl.kipInfo({ app: {}, widget: { widgets: [] }, layout: {} }), /older than version 11/)
+  assert.throws(() => mdl.kipInfo({ pages: [] }), /not a KIP or SKip configuration/)
+  assert.throws(() => mdl.kipInfo('{oops'), /not JSON/)
+  assert.throws(() => mdl.kipInfo(null), /not a KIP or SKip/)
+  // limits: 40 widgets on one dashboard -> 32 on the free page, the rest reported; grid splits into pages of 12
+  const big = { dashboards: [{ name: 'Big', configuration: Array.from({ length: 40 }, (_, i) => ({ x: i % 24, y: Math.floor(i / 24), w: 1, h: 1, selector: 'widget-numeric', input: { widgetProperties: { config: { paths: { numericPath: { path: `electrical.batteries.b${i}.voltage`, convertUnitTo: 'V' } } } } } })) }] }
+  const bf = mdl.importKip(big)
+  assert.deepStrictEqual([bf.widgets, bf.skipped.length], [32, 8])
+  mdl.compile(bf.doc)
+  const bg = mdl.importKip(big, { placement: 'grid' })
+  assert.deepStrictEqual([bg.pages, bg.widgets, bg.doc.pages.map(p => p.title).join()], [4, 40, 'Big,Big 2,Big 3,Big 4'])
+  mdl.compile(bg.doc)
+  // hostile values: NaN boxes, a huge label, no crash
+  const odd = { dashboards: [{ name: '', configuration: [{ x: 'a', y: -3, w: 1e9, h: null, selector: 'widget-label', input: { widgetProperties: { config: { displayName: 'x'.repeat(200) } } } }] }] }
+  const oc = mdl.compile(mdl.importKip(odd).doc).layout.pages[0]
+  assert.strictEqual(oc.widgets[0].text.length, mdl.LIMITS.text)
+}
+
 /* --------------------------------------------------------------- plugin -- */
 function harness (opts) {
   const h = { deltas: [], puts: {}, putSelf: [], self: {}, routes: {}, restarted: null, errors: [] }

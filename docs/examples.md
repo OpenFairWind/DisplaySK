@@ -129,6 +129,67 @@ or stack, and the number of widgets per page decide what is generated.*
 bearings, labels from the path. HDG shows `--` because the sample data has no heading
 yet. The pages are ordinary MDL: edit them like any other, then Save.*
 
+### Importing dashboards from KIP or SKip
+
+[KIP](https://github.com/mxtommy/Kip) and [SKip](https://github.com/halos-org/skip) (a
+fork of KIP 4.8) are the Signal K instrument panels most boats already have. **⇪ KIP / SKip**
+turns their dashboards into DisplaySK pages: one page per dashboard, each widget on the same
+Signal K path. The configuration comes from a file KIP or SKip downloaded (Settings →
+Configurations → Download: `KipConfig.json`, `SkipConfig.json`), or from one they saved on
+this Signal K server (only when security is on, the editor's admin login reads it).
+The sample [`signalk-plugin/examples/kip-config.json`](../signalk-plugin/examples/kip-config.json)
+has three dashboards: Sailing (numbers, a wind steering widget, a compass), Boat (a switch
+panel, a radial gauge, a linear gauge, a slider, a group with two temperatures, a label)
+and Chart (a chart plotter and a position, which DisplaySK cannot show).
+
+![Editor: Import from KIP or SKip dialog](screenshots/editor-import-dialog.png)
+
+*Figure 12. The import dialog with the sample KIP configuration as saved on the server
+(global scope, name `default`). The dashboards to import, a new layout or more pages in
+the current one, the orientation, and the placement: as in KIP (free: KIP's 24×24 grid
+scaled to the screen, below the page indicator), grid or stack. Details lists the widgets
+left out and the units shown differently (°F → °C).*
+
+![Editor: the imported Sailing page](screenshots/editor-imported-layout.png)
+
+*Figure 13. The Sailing dashboard imported, with live values from the sample data. The
+wind steering widget became four values (AWA, AWS, TWA, TWS) in its place, the compass a
+360° dial, and KIP's blue colour stayed on STW.*
+
+<p>
+  <img src="pages/kip/page1_sailing.png" width="420" alt="Imported Sailing page on the display">
+  <img src="pages/kip/page2_boat.png" width="420" alt="Imported Boat page on the display">
+</p>
+
+*Figure 14. The same pages on the display (firmware UI in the simulator, demo values). On
+Boat, the switch panel became a toggle button (Nav lights), a press/release button (Horn)
+and an LED (Bilge); the radial gauge a dial, the linear gauge a bar and the slider a slider
+that PUTs its path.*
+
+| KIP / SKip widget | DisplaySK |
+|---|---|
+| Numeric, Level gauge | `value` |
+| Text, Date & time, Multi-state switch | `text` showing the path |
+| Static label | `text` |
+| Radial, Classic steel | `dial` (scale kept) |
+| Compass | `dial`, 0–360°, a full circle |
+| Linear, Compact linear | `bar` (scale kept) |
+| Slider | `slider` with `put=` its path |
+| Switch panel | toggle: `button` with `toggle`; push button: `button` with `value.press=true value.release=false`; light: `led` |
+| Windsteer, Racesteer | `value`s AWA, AWS, TWA, TWS |
+| Wind trends | `value`s TWD, TWS |
+| Pitch & roll, Sea horizon | `value`s PITCH, HEEL |
+| Position, Autopilot, Data chart, Freeboard-SK, AIS radar, BMS, chargers, inverters, AC, anchor alarms, race widgets, web page, video | left out, listed in Details |
+
+Units follow KIP's format: knots → `kn`, km/h, m/s, °C, m, ft, nm, V, A, % (percent), degrees
+→ `bearing` for headings, courses and directions, `angle` (port/starboard) for the other
+angles. Formats DisplaySK has no unit for are shown in the nearest one (mph → kn, °F → °C,
+km and miles → nm) or as the Signal K value (hPa, rpm…), and listed. A gauge's scale is
+read in the unit it shows (KIP, SKip before config version 22) or in SI (SKip from 22).
+Paths of other vessels and widgets with no path are left out; groups of widgets are
+flattened in their place. The display's limits stay: 32 widgets on a free page (grid and
+stack pages hold 12 and continue on "Boat 2"…), 16 pages, 160 widgets, 128 paths.
+
 ## 4. Controlling displays from a phone
 
 <p>
@@ -136,7 +197,7 @@ yet. The pages are ordinary MDL: edit them like any other, then Save.*
   <img src="screenshots/remote-scene-applied.png" width="260" alt="DisplaySK Remote: Anchoring scene applied">
 </p>
 
-*Figure 12. DisplaySK Remote on a 390×844 phone viewport. Left: every display with its
+*Figure 15. DisplaySK Remote on a 390×844 phone viewport. Left: every display with its
 pages; the highlighted button is the page shown now. Right: after applying the
 ⚓ Anchoring scene, the mast display shows Boat and the cockpit display shows Wind.*
 
@@ -145,7 +206,7 @@ pages; the highlighted button is the page shown now. Right: after applying the
   <img src="screenshots/remote-night.png" width="260" alt="DisplaySK Remote: night palette">
 </p>
 
-*Figure 13. Left: creating a scene, with a name preset, an icon and the page for
+*Figure 16. Left: creating a scene, with a name preset, an icon and the page for
 each display ("don't change" leaves a display alone; "Use pages shown now" fills
 the form from the current state). Right: the night palette switched from the remote,
 which applies to all displays. The dashed Windward card shows a scene that no longer

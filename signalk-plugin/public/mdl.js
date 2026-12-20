@@ -820,8 +820,343 @@
     return { doc, pages, widgets, skipped }
   }
 
+  /* ---------------------------------------- import from KIP and SKip -- */
+
+  /*
+   * KIP (github.com/mxtommy/Kip) and SKip (github.com/halos-org/skip, a fork of KIP 4.8)
+   * keep their configuration as { app, theme, dashboards }: the file KIP downloads
+   * (KipConfig.json, SkipConfig.json), and the value they save on the server under
+   * applicationData/{global|user}/{kip|skip}/11/<name>. A dashboard is
+   *   { id, name, icon, configuration: [gridstack node] }
+   *   node: { x, y, w, h, selector, input: { widgetProperties: { type, uuid, config } },
+   *           subGridOpts?: { children: [node] } }   (a group of widgets)
+   * on a 24 x 24 grid that fills the screen. config.paths maps a slot name (numericPath,
+   * gaugePath…) to { path, convertUnitTo }, or is an array of { pathID, path } for switch panels.
+   *
+   * kipInfo(json)  -> { source, version, dashboards: [{ name, widgets }] }  (throws on other JSON)
+   * importKip(json, opts) -> { doc, pages, widgets, skipped: [{ dashboard, widget, reason }], notes }
+   *   opts: orientation (portrait|landscape), placement (free = KIP's positions, grid, stack),
+   *         dashboards (indexes to import; default all), into (a doc to add pages to)
+   */
+  const KIP_GRID = 24
+  const KIP_COLORS = { blue: '#3298ff', green: '#00d000', orange: '#ff9100', yellow: '#ffdf00', pink: '#fc0fc0', purple: '#a020f0', grey: '#b5b5b5' }
+  /* KIP/SKip measure (convertUnitTo) -> [SI = v * a + b, DisplaySK unit or null when it has none] */
+  const KIP_MEASURES = {
+    knots: [0.514444444, 0, 'kn'], 'm/s': [1, 0, 'm/s'], kph: [1 / 3.6, 0, 'km/h'], mph: [0.44704, 0, 'kn'],
+    K: [1, 0, 'raw'], celsius: [1, 273.15, 'C'], fahrenheit: [5 / 9, 273.15 - 32 * 5 / 9, 'C'],
+    m: [1, 0, 'm'], mm: [0.001, 0, 'm'], feet: [0.3048, 0, 'ft'], inch: [0.0254, 0, 'ft'], fathom: [1.8288, 0, 'm'],
+    nm: [1852, 0, 'nm'], km: [1000, 0, 'nm'], mi: [1609.344, 0, 'nm'],
+    V: [1, 0, 'V'], mV: [0.001, 0, 'V'], A: [1, 0, 'A'], mA: [0.001, 0, 'A'],
+    rad: [1, 0, 'raw'], deg: [Math.PI / 180, 0, 'deg'], 'rad/s': [1, 0, 'raw'], 'deg/s': [Math.PI / 180, 0, 'deg'],
+    percent: [0.01, 0, '%'], percentraw: [1, 0, 'raw'], ratio: [1, 0, 'raw'],
+    unitless: [1, 0, 'raw'], ' ': [1, 0, 'raw'], '': [1, 0, 'raw']
+  }
+  /* widgets with several values: the slots shown, with label and unit */
+  const KIP_MULTI = {
+    'widget-wind-steer': [['appWindAngle', 'AWA', 'angle'], ['appWindSpeed', 'AWS', 'kn'], ['trueWindAngle', 'TWA', 'angle'], ['trueWindSpeed', 'TWS', 'kn']],
+    'widget-racesteer': [['appWindAngle', 'AWA', 'angle'], ['appWindSpeed', 'AWS', 'kn'], ['trueWindAngle', 'TWA', 'angle'], ['trueWindSpeed', 'TWS', 'kn']],
+    'widget-windtrends-chart': [['trueWindDirection', 'TWD', 'bearing'], ['trueWindSpeed', 'TWS', 'kn']],
+    'widget-horizon': [['gaugePitchPath', 'PITCH', 'angle'], ['gaugeRollPath', 'HEEL', 'angle']],
+    'widget-sea-horizon': [['gaugePitchPath', 'PITCH', 'angle'], ['gaugeRollPath', 'HEEL', 'angle']]
+  }
+  KIP_MULTI['widget-windsteer'] = KIP_MULTI['widget-wind-steer']
+  const KIP_NAMES = {
+    'widget-position': 'a position', 'widget-autopilot': 'an autopilot head', 'widget-data-chart': 'a data chart',
+    'widget-ais-radar': 'an AIS radar', 'widget-freeboardsk': 'a chart plotter', 'widget-iframe': 'a web page',
+    'widget-video': 'a video', 'widget-bms': 'a battery monitor', 'widget-solar-charger': 'a solar charger',
+    'widget-charger': 'a charger', 'widget-alternator': 'an alternator', 'widget-inverter': 'an inverter', 'widget-ac': 'an AC monitor',
+    'widget-anchor-alarm': 'an anchor alarm', 'widget-hoekens-anchor-alarm': 'an anchor alarm', 'widget-zones-state-panel': 'a zones panel',
+    'widget-racer-line': 'a start line', 'widget-racer-line-view': 'a start line', 'widget-racer-timer': 'a race timer', 'widget-racetimer': 'a race timer',
+    'widget-tutorial': 'the tutorial', 'widget-login': 'a login'
+  }
+
+  function kipParse (json) {
+    let c = json
+    if (typeof c === 'string') {
+      try { c = JSON.parse(c) } catch (e) { throw new MdlError('not JSON: ' + e.message) }
+    }
+    if (!c || typeof c !== 'object') throw new MdlError('not a KIP or SKip configuration')
+    if (c.widget && c.layout && !c.dashboards) throw new MdlError('a KIP configuration older than version 11: open it once in KIP (or SKip) to upgrade it, then download it again')
+    let dashboards
+    if (Array.isArray(c.dashboards)) dashboards = c.dashboards
+    else if (Array.isArray(c.configuration)) dashboards = [c]
+    else if (Array.isArray(c) && c.some(d => d && Array.isArray(d.configuration))) dashboards = c
+    else if (Array.isArray(c) && c.some(n => n && n.selector)) dashboards = [{ name: 'Dashboard', configuration: c }]
+    else throw new MdlError('not a KIP or SKip configuration (no dashboards)')
+    const version = c.app && Number.isFinite(+c.app.configVersion) ? +c.app.configVersion : null
+    // KIP stops at app config version 12; SKip goes on from 13 (and stores gauge scales in SI from 22)
+    const source = version === null ? 'KIP or SKip' : version > 12 ? 'SKip' : 'KIP'
+    dashboards = dashboards.filter(d => d && typeof d === 'object').map((d, i) => ({
+      name: String(d.name || `Dashboard ${i + 1}`),
+      nodes: Array.isArray(d.configuration) ? d.configuration.filter(n => n && typeof n === 'object') : []
+    }))
+    return { source, version, dashboards }
+  }
+
+  /* leaf widgets of a dashboard, groups flattened, with their box as fractions of the screen */
+  function kipLeaves (nodes, box = { x: 0, y: 0, w: 1, h: 1 }, cols = KIP_GRID, rows = KIP_GRID) {
+    const out = []
+    const n = v => Number.isFinite(+v) && +v >= 0 ? +v : 0
+    for (const nd of nodes) {
+      // kept inside the grid, whatever the file says
+      const x = Math.min(n(nd.x), cols - 1)
+      const y = Math.min(n(nd.y), rows - 1)
+      const w = Math.min(n(nd.w) || 1, cols - x)
+      const h = Math.min(n(nd.h) || 1, rows - y)
+      const b = { x: box.x + box.w * x / cols, y: box.y + box.h * y / rows, w: box.w * w / cols, h: box.h * h / rows }
+      const kids = nd.subGridOpts && Array.isArray(nd.subGridOpts.children) ? nd.subGridOpts.children.filter(k => k && typeof k === 'object') : null
+      if (kids) {
+        // a group: its own grid, as many columns as the group is wide, rows as many as it uses
+        const kr = Math.max(h, ...kids.map(k => n(k.y) + (n(k.h) || 1)))
+        const kc = Math.max(w, ...kids.map(k => n(k.x) + (n(k.w) || 1)))
+        out.push(...kipLeaves(kids, b, kc, kr))
+      } else out.push({ node: nd, box: b })
+    }
+    return out.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x)
+  }
+
+  function kipPath (p) {
+    if (typeof p !== 'string' || !p) return null
+    let s = p.trim()
+    if (/^vessels\.self\./.test(s)) s = s.slice(13)
+    else if (/^self\./.test(s)) s = s.slice(5)
+    else if (/^vessels\./.test(s)) return null   // another vessel
+    return s && s.length <= LIMITS.path && /^[A-Za-z0-9_.:-]+$/.test(s) ? s : null
+  }
+
+  const round3 = v => Math.round(v * 1000) / 1000
+
+  /* DisplaySK unit and decimals for a KIP path slot */
+  function kipUnit (path, slot, cfg) {
+    const measure = slot && slot.convertUnitTo !== undefined && slot.convertUnitTo !== null ? String(slot.convertUnitTo) : null
+    const m = measure !== null ? KIP_MEASURES[measure] : null
+    let unit = m ? m[2] : null
+    if (unit === 'deg') {
+      // KIP shows every angle in degrees; DisplaySK has bearings (0-359) and port/starboard angles
+      if (/heading|course|bearing|direction|setTrue|setMagnetic|track/i.test(path)) unit = 'bearing'
+      else if (/angle|roll|pitch|rudder|leeway|heel|variation/i.test(path) && !/rate/i.test(path)) unit = 'angle'
+    }
+    if (!unit) unit = KNOWN[path] ? KNOWN[path][2] : 'raw'
+    let dec = Number.isFinite(+cfg.numDecimal) ? Math.round(+cfg.numDecimal) : (KNOWN[path] ? KNOWN[path][3] : 1)
+    dec = Math.max(0, Math.min(3, dec))
+    // measures DisplaySK shows the same way; any other is shown in the unit chosen here, and reported
+    const same = ['knots', 'm/s', 'kph', 'K', 'celsius', 'm', 'feet', 'nm', 'V', 'A', 'rad', 'deg', 'rad/s', 'deg/s', 'percent', 'percentraw', 'ratio', 'unitless', ' ', '']
+    const note = measure !== null && !same.includes(measure) ? measure : null
+    return { unit, dec, measure, note }
+  }
+
+  /* a KIP scale bound in DisplaySK display units */
+  function kipBound (v, u, version) {
+    if (v === null || v === undefined || v === '' || !Number.isFinite(+v)) return undefined
+    v = +v
+    const m = u.measure !== null ? KIP_MEASURES[u.measure] : null
+    // SKip from config version 22 stores scales in SI; KIP and older SKip in the shown unit
+    const si = version !== null && version >= 22 ? v : (m ? v * m[0] + m[1] : v)
+    const d = ['angle', 'bearing'].includes(u.unit) ? toDisplay('deg', si) : toDisplay(u.unit, si)
+    return round3(d)
+  }
+
+  /* one KIP widget -> DisplaySK parts: { type, text?, attrs, flags, cell: { x, y, w, h } fraction of the widget } */
+  function kipConvert (node, version) {
+    const wp = (node.input && node.input.widgetProperties) || {}
+    const sel = String(node.selector || wp.type || '')
+    const cfg = (wp.config && typeof wp.config === 'object') ? wp.config : {}
+    const paths = cfg.paths || {}
+    const slot = k => (!Array.isArray(paths) && paths[k] && typeof paths[k] === 'object') ? paths[k] : null
+    const name = String(cfg.displayName || '').trim()
+    const lab = s => String(s).slice(0, LIMITS.label)
+    const col = KIP_COLORS[String(cfg.color || '').toLowerCase()]
+    const notes = []
+    const whole = { x: 0, y: 0, w: 1, h: 1 }
+    const one = (type, k, extra = {}) => {
+      const s = slot(k)
+      const path = s && kipPath(s.path)
+      if (!path) return { reason: s && s.path ? `path "${s.path}" is not on this vessel` : 'no path set' }
+      const attrs = { path }
+      if (name) attrs.label = lab(name)
+      else if (KNOWN[path]) attrs.label = KNOWN[path][1]
+      else attrs.label = labelOf(path)
+      if (type !== 'text') {
+        const u = kipUnit(path, s, cfg)
+        if (u.note) notes.push(`${attrs.label}: unit "${u.note}" shown as ${u.unit === 'raw' ? 'the Signal K value' : u.unit}`)
+        attrs.unit = u.unit
+        attrs.dec = String(u.dec)
+        if (['bar', 'slider', 'dial'].includes(type)) {
+          const sc = cfg.displayScale || {}
+          let lo = kipBound(sc.lower, u, version)
+          let hi = kipBound(sc.upper, u, version)
+          if (extra.min !== undefined && lo === undefined) lo = extra.min
+          if (extra.max !== undefined && hi === undefined) hi = extra.max
+          if (lo === undefined && hi === undefined && type === 'slider' && u.unit === 'raw') { lo = 0; hi = 1 }
+          if (lo !== undefined && hi !== undefined && hi > lo) { attrs.min = String(lo); attrs.max = String(hi) } else if (lo !== undefined || hi !== undefined) notes.push(`${attrs.label}: scale ${sc.lower}..${sc.upper} left out`)
+        }
+      }
+      for (const k2 of ['sweep', 'rotation', 'ticks', 'major', 'labels']) if (extra[k2] !== undefined) attrs[k2] = String(extra[k2])
+      if (type === 'slider') attrs.put = path
+      if (col) attrs.color = col
+      return { parts: [{ type, attrs, flags: [], cell: whole }] }
+    }
+    let r
+    switch (sel) {
+      case 'widget-numeric': r = one('value', 'numericPath'); break
+      case 'widget-text': r = one('text', 'stringPath'); break
+      case 'widget-datetime': r = one('text', 'gaugePath'); break
+      case 'widget-multi-state-switch': r = one('text', 'controlPath'); break
+      case 'widget-heel-gauge': r = one('value', 'angle'); break
+      case 'widget-gauge-ng-radial':
+      case 'widget-gauge-steel': r = one('dial', 'gaugePath'); break
+      case 'widget-gauge-ng-compass':
+      case 'widget-gauge-steel-compass':   // a full circle: numbers off (0 and 360 would overlap), a major tick every 90°
+        r = one('dial', 'gaugePath', { min: 0, max: 360, sweep: 360, rotation: 270, ticks: 37, major: 9, labels: 'off' }); break
+      case 'widget-gauge-ng-linear':
+      case 'widget-simple-linear': r = one('bar', 'gaugePath'); break
+      case 'widget-slider': r = one('slider', 'gaugePath'); break
+      case 'widget-label': {
+        const t = name || 'Label'
+        r = { parts: [{ type: 'text', text: t.slice(0, LIMITS.text), attrs: col ? { color: col } : {}, flags: [], cell: whole }] }
+        if (t.length > LIMITS.text) notes.push(`label "${t}" cut to ${LIMITS.text} characters`)
+        break
+      }
+      case 'widget-boolean-switch': {
+        const list = Array.isArray(paths) ? paths : Object.entries(paths).map(([k, v]) => Object.assign({ pathID: k }, v))
+        const ctrls = Array.isArray(cfg.multiChildCtrls) ? cfg.multiChildCtrls : []
+        const parts = []
+        const tall = (node.h || 1) >= (node.w || 1)
+        ctrls.forEach((c, i) => {
+          const p = list.find(x => x && x.pathID === c.pathID)
+          const path = p && kipPath(p.path)
+          if (!path) return
+          const text = String(c.ctrlLabel || labelOf(path))
+          const on = c.isNumeric ? '1' : 'true'
+          const off = c.isNumeric ? '0' : 'false'
+          const ccol = KIP_COLORS[String(c.color || '').toLowerCase()]
+          let part
+          if (String(c.type) === '3') part = { type: 'led', attrs: { label: lab(text), path }, flags: [] }
+          else if (String(c.type) === '2') part = { type: 'button', text: text.slice(0, LIMITS.text), attrs: { state: path, put: path, 'value.press': on, 'value.release': off }, flags: [] }
+          else part = { type: 'button', text: text.slice(0, LIMITS.text), attrs: { state: path, put: path }, flags: ['toggle'] }
+          if (ccol) part.attrs[part.type === 'led' ? 'oncolor' : 'color'] = ccol
+          parts.push(part)
+        })
+        if (!parts.length) { r = { reason: 'switch panel with no paths' }; break }
+        parts.forEach((p, i) => { p.cell = tall ? { x: 0, y: i / parts.length, w: 1, h: 1 / parts.length } : { x: i / parts.length, y: 0, w: 1 / parts.length, h: 1 } })
+        r = { parts }
+        break
+      }
+      default:
+        if (KIP_MULTI[sel]) {
+          const parts = []
+          for (const [k, label, unit] of KIP_MULTI[sel]) {
+            const s = slot(k)
+            const path = s && kipPath(s.path)
+            if (!path) continue
+            parts.push({ type: 'value', attrs: { label, path, unit, dec: unit === 'kn' ? '1' : '0' }, flags: [] })
+          }
+          if (!parts.length) { r = { reason: 'no path set' }; break }
+          const across = parts.length > 2 ? 2 : ((node.w || 1) > (node.h || 1) ? parts.length : 1)
+          const down = Math.ceil(parts.length / across)
+          parts.forEach((p, i) => { p.cell = { x: (i % across) / across, y: Math.floor(i / across) / down, w: 1 / across, h: 1 / down } })
+          r = { parts }
+        } else r = { reason: KIP_NAMES[sel] ? `${KIP_NAMES[sel]} has no DisplaySK widget` : `unknown widget "${sel || '?'}"` }
+    }
+    r.notes = notes
+    r.name = name || KIP_NAMES[sel] || sel || 'widget'
+    return r
+  }
+
+  function kipInfo (json) {
+    const k = kipParse(json)
+    return { source: k.source, version: k.version, dashboards: k.dashboards.map(d => ({ name: d.name, widgets: kipLeaves(d.nodes).length })) }
+  }
+
+  function importKip (json, opts = {}) {
+    const k = kipParse(json)
+    const into = opts.into ? JSON.parse(JSON.stringify(opts.into)) : null
+    const orientation = into ? orientationOf(into) : (opts.orientation === 'portrait' ? 'portrait' : 'landscape')
+    const placement = ['grid', 'stack'].includes(opts.placement) ? opts.placement : 'free'
+    const keep = Array.isArray(opts.dashboards) ? new Set(opts.dashboards.map(Number)) : null
+    const doc = into || { display: { orientation }, themes: { day: {}, night: {} }, pages: [] }
+    const D = Object.assign({}, DISPLAY_DEFAULTS, SIZES[orientation], doc.display || {})
+    const pageIds = new Set(doc.pages.map(p => p.id))
+    const ids = new Set(doc.pages.flatMap(p => p.widgets.map(w => w.id)))
+    const paths = new Set()
+    for (const p of doc.pages) for (const w of p.widgets) for (const kk of ['path', 'state', 'put']) if (w.attrs && w.attrs[kk]) paths.add(w.attrs[kk])
+    let nwidgets = ids.size
+    const skipped = []
+    const notes = []
+    let pages = 0
+    let widgets = 0
+    // the free canvas: KIP's grid fills the screen below (or above) the page indicator
+    const W = +D.w || SIZES[orientation].w
+    const H = +D.h || SIZES[orientation].h
+    const inset = D.indicator === 'off' ? 0 : 40
+    const top = D.indicator === 'top' || D.indicator === undefined ? inset : 0
+    const pad = 4
+    const ch = H - inset
+    // at most 12 widgets a page in grid and stack: 3 x 4 at most
+    const gridOf = n => {
+      const across = n <= 3 ? 1 : n <= 8 ? 2 : 3
+      const along = Math.ceil(n / across)
+      return orientation === 'portrait' ? `${across}x${along}` : `${along}x${across}`
+    }
+    k.dashboards.forEach((d, di) => {
+      if (keep && !keep.has(di)) return
+      const items = []
+      for (const leaf of kipLeaves(d.nodes)) {
+        const r = kipConvert(leaf.node, k.version)
+        notes.push(...r.notes.map(n => `${d.name}: ${n}`))
+        if (r.reason) { skipped.push({ dashboard: d.name, widget: r.name, reason: r.reason }); continue }
+        for (const p of r.parts) items.push({ p, leaf, name: r.name })
+      }
+      if (!items.length) return
+      // pages of at most LIMITS.perPage widgets; free pages keep KIP's places, so one page only
+      const per = placement === 'free' ? LIMITS.perPage : Math.min(LIMITS.perPage, 12)
+      for (let n = 0; n * per < items.length; n++) {
+        const chunk = items.slice(n * per, n * per + per)
+        if (placement === 'free' && n > 0) { skipped.push(...chunk.map(it => ({ dashboard: d.name, widget: it.name, reason: `more than ${LIMITS.perPage} widgets on a page` }))); continue }
+        if (doc.pages.length >= LIMITS.pages) { skipped.push(...chunk.map(it => ({ dashboard: d.name, widget: it.name, reason: `the display holds ${LIMITS.pages} pages` }))); continue }
+        const title = (d.name + (n ? ' ' + (n + 1) : '')).slice(0, 23)
+        const pid = uniqueId(title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'page', pageIds)
+        const pg = { id: pid, title, layout: { mode: placement }, widgets: [] }
+        for (const { p, leaf, name } of chunk) {
+          const used = ['path', 'state', 'put'].map(kk => p.attrs[kk]).filter(Boolean)
+          const fresh = used.filter(x => !paths.has(x))
+          if (nwidgets >= LIMITS.widgets) { skipped.push({ dashboard: d.name, widget: name, reason: `the display holds ${LIMITS.widgets} widgets` }); continue }
+          if (paths.size + new Set(fresh).size > LIMITS.paths) { skipped.push({ dashboard: d.name, widget: name, reason: `the display holds ${LIMITS.paths} paths` }); continue }
+          for (const x of fresh) paths.add(x)
+          const base = (p.attrs.label || p.text || p.type).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+          const id = uniqueId(base || p.type, ids)
+          ids.add(id)
+          nwidgets++
+          const attrs = Object.assign({}, p.attrs)
+          if (placement === 'free') {
+            const b = leaf.box
+            const c = p.cell
+            const x0 = (b.x + b.w * c.x) * W
+            const y0 = top + (b.y + b.h * c.y) * ch
+            const x1 = (b.x + b.w * (c.x + c.w)) * W
+            const y1 = top + (b.y + b.h * (c.y + c.h)) * ch
+            attrs.x = String(Math.round(x0 + pad))
+            attrs.y = String(Math.round(y0 + pad))
+            attrs.w = String(Math.max(8, Math.round(x1 - x0 - 2 * pad)))
+            attrs.h = String(Math.max(8, Math.round(y1 - y0 - 2 * pad)))
+          }
+          const wd = { type: p.type, id, attrs, flags: p.flags.slice() }
+          if (p.text !== undefined) wd.text = p.text
+          pg.widgets.push(wd)
+        }
+        if (!pg.widgets.length) continue
+        if (placement === 'grid') pg.layout.size = gridOf(pg.widgets.length)
+        pageIds.add(pg.id)
+        doc.pages.push(pg)
+        pages++
+        widgets += pg.widgets.length
+      }
+    })
+    return { doc, pages, widgets, skipped, notes, source: k.source, version: k.version }
+  }
+
   return {
-    parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf,
+    parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf, kipInfo, importKip,
     MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
     DISPLAY_DEFAULTS, DEFAULT_THEMES, SIZES, orientationOf
   }

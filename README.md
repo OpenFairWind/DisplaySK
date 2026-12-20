@@ -22,6 +22,11 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
+## What's new since v0.4.2 (not released yet)
+
+* **Import from KIP or SKip** in the editor: **⇪ KIP / SKip** turns the dashboards of [KIP](https://github.com/mxtommy/Kip) or [SKip](https://github.com/halos-org/skip) into DisplaySK pages, one per dashboard, keeping each widget's place, path, unit, scale and colour. It reads a file they downloaded, or a configuration they saved on the Signal K server. See [the editor](#1-signal-k-plugin-and-visual-editor-signalk-plugin) and [the examples](docs/examples.md#importing-dashboards-from-kip-or-skip).
+* Only the editor plugin changes. Tested with unit tests and end-to-end against signalk-server 2.38.0 with a sample KIP configuration; not yet with real KIP or SKip configurations from a boat, nor against a server with security on.
+
 ## What's new in v0.4.2
 
 [Download v0.4.2](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.2): plugin, remote, firmware for the three board profiles, and ready-built players.
@@ -154,6 +159,11 @@ The editor has three tabs.
   * Positions, names and other text, notifications, the displays' own paths and the server's own statistics are left out. Paths with no value yet are kept when the server knows their unit: they show `--` until data arrives.
   * **Into**: a new layout (name, portrait or landscape), or more pages at the end of the current layout. **Pages**: grid (sized to the widgets on each page, so a single value fills the screen) or stack. **Widgets per page**: 2 to 8; a larger group continues on "Wind 2", "Wind 3"…
   * The display's limits are kept (16 pages, 160 widgets, 128 paths); the dialog says how many values were left out. Nothing is published until you press Save, and Undo removes what was generated.
+* **⇪ KIP / SKip** imports the dashboards of [KIP](https://github.com/mxtommy/Kip) or [SKip](https://github.com/halos-org/skip) (a fork of KIP 4.8), one page per dashboard:
+  * **From**: a configuration they saved on this server (`applicationData/global|user/kip|skip/11`, read with the editor's admin login; the server keeps them only when security is on), or a file they downloaded (Settings → Configurations → Download: `KipConfig.json`, `SkipConfig.json`). KIP 3.x and later (configuration version 11 or newer) and every SKip; an older KIP file must be opened once in KIP to upgrade it.
+  * Numbers become values, text and date widgets text, radial gauges dials, the compass a 360° dial, linear gauges bars, sliders sliders that PUT their path, switch panels toggle buttons, push buttons (press/release) and LEDs, and the wind widgets their AWA, AWS, TWA and TWS values. Labels, decimals, scales and KIP's colours are kept; units are mapped to DisplaySK's (degrees → bearing or port/starboard angle). Positions, autopilots, charts, battery monitors and the other widgets DisplaySK has no equivalent for are left out and listed under **Details**, with any unit shown differently (°F → °C).
+  * **Widgets**: as in KIP (free: KIP's 24×24 grid scaled to the screen), grid or stack. **Into**: a new layout (portrait or landscape) or more pages in the current one. The display's limits are kept, nothing is published until you press Save, and Undo removes what was imported.
+  * In code: `MDL.kipInfo(json)` and `MDL.importKip(json, { orientation, placement, dashboards, into })` in `public/mdl.js`. The part of the KIP/SKip format read is in [`docs/schemas/kip-import.schema.json`](docs/schemas/kip-import.schema.json).
 * **Pages**: add, duplicate, reorder (▲▼) and delete pages. Each page uses one layout mode:
   * **stack**: full-width rows
   * **grid**: columns × rows
@@ -175,6 +185,10 @@ The editor has three tabs.
 ![Generate from Signal K: the dialog](docs/screenshots/editor-generate-dialog.png)
 
 ![A layout generated from the sample data](docs/screenshots/editor-generated-layout.png)
+
+![Import from KIP or SKip: the dialog](docs/screenshots/editor-import-dialog.png)
+
+![A KIP dashboard imported, with live values](docs/screenshots/editor-imported-layout.png)
 
 ![A landscape layout in the editor](docs/screenshots/editor-landscape-layout.png)
 
@@ -263,7 +277,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
 
 ### Tests
 
-* `cd signalk-plugin && node test.js` covers the compiler, the parse/print round trip, generating pages from Signal K paths (`MDL.suggest` / `MDL.generate`: units, labels, groups, grid sizes, adding to a layout, the limits), multiple displays, events, commands and the REST API.
+* `cd signalk-plugin && node test.js` covers the compiler, the parse/print round trip, generating pages from Signal K paths (`MDL.suggest` / `MDL.generate`: units, labels, groups, grid sizes, adding to a layout, the limits), importing KIP and SKip configurations (`MDL.kipInfo` / `MDL.importKip` on `examples/kip-config.json` and inline SKip configurations: every widget kind, units and scales in KIP and SKip versions, groups, placements, adding to a layout, the limits, refused and hostile input), multiple displays, events, commands and the REST API.
 * `test-e2e/` runs the editor against a real Signal K server, with sample data and two simulated displays, in headless Chrome. It needs Playwright for Python. See the comments in `reset.sh`. It covers:
   * dragging and resizing widgets, undo and redo
   * building a grid page with a toggle button
@@ -272,6 +286,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * adding a newly detected display and assigning it a layout
   * live page control and the MDL source round trip
   * **From Signal K**: generating a layout from the server's sample data, adding its pages again to the same layout (unique ids), undo, saving it and giving it to a display
+  * **KIP / SKip**: importing the sample KIP configuration as saved on the server (the applicationData answers are given by the test, as security is off), the Details list, the imported layout with live values, a downloaded file added as a grid page, undo, a file that is not KIP's refused, no applicationData requests when security is off, and saving
   * `e2e_remote.py` tests DisplaySK Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
 

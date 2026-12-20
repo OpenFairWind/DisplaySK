@@ -8,6 +8,7 @@ machine-readable form is in [`schemas/`](schemas/):
 * [`layout-v2.schema.json`](schemas/layout-v2.schema.json) is the layout document a display receives.
 * [`signalk-paths.schema.json`](schemas/signalk-paths.schema.json) covers every other value under `displays.*`.
 * [`player-config.schema.json`](schemas/player-config.schema.json) is the configuration of a player (not on the wire).
+* [`kip-import.schema.json`](schemas/kip-import.schema.json) is the part of a KIP or SKip configuration the editor's import reads (not on the wire to the displays).
 
 A "display" here is an ESP32-P4 board or a **player** ([players.md](players.md)). Both run
 the same `sk_client.c`, so everything below applies to both.

@@ -300,6 +300,7 @@
     // layouts
     els.push(h('div', { class: 'row' }, h('h3', {}, 'Layouts'), h('span', { class: 'spacer' }),
       h('button', { class: 'small', id: 'generate-open', title: 'Generate pages and widgets from the Signal K paths on this server', onclick: openGenerate }, '⚡ From Signal K'),
+      h('button', { class: 'small', id: 'import-open', title: 'Import dashboards from KIP or SKip', onclick: openImport }, '⇪ KIP / SKip'),
       h('button', { class: 'small', title: 'New layout', onclick: newLayout }, '+ New')))
     if (newLayoutForm) {
       const name = h('input', { id: 'new-layout-name', placeholder: 'Layout name', style: { flex: 1, minWidth: 0 } })
@@ -503,6 +504,174 @@
     box.classList.remove('hidden')
     update()
     name.focus()
+  }
+
+  /* Import from KIP / SKip: their dashboards as pages (a downloaded file, or a configuration saved on this server) */
+  const impLast = { orientation: 'landscape', placement: 'free' }
+  /* configurations KIP and SKip saved on this server: applicationData/{global|user}/{kip|skip}/11/<name>
+     (served only when Signal K security is on; the editor's admin login reads both scopes) */
+  async function loadKipConfigs () {
+    const out = []
+    // with security off the server has no applicationData: do not ask (no 404s)
+    try {
+      const r = await fetch('/skServer/loginStatus', { credentials: 'same-origin' })
+      const st = r.ok ? await r.json() : null
+      if (!st || st.authenticationRequired === false) return out
+    } catch (e) { return out }
+    for (const app of ['kip', 'skip']) {
+      for (const scope of ['global', 'user']) {
+        try {
+          const r = await fetch(`/signalk/v1/applicationData/${scope}/${app}/11`, { credentials: 'same-origin' })
+          if (!r.ok) continue
+          const data = await r.json()
+          if (!data || typeof data !== 'object' || Array.isArray(data)) continue
+          for (const [name, val] of Object.entries(data)) {
+            if (val && typeof val === 'object' && Array.isArray(val.dashboards)) out.push({ label: `${app === 'kip' ? 'KIP' : 'SKip'}, ${scope}: ${name}`, name, json: val })
+          }
+        } catch (e) { /* not there */ }
+      }
+    }
+    return out
+  }
+
+  async function openImport () {
+    const box = $('import')
+    const cur = layout()
+    const close = () => box.classList.add('hidden')
+    const server = await loadKipConfigs()
+    let src = null        // the configuration chosen: object or JSON text
+    let srcName = 'KIP'
+    let info = null
+    const source = h('select', { id: 'import-source' },
+      server.map((c, i) => h('option', { value: String(i) }, c.label)),
+      h('option', { value: 'file' }, 'a file (KipConfig.json, SkipConfig.json)…'))
+    const file = h('input', { type: 'file', id: 'import-file', accept: '.json,application/json' })
+    const fileRow = h('div', { class: 'row' }, file)
+    const about = h('p', { class: 'muted', id: 'import-info' })
+    const dashBox = h('div', { class: 'groups', id: 'import-dashboards' })
+    let checks = []
+    const target = h('select', { id: 'import-target' },
+      h('option', { value: 'new' }, 'a new layout'),
+      h('option', { value: 'add' }, `"${cur.name}" (add pages)`))
+    const name = h('input', { id: 'import-name', value: 'KIP', style: { flex: 1, minWidth: 0 } })
+    const orient = h('select', { id: 'import-orientation' }, h('option', { value: 'landscape' }, '▭ landscape'), h('option', { value: 'portrait' }, '▯ portrait'))
+    const place = h('select', { id: 'import-placement' },
+      h('option', { value: 'free' }, 'as in KIP (free)'), h('option', { value: 'grid' }, 'grid'), h('option', { value: 'stack' }, 'stack (rows)'))
+    orient.value = impLast.orientation
+    place.value = impLast.placement
+    const summary = h('p', { class: 'muted', id: 'import-summary' })
+    const details = h('details', { id: 'import-details', class: 'hidden' })
+    const opts = () => ({
+      orientation: orient.value,
+      placement: place.value,
+      dashboards: checks.map((c, i) => c.checked ? i : -1).filter(i => i >= 0),
+      into: target.value === 'add' ? cur.doc : null
+    })
+    const update = () => {
+      const adding = target.value === 'add'
+      name.disabled = adding
+      orient.disabled = adding
+      if (adding) orient.value = MDL.orientationOf(cur.doc)
+      details.classList.add('hidden')
+      go.disabled = true
+      if (!info) { summary.textContent = ''; return }
+      const r = MDL.importKip(src, opts())
+      const left = r.skipped.length ? `; ${r.skipped.length} widget${r.skipped.length > 1 ? 's' : ''} left out` : ''
+      summary.textContent = r.pages
+        ? `${r.pages} page${r.pages > 1 ? 's' : ''}, ${r.widgets} widget${r.widgets > 1 ? 's' : ''}${left}`
+        : 'Nothing to import: choose a dashboard with widgets DisplaySK can show' + (adding ? ', or the layout is full' : '') + left
+      const lines = [...r.skipped.map(s => `${s.dashboard}: ${s.widget} left out (${s.reason})`), ...r.notes]
+      if (lines.length) {
+        details.replaceChildren(h('summary', {}, 'Details'), h('ul', {}, lines.map(l => h('li', {}, l))))
+        details.classList.remove('hidden')
+      }
+      go.disabled = !r.pages
+    }
+    const show = (json, nm) => {
+      src = null; info = null; checks = []
+      dashBox.replaceChildren()
+      try {
+        info = MDL.kipInfo(json)
+        src = json
+      } catch (e) {
+        about.textContent = 'Cannot read it: ' + e.message
+        return update()
+      }
+      srcName = nm || info.source.split(' ')[0]
+      if (target.value !== 'add') name.value = srcName
+      about.textContent = `${info.source} configuration${info.version !== null ? ', version ' + info.version : ''}: ${info.dashboards.length} dashboard${info.dashboards.length === 1 ? '' : 's'}`
+      checks = info.dashboards.map(d => h('input', { type: 'checkbox', checked: d.widgets > 0, 'data-dashboard': d.name }))
+      checks.forEach(c => { c.onchange = update })
+      dashBox.replaceChildren(...info.dashboards.map((d, i) => h('label', { class: 'toggle' }, checks[i], ` ${d.name} `, h('span', { class: 'muted' }, `(${d.widgets})`))))
+      update()
+    }
+    const pick = () => {
+      fileRow.classList.toggle('hidden', source.value !== 'file')
+      if (source.value === 'file') {
+        src = null; info = null; checks = []
+        dashBox.replaceChildren()
+        about.textContent = 'Choose the file KIP or SKip downloaded (Settings → Configurations → Download).'
+        update()
+        if (file.files && file.files[0]) file.onchange()
+      } else {
+        const c = server[+source.value]
+        show(c.json, c.name)
+      }
+    }
+    file.onchange = async () => {
+      const f = file.files && file.files[0]
+      if (!f) return
+      if (f.size > 8 * 1024 * 1024) { about.textContent = 'This file is too large for a KIP configuration'; return }
+      show(await f.text(), f.name.replace(/\.json$/i, '').replace(/Config$/, ''))
+    }
+    const go = h('button', {
+      class: 'primary',
+      id: 'import-go',
+      onclick: () => {
+        const o = opts()
+        const r = MDL.importKip(src, o)
+        if (!r.pages) return
+        impLast.placement = o.placement
+        if (!o.into) impLast.orientation = o.orientation
+        try { MDL.compile(r.doc) } catch (e) { return toast('Cannot import: ' + e.message, 6000) }
+        pushUndo()
+        if (o.into) {
+          const first = cur.doc.pages.length
+          cur.doc = r.doc
+          S.pageIdx = first
+        } else {
+          const nm = name.value.trim() || srcName
+          const l = { id: layoutId(nm), name: nm, doc: r.doc }
+          S.cfg.layouts.push(l)
+          S.layoutId = l.id
+          S.pageIdx = 0
+        }
+        S.sel = { kind: 'page' }
+        close()
+        toast(`${r.pages} pages, ${r.widgets} widgets imported` + (r.skipped.length ? `, ${r.skipped.length} left out` : '') + ' - check them, then Save', 5000)
+        changed(true)
+      }
+    }, 'Import')
+    for (const el of [target, orient, place]) el.onchange = update
+    source.onchange = pick
+    box.replaceChildren(h('div', { class: 'dialog import' },
+      h('h2', {}, 'Import from KIP or SKip'),
+      h('p', { class: 'muted' }, 'Each dashboard becomes a page: numbers, gauges, switches and sliders become DisplaySK widgets on the same Signal K paths. ' +
+        (server.length ? `${server.length} configuration${server.length > 1 ? 's' : ''} saved on this server.` : 'No KIP or SKip configuration is saved on this server (they are saved there only when Signal K security is on), so choose a downloaded file.')),
+      h('div', { class: 'form' }, h('label', {}, 'From'), source),
+      fileRow,
+      about,
+      dashBox,
+      h('div', { class: 'form' },
+        h('label', {}, 'Into'), target,
+        h('label', {}, 'Name'), name,
+        h('label', {}, 'Orientation'), orient,
+        h('label', {}, 'Widgets'), place),
+      summary,
+      details,
+      h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { onclick: close }, 'Cancel'), go)))
+    box.classList.remove('hidden')
+    pick()
   }
 
   function duplicateLayout (l) {

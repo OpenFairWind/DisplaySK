@@ -3,6 +3,7 @@
 #
 #   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png,
 #                           docs/pages/<layout>/<page>{,_night}.png (full size)
+#                           (docs/pages/kip/: the sample KIP configuration as the editor imports it)
 #                           and docs/settings/*.png (the on-screen settings, from run.sh test)
 #
 # Every image is rendered by ui.c + layout.c + LVGL 9.6 in the host simulator
@@ -27,6 +28,9 @@ render() {   # $1 = example name, $2 = MDL file
 
 render portrait "$ROOT/signalk-plugin/examples/default.mdl"
 render landscape "$ROOT/signalk-plugin/examples/landscape.mdl"
+# the sample KIP configuration, imported as the editor does (KIP's places, landscape)
+node -e "const m=require('$ROOT/signalk-plugin/public/mdl.js');process.stdout.write(m.print(m.importKip(require('fs').readFileSync('$ROOT/signalk-plugin/examples/kip-config.json','utf8')).doc))" > "$TMP/kip.mdl"
+render kip "$TMP/kip.mdl"
 
 python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait.png" 640 "$TMP/portrait" day
 python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait-night.png" 640 "$TMP/portrait" night

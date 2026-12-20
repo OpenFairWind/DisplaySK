@@ -27,6 +27,7 @@ different team can build it from the description and obtain consistent behaviour
 | Web-app screenshots | `docs/screenshots/` | the e2e tests (see §3.5) |
 | Player screenshots | `docs/players/` | `players/common/test/screenshots.sh` (see §3.8) |
 | Player config schema | `docs/schemas/player-config.schema.json` | written from `player_config.c` |
+| KIP / SKip import schema | `docs/schemas/kip-import.schema.json` | written from the KIP (`mxtommy/Kip` `2a9f586`) and SKip (`halos-org/skip` `df5a4f3`, 1.6.1) sources; checks `signalk-plugin/examples/kip-config.json` |
 | Continuous integration | `.github/workflows/ci.yml` | GitHub Actions |
 
 ## 2. Computational environment
@@ -125,7 +126,10 @@ python3 docs/schemas/validate.py
 
 Compiles both example layouts and validates them, together with
 `host-test/example_layout.json`, against `layout-v2.schema.json`. It also validates every
-player config file shipped in `players/` against `player-config.schema.json`.
+player config file shipped in `players/` against `player-config.schema.json`, the sample
+KIP configuration (`signalk-plugin/examples/kip-config.json`) against
+`kip-import.schema.json`, and the layouts `MDL.importKip` makes of it (free and grid)
+against the layout schema.
 
 ### 3.4 Display figures
 
@@ -135,7 +139,8 @@ cd host-test/sim && ./figures.sh
 
 This regenerates `docs/display-portrait.png`, `docs/display-portrait-night.png`,
 `docs/display-landscape.png`, `docs/display-landscape-night.png` and every page
-in `docs/pages/`. The values are demo values (middle of each range, switches on), so
+in `docs/pages/` (`docs/pages/kip/`: the sample KIP configuration imported as the editor
+does it). The values are demo values (middle of each range, switches on), so
 the figures are identical from run to run on the same LVGL version.
 
 ### 3.5 End-to-end tests and web-app screenshots
@@ -168,6 +173,8 @@ The tests write screenshots into `test-e2e/`; the documentation uses:
 | `e2e.py` | `08_landscape_layout.png` | `screenshots/editor-landscape-layout.png` |
 | `e2e.py` | `10_generate_dialog.png` | `screenshots/editor-generate-dialog.png` |
 | `e2e.py` | `11_generated_layout.png` | `screenshots/editor-generated-layout.png` |
+| `e2e.py` | `12_import_dialog.png` | `screenshots/editor-import-dialog.png` |
+| `e2e.py` | `13_imported_layout.png` | `screenshots/editor-imported-layout.png` |
 | `e2e_remote.py` | `r1_start.png` | `screenshots/remote-displays.png` |
 | `e2e_remote.py` | `r2_edit_Anchoring.png` | `screenshots/remote-edit-scene.png` |
 | `e2e_remote.py` | `r3_anchoring.png` | `screenshots/remote-scene-applied.png` |

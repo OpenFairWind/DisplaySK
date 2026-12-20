@@ -131,7 +131,9 @@ table.grid tr.detected td { background: #2a2410; }
 
 .overlay { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; z-index: 100; }
 .dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; max-width: 440px; }
-.dialog.generate { max-width: 520px; width: 100%; }
+.dialog.generate, .dialog.import { max-width: 520px; width: 100%; }
+.dialog.import details { margin: 4px 0 10px; max-height: 160px; overflow: auto; font-size: 13px; }
+.dialog.import details ul { margin: 4px 0; padding-left: 18px; }
 .dialog .groups { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 14px; }
 .dialog .form { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
 .dialog .form select, .dialog .form input { width: 100%; box-sizing: border-box; }

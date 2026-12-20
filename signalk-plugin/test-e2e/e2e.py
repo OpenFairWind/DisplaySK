@@ -225,6 +225,84 @@ with sync_playwright() as p:
     pg.click('#save'); time.sleep(3)
     disp = {d['id']: d for d in state()['displays']}
     assert disp['mast']['layout'] == 'instruments' and disp['mast']['pages'][0]['id'] == 'nav', disp['mast']
+
+    # Import from KIP / SKip. The server serves applicationData only with security on (these tests run
+    # with it off), so security on and a KIP configuration saved there are answered here, shaped as
+    # signalk-server 2.38.0 returns them: loginStatus, and GET applicationData/<scope>/<app>/11 =
+    # { <name>: { app, dashboards, theme } } ({} when the app saved nothing).
+    import os
+    KIP = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples', 'kip-config.json')))
+    def appdata(route):
+        body = {'default': KIP} if '/global/kip/11' in route.request.url else {}
+        route.fulfill(status=200, content_type='application/json', body=json.dumps(body))
+    pg.route('**/skServer/loginStatus', lambda route: route.fulfill(status=200, content_type='application/json',
+             body=json.dumps({'status': 'loggedIn', 'readOnlyAccess': False, 'authenticationRequired': True, 'userLevel': 'admin', 'username': 'admin', 'securityWasEnabled': True})))
+    pg.route('**/signalk/v1/applicationData/**', appdata)
+    pg.click('button[data-view=layouts]')
+    pg.click('#import-open')
+    pg.wait_for_selector('#import-go')
+    opts = pg.locator('#import-source option').all_inner_texts()
+    print('import sources', opts)
+    assert opts[0] == 'KIP, global: default' and len(opts) == 2, opts
+    assert pg.inner_text('#import-info') == 'KIP configuration, version 12: 3 dashboards'
+    dash = pg.locator('#import-dashboards label').all_inner_texts()
+    assert [' '.join(d.split()) for d in dash] == ['Sailing (5)', 'Boat (7)', 'Chart (2)'], dash
+    pg.fill('#import-name', 'From KIP')
+    summary = pg.inner_text('#import-summary')
+    print('import summary', summary)
+    assert summary == '2 pages, 17 widgets; 2 widgets left out', summary
+    pg.click('#import-details summary')
+    det = pg.locator('#import-details li').all_inner_texts()
+    print('import details', det)
+    assert 'Chart: Position left out (a position has no DisplaySK widget)' in det and 'Boat: Air: unit "fahrenheit" shown as C' in det
+    pg.wait_for_selector('.toast', state='detached')   # the toast of the earlier save
+    pg.screenshot(path='12_import_dialog.png')
+    pg.click('#import-go')
+    pg.wait_for_selector('#import', state='hidden')
+    L = pg.evaluate('MDL.compile(window.__editor.cfg.layouts.find(l => l.id === "fromkip").doc).layout')
+    print('imported pages', [(p['id'], len(p['widgets'])) for p in L['pages']])
+    assert (L['w'], L['h']) == (1280, 720) and [p['id'] for p in L['pages']] == ['sailing', 'boat']
+    sog = next(w for w in L['pages'][0]['widgets'] if w['id'] == 'sog')
+    assert (sog['x'], sog['y'], sog['w'], sog['h'], sog['unit']) == (4, 44, 312, 219, 'kn'), sog
+    pg.wait_for_selector('.w[data-id="sog"]')
+    time.sleep(5.2)                         # live values; the toast goes away
+    pg.screenshot(path='13_imported_layout.png')
+    # a downloaded file, added to the same layout as a grid; only the Boat dashboard
+    pg.click('#import-open')
+    pg.select_option('#import-source', 'file')
+    assert pg.is_visible('#import-file')
+    pg.set_input_files('#import-file', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples', 'kip-config.json'))
+    pg.wait_for_selector('#import-dashboards input')
+    pg.select_option('#import-target', 'add')
+    assert pg.is_disabled('#import-orientation')
+    assert pg.input_value('#import-placement') == 'free', 'the dialog keeps the last choices'
+    pg.select_option('#import-placement', 'grid')
+    pg.uncheck('#import-dashboards input[data-dashboard="Sailing"]')
+    assert pg.inner_text('#import-summary') == '1 page, 9 widgets; 2 widgets left out', pg.inner_text('#import-summary')
+    pg.click('#import-go')
+    L2 = pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "fromkip").doc.pages')
+    assert [(p['id'], p['layout']) for p in L2] == [('sailing', {'mode': 'free'}), ('boat', {'mode': 'free'}), ('boat2', {'mode': 'grid', 'size': '3x3'})], [(p['id'], p['layout']) for p in L2]
+    pg.click('#undo')
+    assert len(pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "fromkip").doc.pages')) == 2
+    # not a KIP file: refused with the reason, nothing to import
+    pg.click('#import-open')
+    pg.select_option('#import-source', 'file')
+    pg.set_input_files('#import-file', files=[{'name': 'other.json', 'mimeType': 'application/json', 'buffer': b'{"pages": []}'}])
+    pg.wait_for_function('document.getElementById("import-info").textContent.startsWith("Cannot read it")')
+    assert pg.is_disabled('#import-go')
+    pg.click('#import .dialog button:text-is("Cancel")')
+    # the real server (security off): no configurations listed, applicationData never asked
+    pg.unroute('**/skServer/loginStatus'); pg.unroute('**/signalk/v1/applicationData/**')
+    asked = []
+    pg.on('request', lambda r: asked.append(r.url) if 'applicationData' in r.url else None)
+    pg.click('#import-open')
+    pg.wait_for_selector('#import-file')
+    assert pg.locator('#import-source option').all_inner_texts() == ['a file (KipConfig.json, SkipConfig.json)…']
+    assert 'No KIP or SKip configuration is saved on this server' in pg.inner_text('#import .dialog p.muted >> nth=0')
+    assert asked == [], asked
+    pg.click('#import .dialog button:text-is("Cancel")')
+    pg.click('#save'); time.sleep(2)
+    assert any(l['id'] == 'fromkip' for l in state()['config']['layouts']), 'imported layout saved'
     b.close()
 
 print('JS errors:', errors)

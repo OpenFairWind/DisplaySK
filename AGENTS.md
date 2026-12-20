@@ -20,7 +20,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `sk_url.c` server address and display id typed on the screen (portable), `net.c`, `touch.c`, `hid_touch_desc.c` and `hid_boot.c` (portable) |
 | `firmware/profiles/` | Board profiles `olimex_p4_pc`, `olimex_p4_pc_c6`, `waveshare_p4_module_devkit`; chip revisions. `firmware/coprocessor/`: C6 ESP-Hosted slave (config, reset handler, prepare script) |
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
-| `signalk-plugin/public/mdl.js` | MDL compiler and the editor's page generator (`generate`), **UMD**: loaded by Node, the browser and the simulator build |
+| `signalk-plugin/public/mdl.js` | MDL compiler, the editor's page generator (`generate`) and KIP/SKip importer (`importKip`), **UMD**: loaded by Node, the browser and the simulator build |
 | `signalk-plugin/public/` | Layout editor web app |
 | `signalk-remote/public/` | DisplaySK Remote web app |
 | `players/` | DisplaySK players for Raspberry Pi (64- and 32-bit), Linux, Windows and macOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); SDL, DRM/KMS and fbdev back ends (`players/README.md`, design in `docs/players.md`) |
@@ -88,7 +88,7 @@ Pass `SK_PORT` if port 3000 is busy.
     changes, and run at least one player (`players/common/test/smoke.sh`); CI builds the others.
 12. **The documentation stays aligned with the firmware and the players**, in the same change as the code:
     the text (README.md, MDL.md, `signalk-remote/README.md`, `players/README.md`, `docs/*.md`, CLAUDE.md, this file),
-    the schemas (`docs/schemas/layout-v2`, `signalk-paths` and `player-config` `.schema.json`, checked by
+    the schemas (`docs/schemas/layout-v2`, `signalk-paths`, `player-config` and `kip-import` `.schema.json`, checked by
     `docs/schemas/validate.py`), the figures (`docs/display-*.png`, `docs/pages/`, `docs/settings/`: `host-test/sim/figures.sh`)
     and the screenshots (`docs/screenshots/`: the e2e tests; `docs/players/`: `players/common/test/screenshots.sh`).
     A change that adds or alters a path, a JSON field, a setting or something on screen regenerates the
