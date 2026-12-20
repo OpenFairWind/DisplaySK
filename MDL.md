@@ -15,7 +15,8 @@ You can edit a layout in two ways:
 
 To start from your boat's data, use **⚡ From Signal K** in the editor: it writes the pages and
 widgets (plain MDL, `layout grid` or `stack`) for the Signal K paths your server has. In code,
-`MDL.generate(paths, { orientation, style, perPage, groups, into })` in `public/mdl.js` does the same.
+`MDL.generate(paths, { orientation, style, perPage, groups, into })` in `public/mdl.js` does the same;
+`MDL.defaultGroups(MDL.suggest(paths), { perPage })` names the groups that fit in the 16 pages.
 
 To start from the dashboards you already have in KIP or SKip, use **⇪ KIP / SKip**: each
 dashboard becomes a page (plain MDL, `layout free` with KIP's places, or `grid` / `stack`),

@@ -5,6 +5,17 @@ BASE = 'http://localhost:' + __import__('os').environ.get('SK_PORT', '3000')
 def state():
     return json.load(urllib.request.urlopen(BASE + '/plugins/displaysk-editor/api/state'))
 
+def bbox(loc):
+    # bounding_box() does not wait and gives None while the preview is redrawn (after each
+    # change, and on live values): wait for the element and retry until it is measured
+    for _ in range(50):
+        loc.wait_for(state='visible')
+        b = loc.bounding_box()
+        if b:
+            return b
+        time.sleep(0.1)
+    raise AssertionError('no bounding box for ' + str(loc))
+
 errors = []
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME') or None, args=['--no-sandbox'])
@@ -24,14 +35,14 @@ with sync_playwright() as p:
     # wind page (free layout): drag the dial, resize it
     pg.click('#sidebar .list >> nth=1 >> li >> nth=1')
     pg.wait_for_selector('.w[data-id="awa"]')
-    box = pg.locator('.w[data-id="awa"]').bounding_box()
+    box = bbox(pg.locator('.w[data-id="awa"]'))
     pg.mouse.move(box['x'] + 60, box['y'] + 60); pg.mouse.down()
     pg.mouse.move(box['x'] + 80, box['y'] + 100, steps=8); pg.mouse.up()
     S = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
     print('dial after drag', S['x'], S['y'])
     assert (S['x'], S['y']) != ('60', '70')
     hl = pg.locator('.w[data-id="awa"] .handle'); hl.wait_for(state='visible')
-    handle = hl.bounding_box()
+    handle = bbox(hl)
     pg.mouse.move(handle['x'] + 5, handle['y'] + 5); pg.mouse.down()
     pg.mouse.move(handle['x'] - 40, handle['y'] - 40, steps=6); pg.mouse.up()
     S = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[1].widgets[0].attrs')
@@ -68,7 +79,7 @@ with sync_playwright() as p:
     # bounding_box() does not wait, and the canvas is redrawn after each change: wait first
     w2, w1 = pg.locator('.w[data-id="button2"]'), pg.locator('.w[data-id="button"]')
     w2.wait_for(state='visible'); w1.wait_for(state='visible')
-    a = w2.bounding_box(); bb = w1.bounding_box()
+    a = bbox(w2); bb = bbox(w1)
     pg.mouse.move(a['x'] + 30, a['y'] + 30); pg.mouse.down()
     pg.mouse.move(bb['x'] + 30, bb['y'] + 30, steps=10); pg.mouse.up()
     order = pg.evaluate('window.__editor.cfg.layouts[0].doc.pages[2].widgets.map(w=>w.id)')

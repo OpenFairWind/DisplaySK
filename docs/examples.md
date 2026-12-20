@@ -119,7 +119,9 @@ waiting to be added. The page column controls each display live.*
 ![Editor: Generate from Signal K dialog](screenshots/editor-generate-dialog.png)
 
 *Figure 10. **⚡ From Signal K** reads the values the server has (here the sample NMEA
-data) and offers one page per group: Navigation, Wind, Depth, Performance… The group
+data) and offers one page per group: Navigation, Wind, Depth, Performance… (on a boat with
+more sensors, also Course, Batteries, Tanks, Tide, Solar, Cabin…, with a page per battery or
+panel). The groups ticked at first are those that fit in the display's 16 pages. The group
 boxes, the target (a new layout, or more pages in the current one), the orientation, grid
 or stack, and the number of widgets per page decide what is generated.*
 
