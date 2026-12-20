@@ -11,8 +11,9 @@
  *    long press = previous page;
  *  - boot-protocol mice (relative X/Y) drive a second LVGL pointer with an
  *    on-screen cursor, hidden while the mouse is idle;
- *  - boot-protocol keyboards type into the Settings text fields; outside
- *    Settings, arrows and Page Up/Down change pages.
+ *  - boot-protocol keyboards drive the whole UI without touch (ui_key():
+ *    F2 = Settings, arrows = pages, Enter/Space = focus the page's buttons
+ *    and sliders) and type into the Settings text fields.
  */
 #include "touch.h"
 
@@ -29,6 +30,7 @@
 #include "hid_boot.h"
 #include "hid_touch_desc.h"
 #include "settings_ui.h"
+#include "ui.h"
 #include "sk_client.h"
 #include "usb/hid_host.h"
 #include "usb/usb_host.h"
@@ -325,9 +327,7 @@ static void key_timer_cb(lv_timer_t *t)
     (void)t;
     uint32_t k;
     while (xQueueReceive(s_key_q, &k, 0) == pdTRUE) {
-        if (settings_ui_key(k)) continue;
-        if (k == HK_RIGHT || k == HK_PGDN || k == HK_DOWN || k == ' ') sk_client_page_step(+1);
-        else if (k == HK_LEFT || k == HK_PGUP || k == HK_UP) sk_client_page_step(-1);
+        ui_key(k);   /* Settings when open, else the pages (ui.c) */
     }
 }
 

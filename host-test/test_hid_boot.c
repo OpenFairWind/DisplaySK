@@ -58,7 +58,7 @@ int main(void)
     struct { uint8_t code; uint32_t want; } sp[] = {
         { 0x28, HK_ENTER }, { 0x58, HK_ENTER }, { 0x29, HK_ESC }, { 0x2a, HK_BACKSPACE },
         { 0x2b, HK_NEXT }, { 0x2c, ' ' }, { 0x4f, HK_RIGHT }, { 0x50, HK_LEFT },
-        { 0x51, HK_DOWN }, { 0x52, HK_UP }, { 0x4b, HK_PGUP }, { 0x4e, HK_PGDN },
+        { 0x51, HK_DOWN }, { 0x52, HK_UP }, { 0x4b, HK_PGUP }, { 0x4e, HK_PGDN }, { 0x3b, HK_F2 },
         { 0x4c, HK_DEL }, { 0x4a, HK_HOME }, { 0x4d, HK_END }, { 0x38, '/' }, { 0x2d, '-' },
     };
     for (size_t i = 0; i < sizeof sp / sizeof sp[0]; i++) {

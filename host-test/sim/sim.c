@@ -221,6 +221,28 @@ static void tap_title(int ms)
     tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, ms);
 }
 
+/* The object with the keyboard frame (an outline), or NULL. */
+static lv_obj_t *framed_in(lv_obj_t *o)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_get_style_outline_width(o, LV_PART_MAIN) > 0 && !lv_obj_check_type(o, &lv_keyboard_class)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *f = framed_in(lv_obj_get_child(o, i));
+        if (f) return f;
+    }
+    return NULL;
+}
+static lv_obj_t *framed(void) { return framed_in(lv_screen_active()); }
+static int framed_is_widget(int wi)   /* the frame is on layout widget wi */
+{
+    lv_obj_t *f = framed();
+    if (!f) return 0;
+    lv_area_t a;
+    lv_obj_get_coords(f, &a);
+    int cx = g_layout->wd[wi].x + g_layout->wd[wi].w / 2, cy = g_layout->wd[wi].y + g_layout->wd[wi].h / 2;
+    return a.x1 <= cx && cx <= a.x2 && a.y1 <= cy && cy <= a.y2;
+}
+static int framed_has_text(const char *t) { lv_obj_t *f = framed(); return f && find_text(f, t); }
 static int has_event(const char *e) { for (int i = 0; i < nev; i++) if (!strcmp(events[i], e)) return 1; return 0; }
 static void setv(const char *p, double v) { layout_set_path(g_layout, p, V_NUM, v, NULL, sim_now_us / 1000); }
 static void setb(const char *p, int v) { layout_set_path(g_layout, p, V_BOOL, v, NULL, sim_now_us / 1000); }
@@ -608,6 +630,137 @@ int main(int argc, char **argv)
         sim_auth = SK_AUTH_GRANTED;
         run(1100);
         assert(strstr(lv_label_get_text(il), g_layout->pages[g_layout->current].title));   /* back to the page title */
+    }
+
+    printf("keyboard only: arrows page, Enter frames the active widgets, a slider by keys\n");
+    {
+        g_layout->current = 0;
+        run(300);
+        assert(!ui_key('x'));                          /* a key nobody uses */
+        assert(ui_key(HK_RIGHT) && g_layout->current == 1 && last_page_sent == 1);
+        assert(ui_key(HK_DOWN) && g_layout->current == 2);
+        assert(ui_key(HK_LEFT) && g_layout->current == 1);
+        assert(ui_key(HK_PGUP) && g_layout->current == 0);
+        assert(ui_key(HK_UP) && g_layout->current == 3);   /* wraps, as a swipe does */
+        run(300);
+        assert(ui_key(HK_ENTER) && g_layout->current == 3);   /* frames, does not page */
+        int ni = widget_center("navl", &x, &y);
+        assert(framed_is_widget(ni));                  /* the top-left active widget */
+        save("keys_focus.ppm");
+        nev = 0;
+        assert(ui_key(' '));
+        assert(has_event("boat/navl/click") && g_layout->current == 3);
+        lv_obj_t *f0 = framed();
+        assert(ui_key(HK_RIGHT));
+        assert(framed() && framed() != f0);            /* moved to a neighbour */
+        assert(ui_key(HK_LEFT) && framed() == f0);
+        int di = widget_center("dim", &x, &y);
+        for (int k = 0; k < 8 && !framed_is_widget(di); k++) ui_key(HK_DOWN);
+        assert(framed_is_widget(di));
+        assert(g_layout->current == 3);                /* arrows move the frame, not the page */
+        lv_obj_t *sl = find_type(framed(), &lv_slider_class);
+        assert(sl);
+        int32_t v0 = lv_slider_get_value(sl);
+        if (v0 > 800) { ui_key(HK_ENTER); for (int k = 0; k < 10; k++) ui_key(HK_LEFT); ui_key(HK_ESC); }
+        v0 = lv_slider_get_value(sl);                 /* Esc put it back */
+        nev = 0;
+        assert(ui_key(HK_ENTER));                      /* start sliding */
+        ui_key(HK_RIGHT); ui_key(HK_UP);
+        assert(lv_slider_get_value(sl) == v0 + 100 && nev == 0);
+        run(300);                                      /* Signal K values do not move it meanwhile */
+        assert(lv_slider_get_value(sl) == v0 + 100);
+        save("keys_slide.ppm");
+        assert(ui_key(HK_ESC));                        /* abandon: back to where it was, no event */
+        assert(lv_slider_get_value(sl) == v0 && nev == 0 && framed_is_widget(di));
+        ui_key(HK_ENTER);
+        ui_key(HK_RIGHT); ui_key(HK_RIGHT); ui_key(HK_RIGHT);
+        assert(ui_key(' '));                           /* keep it: press, release, change */
+        int found = 0;
+        for (int i = 0; i < nev; i++) {
+            double v;
+            if (sscanf(events[i], "boat/dim/change=%lf", &v) == 1) { found = 1; assert(fabs(v - (v0 + 150) / 1000.0) < 0.01); }
+        }
+        assert(found);
+        int bi = widget_center("back", &x, &y);
+        for (int k = 0; k < 8 && !framed_is_widget(bi); k++) ui_key(HK_DOWN);
+        for (int k = 0; k < 8 && !framed_is_widget(bi); k++) ui_key(HK_NEXT);
+        assert(framed_is_widget(bi));
+        assert(ui_key(HK_ENTER) && g_layout->current == 0);   /* goto=sail; Sail has nothing active */
+        run(300);
+        assert(!framed());
+        assert(ui_key(HK_RIGHT) && g_layout->current == 1);   /* out of focus mode: pages again */
+        assert(ui_key(HK_PGUP) && g_layout->current == 0);
+        ui_key(HK_PGUP);
+        assert(g_layout->current == 3);
+        run(300);                                      /* the page slides in */
+        assert(ui_key(HK_ENTER) && framed());
+        assert(ui_key(HK_ESC) && !framed());           /* Esc leaves focus mode */
+        assert(ui_key(HK_LEFT) && g_layout->current == 2);
+        ui_key(HK_RIGHT);                              /* in the same batch: back during the slide */
+        run(400);
+        assert(g_layout->current == 3 && find_text(lv_screen_active(), "NAV"));   /* the page shown is page 3 */
+        assert(ui_key(HK_ENTER) && framed());
+        g_layout->current = 0;                         /* page change from Signal K: the frame follows */
+        run(300);
+        assert(!framed());
+        assert(ui_key(HK_RIGHT) && g_layout->current == 1);
+    }
+
+    printf("keyboard only: F2 opens Settings, arrows/Enter/Esc, Settings turn landscape and back\n");
+    {
+        int keep_set = nset;
+        assert(ui_key(HK_F2) && settings_ui_is_open());
+        run(1800);
+        assert(!framed());                             /* no frame until a key moves it */
+        assert(ui_key(HK_DOWN) && framed_has_text("Marina Guest"));   /* the first network */
+        assert(ui_key(HK_DOWN) && framed_has_text("Mast-Lab"));
+        assert(ui_key(HK_UP) && framed_has_text("Marina Guest"));
+        ui_key(HK_DOWN);
+        assert(ui_key(HK_ENTER) && find_text(lv_screen_active(), "Join Mast-Lab"));
+        lv_obj_t *pw = framed();                       /* the password field */
+        assert(pw && lv_obj_check_type(pw, &lv_textarea_class) && lv_textarea_get_password_mode(pw));
+        for (const char *c = "fair winds"; *c; c++) ui_key((uint32_t)*c);   /* Space types */
+        assert(!strcmp(lv_textarea_get_text(pw), "fair winds"));
+        assert(ui_key(HK_LEFT) && framed() == pw);     /* Left/Right: the cursor */
+        assert(ui_key(HK_UP) && framed() != pw && lv_obj_check_type(framed(), &lv_button_class));
+        assert(ui_key('!') && framed() == pw);         /* typing goes back to the field */
+        assert(!strcmp(lv_textarea_get_text(pw), "fair windr!s") || !strcmp(lv_textarea_get_text(pw), "fair wind!s"));
+        assert(ui_key(HK_ESC) && !find_text(lv_screen_active(), "Join Mast-Lab") && nset == keep_set);   /* back */
+        assert(settings_ui_is_open() && framed_has_text("Marina Guest"));
+        assert(ui_key(HK_DOWN) && ui_key(' ') && find_text(lv_screen_active(), "Join Mast-Lab"));
+        lv_textarea_set_text(framed(), "");
+        for (const char *c = "fair-winds-2026"; *c; c++) ui_key((uint32_t)*c);
+        assert(ui_key(HK_ENTER) && nset == keep_set + 1 && !strcmp(set_pass, "fair-winds-2026"));
+        run(600);
+        nset = keep_set;                               /* the scenarios below count joins from here */
+
+        assert(LW == 720 && LH == 1280);               /* the pages are portrait */
+        lv_obj_t *rb = NULL;
+        for (int k = 0; k < 40 && !(rb = framed_has_text(LV_SYMBOL_LOOP " Landscape") ? framed() : NULL); k++) ui_key(HK_NEXT);
+        assert(rb);
+        assert(ui_key(HK_ENTER) && LW == 1280 && LH == 720 && settings_ui_is_open());
+        assert(framed_has_text(LV_SYMBOL_LOOP " Portrait"));
+        run(300);
+        {   /* the whole view fits in landscape */
+            lv_area_t a;
+            lv_obj_get_coords(find_text(lv_screen_active(), "Other network"), &a);
+            assert(a.y2 < LH && a.x2 < LW);
+        }
+        save("settings_turned.ppm");
+        assert(ui_key(' ') && LW == 720 && LH == 1280); /* and back */
+        assert(ui_key(' ') && LW == 1280);
+        assert(lv_display_get_rotation(disp) == LV_DISPLAY_ROTATION_0);
+        assert(ui_key(HK_ESC) && !settings_ui_is_open());
+        run(300);
+        assert(lv_display_get_rotation(disp) == LV_DISPLAY_ROTATION_90 && LW == 720);   /* the pages' own */
+        assert(g_layout->current == 1);
+        assert(ui_key(HK_F2) && settings_ui_is_open());
+        assert(ui_key(HK_F2) && !settings_ui_is_open());   /* F2 closes too */
+        run(300);
+        tap_title(80);                                  /* a turned Settings is not remembered */
+        assert(settings_ui_is_open() && LW == 720);
+        assert(ui_key(HK_ESC) && !settings_ui_is_open());
+        run(300);
     }
 
     printf("portrait, mounted upside down (rot 270): touch still lands on the right widget\n");

@@ -13,6 +13,7 @@ enum {
     HK_PREV = 11, HK_UP = 17, HK_DOWN = 18, HK_RIGHT = 19, HK_LEFT = 20,
     HK_ESC = 27, HK_DEL = 127,
     HK_PGUP = 0x100, HK_PGDN = 0x101,   /* not LVGL keys: page changes */
+    HK_F2 = 0x102,                      /* not an LVGL key: Settings */
 };
 
 /* Boot keyboard report: [modifiers, reserved, key1..key6]. Writes the keys

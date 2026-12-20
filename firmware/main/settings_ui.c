@@ -9,12 +9,19 @@
  *                for networks where mDNS does not find it; "Automatic" goes
  *                back to mDNS
  *
+ * Keyboard (no touch needed): the arrows move a frame between the buttons and
+ * text fields (Left/Right move the cursor inside a text field), Enter or Space
+ * presses the framed button, Esc goes back (closes from the main view), F2
+ * closes. A Portrait/Landscape button turns Settings only; the pages keep
+ * their own orientation, restored on close.
+ *
  * The screen is built on open and deleted on close. ui.c stops refreshing the
  * pages while it is open. Everything here runs in the LVGL task; net.c does
  * the slow work (scan, connect) in its own task, so nothing here blocks.
  */
 #include "settings_ui.h"
 #include "hid_boot.h"
+#include "keynav.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -32,11 +39,17 @@
 #ifndef CONFIG_MAST_DISPLAY_ID
 #define CONFIG_MAST_DISPLAY_ID "sim"
 #endif
+/* as in ui.c apply_rotation(): panels whose native orientation is portrait */
+#ifndef CONFIG_MAST_ROTATION_OFFSET
+#define CONFIG_MAST_ROTATION_OFFSET 0
+#endif
 
 #define IDLE_CLOSE_MS 120000   /* never leave the display stuck on settings */
 #define SCAN_TIMEOUT_MS 15000
 #define MAX_APS 16
 #define BTN_H 76               /* touch targets for wet fingers and gloves */
+#define FOCUS_W 5              /* keyboard frame, drawn inside the object */
+#define MAX_FOCUS 48
 
 static settings_colors_t C;
 static void (*s_on_close)(void);
@@ -50,6 +63,10 @@ static net_ap_t s_aps[MAX_APS];
 static bool s_scanning;
 static uint32_t s_scan_t0;
 static char s_sel[NET_SSID_MAX];   /* network being joined; "" = name typed by hand */
+static lv_obj_t *s_focus;          /* keyboard frame; NULL until a key moves it */
+static bool s_kbd;                 /* a key was used since Settings opened */
+static lv_obj_t *s_rot_btn;
+static lv_display_rotation_t s_rot0;   /* the pages' rotation, restored on close */
 
 static lv_color_t c(uint32_t rgb) { return lv_color_hex(rgb); }
 
@@ -124,6 +141,142 @@ static lv_obj_t *mk_textarea(lv_obj_t *parent, const char *placeholder, int max)
     lv_obj_set_style_border_width(t, 3, 0);
     lv_obj_set_width(t, lv_pct(100));
     return t;
+}
+
+/* ------------------------------------------------------ keyboard focus -- */
+
+static bool shown(lv_obj_t *o)
+{
+    for (; o; o = lv_obj_get_parent(o)) if (lv_obj_is_hidden(o)) return false;
+    return true;
+}
+
+static void focus_set(lv_obj_t *o)
+{
+    if (o == s_focus) return;
+    if (s_focus) {
+        lv_obj_set_style_outline_width(s_focus, 0, 0);
+        lv_obj_set_style_outline_pad(s_focus, 0, 0);
+    }
+    s_focus = o;
+    if (!o) return;
+    lv_obj_set_style_outline_width(o, FOCUS_W, 0);
+    lv_obj_set_style_outline_pad(o, -FOCUS_W, 0);   /* inside: the scrolling list does not clip it */
+    lv_obj_set_style_outline_color(o, c(C.accent), 0);
+    lv_obj_set_style_outline_opa(o, LV_OPA_COVER, 0);
+    if (lv_obj_check_type(o, &lv_textarea_class)) {
+        /* the on-screen keyboard and the typed keys go to it */
+        lv_obj_t *kb = lv_obj_get_parent(o) == s_srv_view ? s_srv_kb : s_kb;
+        lv_obj_t *old = lv_keyboard_get_textarea(kb);
+        if (old && old != o) lv_obj_remove_state(old, LV_STATE_FOCUSED);
+        lv_obj_add_state(o, LV_STATE_FOCUSED);
+        lv_keyboard_set_textarea(kb, o);
+    }
+    lv_obj_scroll_to_view(o, LV_ANIM_OFF);
+}
+
+/* Buttons, text fields and check boxes of a view, in tree order. */
+static int collect(lv_obj_t *o, lv_obj_t **out, int n)
+{
+    uint32_t cnt = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < cnt && n < MAX_FOCUS; i++) {
+        lv_obj_t *ch = lv_obj_get_child(o, i);
+        if (lv_obj_is_hidden(ch)) continue;
+        if (lv_obj_check_type(ch, &lv_button_class) || lv_obj_check_type(ch, &lv_textarea_class)
+            || lv_obj_check_type(ch, &lv_checkbox_class)) {
+            out[n++] = ch;
+        } else if (!lv_obj_check_type(ch, &lv_keyboard_class)) {
+            n = collect(ch, out, n);
+        }
+    }
+    return n;
+}
+
+static lv_obj_t *cur_view(void)
+{
+    return !lv_obj_is_hidden(s_conn_view) ? s_conn_view : !lv_obj_is_hidden(s_srv_view) ? s_srv_view : s_list_view;
+}
+
+/* Where the frame starts in a view: the text field to type in, else the first
+   network (never Forget, which Enter would trigger at once). */
+static lv_obj_t *focus_default(void)
+{
+    lv_obj_t *v = cur_view();
+    if (v == s_conn_view) return !lv_obj_is_hidden(s_ssid_ta) ? s_ssid_ta : s_pass_ta;
+    if (v == s_srv_view) return s_srv_ta;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(s_list); i++) {
+        lv_obj_t *ch = lv_obj_get_child(s_list, i);
+        if (lv_obj_check_type(ch, &lv_button_class)) return ch;
+    }
+    return shown(s_scan_btn) ? s_scan_btn : NULL;
+}
+
+static void focus_move(kn_dir_t dir)
+{
+    lv_obj_t *objs[MAX_FOCUS];
+    kn_rect_t r[MAX_FOCUS];
+    lv_obj_update_layout(s_scr);
+    int n = collect(cur_view(), objs, 0), cur = -1;
+    for (int i = 0; i < n; i++) {
+        lv_area_t a;
+        lv_obj_get_coords(objs[i], &a);
+        r[i] = (kn_rect_t){ a.x1, a.y1, a.x2, a.y2 };
+        if (objs[i] == s_focus) cur = i;
+    }
+    if (cur < 0) { focus_set(focus_default()); return; }
+    int k = keynav_move(r, n, cur, dir);
+    if (k >= 0) focus_set(objs[k]);
+}
+
+static void focus_tab(int d)
+{
+    lv_obj_t *objs[MAX_FOCUS];
+    int n = collect(cur_view(), objs, 0), cur = -1;
+    if (n == 0) return;
+    for (int i = 0; i < n; i++) if (objs[i] == s_focus) cur = i;
+    focus_set(cur < 0 ? focus_default() : objs[((cur + d) % n + n) % n]);
+}
+
+/* A view was shown: frame its default object if the keyboard is in use. */
+static void focus_view_changed(void)
+{
+    focus_set(NULL);
+    if (s_kbd) focus_set(focus_default());
+}
+
+/* --------------------------------------------------- orientation -- */
+
+static int rot_deg(lv_display_rotation_t r)
+{
+    return r == LV_DISPLAY_ROTATION_90 ? 90 : r == LV_DISPLAY_ROTATION_180 ? 180
+         : r == LV_DISPLAY_ROTATION_270 ? 270 : 0;
+}
+
+static lv_display_rotation_t deg_rot(int d)
+{
+    return d == 90 ? LV_DISPLAY_ROTATION_90 : d == 180 ? LV_DISPLAY_ROTATION_180
+         : d == 270 ? LV_DISPLAY_ROTATION_270 : LV_DISPLAY_ROTATION_0;
+}
+
+static void update_rot_btn(void)
+{
+    lv_display_t *d = lv_obj_get_display(s_scr);
+    bool land = lv_display_get_horizontal_resolution(d) >= lv_display_get_vertical_resolution(d);
+    lv_label_set_text(lv_obj_get_child(s_rot_btn, 0), land ? LV_SYMBOL_LOOP " Portrait" : LV_SYMBOL_LOOP " Landscape");
+}
+
+/* Portrait <-> landscape for Settings only, keeping the side the layout's
+   rotation puts down (index.js rotOf(): landscape 0, portrait 90, flipped +180). */
+static void rot_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_display_t *d = lv_obj_get_display(s_scr);
+    int off = ((CONFIG_MAST_ROTATION_OFFSET % 360) + 360) % 360;
+    int lr = (rot_deg(lv_display_get_rotation(d)) - off + 360) % 360;
+    lr = (lr == 0 || lr == 180) ? lr + 90 : lr - 90;
+    lv_display_set_rotation(d, deg_rot((lr + off) % 360));
+    update_rot_btn();
+    if (s_focus) lv_obj_scroll_to_view(s_focus, LV_ANIM_OFF);
 }
 
 /* --------------------------------------------------------- list view -- */
@@ -217,6 +370,8 @@ static void list_text(const lv_font_t *f, const char *txt)
 
 static void fill_list(int n)
 {
+    bool framed = s_focus && lv_obj_get_parent(s_focus) == s_list;
+    if (framed) focus_set(NULL);   /* the rows are deleted */
     lv_obj_clean(s_list);
     if (n < 0) {
         list_text(&lv_font_montserrat_28, "Scanning ...");
@@ -229,6 +384,7 @@ static void fill_list(int n)
     }
     if (n == 0) list_text(&lv_font_montserrat_20, "No networks found (2.4 GHz only)");
     list_button(LV_SYMBOL_EDIT, "Other network ...", NULL, -1);
+    if (framed) focus_set(focus_default());
 }
 
 static void start_scan(void)
@@ -250,6 +406,7 @@ static void show_list(void)
     lv_obj_set_hidden(s_list_view, false);
     lv_textarea_set_text(s_pass_ta, "");   /* do not keep the password around */
     update_status();
+    focus_view_changed();
 }
 
 /* ------------------------------------------------------ connect view -- */
@@ -298,6 +455,7 @@ static void open_connect(const char *ssid)
     lv_obj_remove_state(s_sel[0] ? s_ssid_ta : s_pass_ta, LV_STATE_FOCUSED);
     lv_obj_set_hidden(s_list_view, true);
     lv_obj_set_hidden(s_conn_view, false);
+    focus_view_changed();
 }
 
 /* ------------------------------------------------------- server view -- */
@@ -314,6 +472,7 @@ static void open_server(void)
     lv_obj_add_state(s_srv_ta, LV_STATE_FOCUSED);
     lv_obj_set_hidden(s_list_view, true);
     lv_obj_set_hidden(s_srv_view, false);
+    focus_view_changed();
 }
 
 static void save_server(const char *text)
@@ -336,6 +495,10 @@ static void close_settings(void)
     lv_obj_t *scr = s_scr;
     s_scr = NULL;
     s_scanning = false;
+    s_focus = NULL;
+    s_kbd = false;
+    lv_display_t *d = lv_obj_get_display(scr);
+    if (lv_display_get_rotation(d) != s_rot0) lv_display_set_rotation(d, s_rot0);   /* the pages' own */
     if (s_on_close) s_on_close();   /* loads the page screen */
     lv_obj_delete_async(scr);
 }
@@ -395,6 +558,7 @@ static void ta_cb(lv_event_t *e)
         return;
     }
     lv_keyboard_set_textarea(s_kb, lv_event_get_target(e));
+    if (s_focus) focus_set(lv_event_get_target(e));
 }
 
 static void kb_cb(lv_event_t *e)
@@ -405,6 +569,7 @@ static void kb_cb(lv_event_t *e)
         lv_obj_remove_state(s_ssid_ta, LV_STATE_FOCUSED);
         lv_obj_add_state(s_pass_ta, LV_STATE_FOCUSED);
         lv_keyboard_set_textarea(s_kb, s_pass_ta);
+        if (s_focus) focus_set(s_pass_ta);
     } else if (code == LV_EVENT_READY) {
         do_connect();
     }
@@ -446,6 +611,9 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     C = *colors;
     s_on_close = on_close;
     s_scanning = false;
+    s_focus = NULL;
+    s_kbd = false;
+    s_rot0 = lv_display_get_rotation(lv_display_get_default());
 
     s_scr = lv_obj_create(NULL);
     lv_obj_remove_style_all(s_scr);
@@ -456,11 +624,17 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     /* list view */
     s_list_view = mk_view(s_scr, 24);
     lv_obj_t *r = mk_row(s_list_view);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW_WRAP);   /* portrait: the buttons go under the title */
+    lv_obj_set_style_pad_row(r, 12, 0);
     lv_obj_t *title = mk_label(r, &lv_font_montserrat_40, C.fg, "Settings");
     lv_obj_set_flex_grow(title, 1);
-    /* in the header, so that it never takes height from the list */
-    s_forget = mk_btn(r, LV_SYMBOL_TRASH " Forget", forget_cb, NULL);
-    mk_btn(r, "Close", close_cb, NULL);
+    lv_obj_set_style_min_width(title, 200, 0);        /* a growing item gets no width of its own */
+    /* in the header, so that they never take height from the list */
+    lv_obj_t *btns = mk_row(r);
+    lv_obj_set_width(btns, LV_SIZE_CONTENT);
+    s_forget = mk_btn(btns, LV_SYMBOL_TRASH " Forget", forget_cb, NULL);
+    s_rot_btn = mk_btn(btns, "", rot_cb, NULL);
+    mk_btn(btns, "Close", close_cb, NULL);
     s_wifi_lbl = mk_label(s_list_view, &lv_font_montserrat_28, C.fg, "");
     lv_obj_set_width(s_wifi_lbl, lv_pct(100));
     lv_label_set_long_mode(s_wifi_lbl, LV_LABEL_LONG_MODE_WRAP);
@@ -551,40 +725,89 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
 
     s_timer = lv_timer_create(tick_cb, 500, NULL);
     lv_screen_load(s_scr);
+    update_rot_btn();
     update_status();
     start_scan();
+}
+
+/* Enter or Space on a framed button or check box: what a tap does. */
+static void press(lv_obj_t *o)
+{
+    if (lv_obj_check_type(o, &lv_checkbox_class)) {
+        if (lv_obj_has_state(o, LV_STATE_CHECKED)) lv_obj_remove_state(o, LV_STATE_CHECKED);
+        else lv_obj_add_state(o, LV_STATE_CHECKED);
+        lv_obj_send_event(o, LV_EVENT_VALUE_CHANGED, NULL);
+        return;
+    }
+    lv_obj_send_event(o, LV_EVENT_CLICKED, NULL);   /* may change the view, or close */
 }
 
 bool settings_ui_key(uint32_t key)
 {
     if (!s_scr) return false;
     lv_display_trigger_activity(NULL);   /* typing counts as use: no idle close */
-    lv_obj_t *kb = !lv_obj_is_hidden(s_conn_view) ? s_kb
-                 : !lv_obj_is_hidden(s_srv_view) ? s_srv_kb : NULL;
-    if (!kb) {
-        if (key == HK_ESC) close_settings();
+    s_kbd = true;
+    if (key == HK_F2) {
+        close_settings();
         return true;
     }
-    lv_obj_t *ta = lv_keyboard_get_textarea(kb);
+    if (s_focus && !shown(s_focus)) focus_set(NULL);   /* hidden meanwhile (Scan while scanning ...) */
+    lv_obj_t *kb = !lv_obj_is_hidden(s_conn_view) ? s_kb
+                 : !lv_obj_is_hidden(s_srv_view) ? s_srv_kb : NULL;
+    if (key == HK_ESC) {
+        if (kb) lv_obj_send_event(kb, LV_EVENT_CANCEL, NULL);   /* back to the list */
+        else close_settings();
+        return true;
+    }
+    /* the text field typed into: the framed one, or (no frame) the keyboard's */
+    lv_obj_t *ta = kb ? lv_keyboard_get_textarea(kb) : NULL;
+    bool on_text = kb && (!s_focus || s_focus == ta);
+    lv_obj_t *btn = s_focus && !on_text ? s_focus : NULL;
+
     switch (key) {
-    case HK_ENTER: lv_obj_send_event(kb, LV_EVENT_READY, NULL); break;
-    case HK_NEXT:
-        if (ta == s_ssid_ta) lv_obj_send_event(kb, LV_EVENT_READY, NULL);   /* on to the password */
-        break;
-    case HK_ESC: lv_obj_send_event(kb, LV_EVENT_CANCEL, NULL); break;
-    default:
-        if (!ta) break;
-        switch (key) {
-        case HK_BACKSPACE: lv_textarea_delete_char(ta); break;
-        case HK_DEL:       lv_textarea_delete_char_forward(ta); break;
-        case HK_LEFT:      lv_textarea_cursor_left(ta); break;
-        case HK_RIGHT:     lv_textarea_cursor_right(ta); break;
-        case HK_HOME:      lv_textarea_set_cursor_pos(ta, 0); break;
-        case HK_END:       lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST); break;
-        default:
-            if (key >= 0x20 && key < 0x7f) lv_textarea_add_char(ta, key);
-            break;
+    case HK_UP:   focus_move(KN_UP); return true;
+    case HK_DOWN: focus_move(KN_DOWN); return true;
+    case HK_LEFT:
+    case HK_RIGHT:
+        if (on_text && ta) {
+            if (key == HK_LEFT) lv_textarea_cursor_left(ta); else lv_textarea_cursor_right(ta);
+        } else {
+            focus_move(key == HK_LEFT ? KN_LEFT : KN_RIGHT);
         }
+        return true;
+    case HK_NEXT:
+    case HK_PREV:
+        if (key == HK_NEXT && on_text && ta == s_ssid_ta) lv_obj_send_event(kb, LV_EVENT_READY, NULL);   /* on to the password */
+        else focus_tab(key == HK_NEXT ? 1 : -1);
+        return true;
+    case HK_ENTER:
+        if (btn) press(btn);
+        else if (on_text) lv_obj_send_event(kb, LV_EVENT_READY, NULL);
+        else focus_set(focus_default());   /* list, nothing framed yet: show where we are */
+        return true;
+    default:
+        break;
+    }
+    if (key == ' ' && btn) {
+        press(btn);
+        return true;
+    }
+    if (!kb) {
+        if (key == ' ' && !s_focus) focus_set(focus_default());
+        return true;   /* the list view types nothing */
+    }
+    if (btn && key >= 0x20 && key < 0x7f) {   /* typing on a button: back to the text field */
+        focus_set(ta);
+    }
+    if (!ta) return true;
+    switch (key) {
+    case HK_BACKSPACE: lv_textarea_delete_char(ta); break;
+    case HK_DEL:       lv_textarea_delete_char_forward(ta); break;
+    case HK_HOME:      lv_textarea_set_cursor_pos(ta, 0); break;
+    case HK_END:       lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST); break;
+    default:
+        if (key >= 0x20 && key < 0x7f) lv_textarea_add_char(ta, key);
+        break;
     }
     return true;
 }
