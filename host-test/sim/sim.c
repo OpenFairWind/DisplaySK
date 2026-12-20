@@ -8,6 +8,7 @@
 #include "ui.h"
 #include "net.h"
 #include "settings_ui.h"
+#include "hid_boot.h"
 #include "sk_client.h"
 #include "esp_timer.h"
 
@@ -680,6 +681,30 @@ int main(int argc, char **argv)
         run(100); save("settings_land_other.ppm");
         tap_text("Back");
         tap_text("Close");
+        run(300);
+        assert(!settings_ui_is_open() && g_layout->current == 0);
+
+        printf("settings: a USB keyboard types, Tab goes to the password, Enter joins, Esc closes\n");
+        assert(!settings_ui_key('x'));                 /* closed: the key is not theirs */
+        tap_title(80);
+        assert(settings_ui_is_open());
+        run(1800);
+        tap_text("Other network");
+        {
+            lv_obj_t *kb3 = find_type(lv_screen_active(), &lv_keyboard_class);
+            assert(kb3);
+            const uint32_t name[] = { 'X', 'y', 'z', HK_BACKSPACE, '!', HK_LEFT, '-', HK_END };
+            for (size_t i = 0; i < sizeof name / sizeof name[0]; i++) assert(settings_ui_key(name[i]));
+            assert(!strcmp(lv_textarea_get_text(lv_keyboard_get_textarea(kb3)), "Xy-!"));
+            assert(settings_ui_key(HK_NEXT));               /* Tab: on to the password */
+            assert(lv_textarea_get_password_mode(lv_keyboard_get_textarea(kb3)) && nset == 3);
+            for (const char *c = "keyboard-1"; *c; c++) settings_ui_key((uint32_t)*c);
+            assert(settings_ui_key(HK_ENTER));
+            assert(nset == 4 && !strcmp(set_ssid, "Xy-!") && !strcmp(set_pass, "keyboard-1"));
+        }
+        run(100);
+        assert(settings_ui_is_open() && find_text(lv_screen_active(), "Forget"));   /* back on the list */
+        assert(settings_ui_key(HK_ESC));
         run(300);
         assert(!settings_ui_is_open() && g_layout->current == 0);
 

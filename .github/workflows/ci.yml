@@ -62,6 +62,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c -o test_touch
           ./test_touch
+      - name: USB keyboard and mouse
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c -o test_hid_boot
+          ./test_hid_boot
       - name: UI simulator scenarios
         working-directory: host-test/sim
         run: ./run.sh test

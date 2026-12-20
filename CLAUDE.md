@@ -50,7 +50,7 @@ There are two board profiles (see `firmware/profiles/`):
 | Signal K device access request (`sk_access.c`, `sk_client.c`) | ✅ `host-test/test_access.c` (signalk-server 2.38 reply shapes, hostile tokens) and once on the board against signalk-server **2.31.1** in Docker with security on: request, admin approval, token in NVS used after a restart |
 | Signal K server set by hand on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`; NVS key `sk_server`; priority screen > menuconfig > mDNS) | ✅ `host-test/test_url.c` (forms, wss refused, bad ports, long hosts), simulator scenario (wss refused, bad port, `ws://` URL saved, Automatic), both profiles build with ESP-IDF v5.5.6 locally, 0 warnings (2026-12-19). ✅ On the Waveshare kit (2026-12-19): `192.168.1.113:3000` typed on the screen, the display reconnected in under 1 s with the stored token and re-subscribed its 16 paths; after a restart it went straight to the saved server (no mDNS). Automatic goes back to mDNS on the board (2026-12-20: `Signal K server: back to automatic (mDNS)`; mDNS then found nothing, as expected with the server in Docker Desktop) |
 | Demo data from `wss://demo.signalk.org/signalk/v1/stream` (a Signal K data connection on the server, README §1) | ✅ signalk-server 2.31.1 in Docker (2026-12-19): connection open, data in the Data Browser |
-| Olimex ESP32-P4-PC (v1.3) + ESP32-C6-DevKit-Lipo on UEXT (`olimex_p4_pc_c6`, ESP-Hosted 2.13.1 SPI slave + `c6_host_reset.c` on the C6, 10 MHz) | ✅ 2026-12-20, serial logs of both boards: HDMI 1280×720; on a reset of the P4 alone it restarts the C6 over UEXT pin 4 and the link is up ~0.8 s later (`Identified slave [esp32c6]`, Wi-Fi station started), 4 out of 4 resets. ❌ Not yet: Wi-Fi join, Signal K over Wi-Fi, a cold power-up of both boards, Ethernet link |
+| Olimex ESP32-P4-PC (v1.3) + ESP32-C6-DevKit-Lipo on UEXT (`olimex_p4_pc_c6`, ESP-Hosted 2.13.1 SPI slave + `c6_host_reset.c` on the C6, 10 MHz) | ✅ 2026-12-20, serial logs of both boards: HDMI 1280×720; on a reset of the P4 alone it restarts the C6 over UEXT pin 4 and the link is up ~0.8 s later (`Identified slave [esp32c6]`, Wi-Fi station started), 4 out of 4 resets. ✅ Same day: USB touch (ILITEK `222a:0001`, taps and swipes) behind the FE1.1s hub with the host at full speed (`MAST_USB_FULL_SPEED`); a Rapoo `24ae:1006` keyboard + mouse receiver (cursor, clicks, drags; typing in Settings); Wi-Fi joined on screen (password typed on the USB keyboard, IP by DHCP); Signal K over Wi-Fi (server typed in Settings, signalk-server 2.31.1 in Docker, stored token, data on screen); after a restart Wi-Fi up at 9.5 s and Signal K at 11.1 s; a cold power-up of both boards (all power removed) came back with data. ❌ Not yet: Ethernet link, Ethernet/Wi-Fi failover |
 | Not yet on hardware: Olimex PC Ethernet, Ethernet link (started, never got a link on the Waveshare kit), Ethernet/Wi-Fi failover | ❌ |
 | Plugin-driven layout on hardware (plugin 0.3.0, packaged before the DisplaySK rename as `signalk-mast-display`, installed from a local package in the Docker signalk-server 2.31.1, security on) | ✅ Waveshare kit 2026-12-19: announce accepted, `new layout: 4 pages, 19 widgets, 16 paths`, 16 paths subscribed, the plugin's pages on screen |
 | Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
@@ -94,7 +94,8 @@ firmware/
     sk_access.c/.h        pure: Signal K device access request body and reply parsing (host-tested)
     sk_url.c/.h           pure: Signal K server address typed on the Settings screen (host:port, ws://...) (host-tested)
     net.c/.h              Ethernet (IP101 RMII) and Wi-Fi (esp_wifi_remote); Ethernet gets the higher route priority; Wi-Fi scan/set/forget (NVS)
-    touch.c/.h            USB host + HID: finds tip switch and X/Y, LVGL pointer indev, fallback tap/long-press
+    touch.c/.h            USB host + HID: finds tip switch and X/Y, LVGL pointer indev, fallback tap/long-press; USB mouse (cursor) and keyboard (Settings typing, page keys); full-speed host on the Olimex hub
+    hid_boot.c/.h         pure: boot keyboard keys (US), relative mouse from its report descriptor, cursor and rotation (host-tested)
     hid_touch_desc.c/.h   pure HID report descriptor parser (digitizer + mouse, feature reports) + gesture logic + release debounce (host-tested)
     Kconfig.projbuild     all MAST_* options (board, network, Signal K, touch, Ethernet pins)
     idf_component.yml     websocket client, usb_host_hid, mdns, esp_wifi_remote, esp_hosted
@@ -105,6 +106,7 @@ host-test/
   test_touch.c            HID descriptor parser + gesture tests
   test_access.c           Signal K access request replies
   test_url.c              Signal K server address parser (sk_url.c)
+  test_hid_boot.c         USB keyboard keys, mouse descriptors (real Rapoo receiver), cursor rotation (hid_boot.c)
   example_layout.json     compiled examples/default.mdl, used by test_layout.c
   sim/run.sh, sim.c       LVGL host simulator: `test` (scripted) and `preview <file.mdl>` (PNGs)
   sim/figures.sh          regenerates the docs/ display figures (contact_sheet.py tiles the pages)
@@ -170,6 +172,7 @@ cd signalk-plugin && node test.js
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out
 gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out
+gcc -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c && ./a.out
 cd sim && ./run.sh test            # first run: clones LVGL v9.6.0 + cJSON into .build/, builds once (~1 min)
 cd .. && gcc -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm && ./a.out
 cd sim && ./run.sh preview ../../signalk-plugin/examples/landscape.mdl   # PNG per page, day and night
@@ -283,6 +286,9 @@ What remains:
 | `PUT refused (405) PUT not supported for displays.announce` | The `displaysk-editor` plugin is not installed or not enabled on that server |
 | Values show `--` | Stale after `stale` seconds (instant subscription). Is the path present in the data browser? Is the unit correct? |
 | Touch does nothing | `touch` log: HID interface found? `has_xy`? Waveshare: USB jumpers set to HOST? Olimex: hub reset GPIO21 |
+| Olimex: `Connected device is FS, TT not supported` (touch, keyboard, mouse ignored) | The FE1.1s hub runs at high speed and IDF 5.5 has no TT: `CONFIG_MAST_USB_FULL_SPEED=y` (log: "USB host at full speed") |
+| A USB receiver fails with `CHECK_SHORT_DEV_DESC` / enumeration errors behind the hub | `CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS` (100 in `sdkconfig.defaults`; try more) |
+| Mouse cursor: one axis right, the other erratic | The mouse ignores boot protocol: check the log says "mouse (report descriptor)"; add its descriptor to `test_hid_boot.c` |
 | Taps work, a 3 s hold on the page does nothing (layout with `indicator=off`) | The controller is in mouse mode (releases after ~0.6 s): check the log for "feature report N: read"; an unknown controller may need its own feature report |
 | Touch lands in the wrong place | menuconfig: swap/invert X/Y, `MAST_ROTATION_OFFSET`; verify with `host-test/sim` (`port_rotate_point`) |
 | Buttons do nothing on the boat | Plugin log for `PUT … failed`: the target path has no PUT handler; use `emit=` or add a provider |

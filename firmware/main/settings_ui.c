@@ -14,6 +14,7 @@
  * the slow work (scan, connect) in its own task, so nothing here blocks.
  */
 #include "settings_ui.h"
+#include "hid_boot.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -552,4 +553,38 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_screen_load(s_scr);
     update_status();
     start_scan();
+}
+
+bool settings_ui_key(uint32_t key)
+{
+    if (!s_scr) return false;
+    lv_display_trigger_activity(NULL);   /* typing counts as use: no idle close */
+    lv_obj_t *kb = !lv_obj_is_hidden(s_conn_view) ? s_kb
+                 : !lv_obj_is_hidden(s_srv_view) ? s_srv_kb : NULL;
+    if (!kb) {
+        if (key == HK_ESC) close_settings();
+        return true;
+    }
+    lv_obj_t *ta = lv_keyboard_get_textarea(kb);
+    switch (key) {
+    case HK_ENTER: lv_obj_send_event(kb, LV_EVENT_READY, NULL); break;
+    case HK_NEXT:
+        if (ta == s_ssid_ta) lv_obj_send_event(kb, LV_EVENT_READY, NULL);   /* on to the password */
+        break;
+    case HK_ESC: lv_obj_send_event(kb, LV_EVENT_CANCEL, NULL); break;
+    default:
+        if (!ta) break;
+        switch (key) {
+        case HK_BACKSPACE: lv_textarea_delete_char(ta); break;
+        case HK_DEL:       lv_textarea_delete_char_forward(ta); break;
+        case HK_LEFT:      lv_textarea_cursor_left(ta); break;
+        case HK_RIGHT:     lv_textarea_cursor_right(ta); break;
+        case HK_HOME:      lv_textarea_set_cursor_pos(ta, 0); break;
+        case HK_END:       lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST); break;
+        default:
+            if (key >= 0x20 && key < 0x7f) lv_textarea_add_char(ta, key);
+            break;
+        }
+    }
+    return true;
 }

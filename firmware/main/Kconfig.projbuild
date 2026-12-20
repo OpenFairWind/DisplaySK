@@ -148,6 +148,18 @@ config MAST_USB_HUB_RST_GPIO
     default 21 if MAST_BOARD_OLIMEX_P4_PC
     default -1
 
+config MAST_USB_FULL_SPEED
+    bool "Run the USB host port at full speed (12 Mbit/s)"
+    depends on MAST_TOUCH
+    default y if MAST_BOARD_OLIMEX_P4_PC
+    help
+        The ESP32-P4-PC's USB-A ports sit behind an FE1.1s USB 2.0 hub. At
+        high speed, full- and low-speed devices behind a hub (touchscreens,
+        keyboards, mice) need the hub's transaction translator, which the
+        ESP-IDF 5.5 hub driver does not support ("Connected device is FS,
+        transaction translator (TT) is not supported"). At full speed the hub
+        talks to them directly. HID devices never need more than 12 Mbit/s.
+
 menu "Ethernet pins (IP101 PHY; same on both board profiles)"
     depends on MAST_NET_ETH
     config MAST_ETH_PHY_ADDR

@@ -10,6 +10,7 @@ idf_component_register(
         "settings_ui.c"
         "touch.c"
         "hid_touch_desc.c"
+        "hid_boot.c"
         "fonts/font_value_220.c"
         "fonts/font_value_160.c"
         "fonts/font_value_120.c"

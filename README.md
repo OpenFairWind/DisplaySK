@@ -288,6 +288,8 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
   * If a finger on the screen flickers between pressed and released, set "Touch: a release counts after" in menuconfig (try 250 ms).
   * **Swiping** across a button doesn't click it, and dragging a slider doesn't change the page.
   * The swipe distance, long-press time and X/Y swap or invert are set in menuconfig.
+* **USB keyboard and mouse** (optional, also through a wireless receiver): a mouse shows a round cursor that clicks, drags and swipes like a finger, and hides after 10 s without moving. A keyboard types into the Settings fields (Tab: network name → password, Enter: OK, Esc: back, or close Settings); elsewhere the arrow keys, Page Up/Down and Space change the page. Mice are read with their report descriptor (many ignore the boot protocol); keyboards use the boot protocol, US layout. Tested with a Rapoo `24ae:1006` keyboard + mouse receiver.
+* **Olimex ESP32-P4-PC USB**: its FE1.1s hub runs at high speed and ESP-IDF 5.5 has no transaction translator, so full- and low-speed devices behind it (touch controllers, keyboards, mice) are refused. The firmware runs the USB host at full speed on this board ("Touch: USB host at full speed", on by default for the Olimex boards). `CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100` (the default 30 ms was too short for the receiver above).
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
 * **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`). Give each display on the boat its own id.
 * **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*). The screen closes after 2 minutes without a touch. Screenshots: `docs/settings/`.
@@ -313,6 +315,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out     # touch parser
 gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out              # Signal K server address
+gcc -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c && ./a.out       # USB keyboard + mouse
 cd sim
 ./run.sh test                    # real UI code + LVGL on a simulated 1280x720 panel: swipes, taps, slider,
                                  # commands, portrait/landscape, upside down (touch mapped like the real port),
