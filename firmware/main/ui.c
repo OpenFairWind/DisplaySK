@@ -15,6 +15,7 @@
 #include "keynav.h"
 #include "settings_ui.h"
 #include "sk_client.h"
+#include "splash.h"
 
 LV_FONT_DECLARE(font_value_220);
 LV_FONT_DECLARE(font_value_160);
@@ -654,6 +655,7 @@ static void refresh(lv_timer_t *t)
         lv_screen_load(s_scr[s_shown]);
     }
     int64_t now = now_ms();
+    splash_poll(sk_client_data_count() > 0, now);
     if (xSemaphoreTake(g_layout_mtx, pdMS_TO_TICKS(5)) != pdTRUE) return;
     const layout_t *L = g_layout;
     bool rebuilt = false;
@@ -842,6 +844,10 @@ bool ui_key(uint32_t key)
 {
     if (settings_ui_key(key)) return true;
     lv_display_trigger_activity(NULL);
+    if (splash_is_open()) {   /* a key skips the splash screen */
+        splash_close();
+        return true;
+    }
     if (key == HK_F2) {
         open_settings();
         return true;
@@ -902,5 +908,6 @@ void ui_create(void)
     lv_obj_set_gesture_bubble(s_ind, false);
     lv_obj_add_event_cb(s_ind, screen_event_cb, LV_EVENT_ALL, NULL);
     lv_timer_create(refresh, 100, NULL);
-    refresh(NULL);
+    refresh(NULL);   /* builds the default page and turns the screen */
+    splash_show();   /* over it, until the first Signal K value or the timeout */
 }

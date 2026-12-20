@@ -11,6 +11,9 @@
 #include "hid_boot.h"
 #include "sk_client.h"
 #include "esp_timer.h"
+#include "esp_partition.h"
+#include "splash.h"
+#include "splash_store.h"
 
 int64_t sim_now_us = 10 * 1000 * 1000;
 layout_t *g_layout;
@@ -55,6 +58,38 @@ ski_err_t sk_client_set_display_id(const char *text)
     return e;
 }
 const char *sk_client_fw_version(void) { return SIM_FW_VERSION; }   /* FW_VERSION, from run.sh */
+/* Signal K values received: the splash screen waits for the first one */
+static uint32_t sim_data;
+uint32_t sk_client_data_count(void) { return sim_data; }
+
+/* The "splash" flash partition, in memory. A write only clears bits, as on
+   flash, so a missing erase shows up as a corrupt image. */
+static uint8_t sim_part[1 << 20];
+static const esp_partition_t sim_splash = { .type = ESP_PARTITION_TYPE_DATA, .subtype = 0x40, .size = 1 << 20, .erase_size = 4096, .label = "splash" };
+const esp_partition_t *esp_partition_find_first(esp_partition_type_t t, esp_partition_subtype_t st, const char *label)
+{
+    static bool blank;
+    if (!blank) { memset(sim_part, 0xff, sizeof sim_part); blank = true; }
+    return t == ESP_PARTITION_TYPE_DATA && label && !strcmp(label, "splash") ? &sim_splash : NULL;
+}
+esp_err_t esp_partition_read(const esp_partition_t *p, size_t o, void *d, size_t n)
+{
+    if (o + n > p->size) return ESP_FAIL;
+    memcpy(d, sim_part + o, n);
+    return ESP_OK;
+}
+esp_err_t esp_partition_write(const esp_partition_t *p, size_t o, const void *d, size_t n)
+{
+    if (o + n > p->size) return ESP_FAIL;
+    for (size_t i = 0; i < n; i++) sim_part[o + i] &= ((const uint8_t *)d)[i];
+    return ESP_OK;
+}
+esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t o, size_t n)
+{
+    if (o + n > p->size || o % 4096 || n % 4096) return ESP_FAIL;
+    memset(sim_part + o, 0xff, n);
+    return ESP_OK;
+}
 static int last_page_sent = -1;
 void sk_client_set_page(int i) { g_layout->current = i; last_page_sent = i; }
 void sk_client_page_step(int d) { (void)d; }
@@ -294,6 +329,148 @@ static void feed(void)
     setb("notifications.bilge.active", 0);
 }
 
+static void write_png_or_ppm(const char *base);
+
+/* ------------------------------------------------------------ splash -- */
+
+static uint32_t px(int x, int y) { const uint8_t *p = &fb[(y * LW + x) * 3]; return (uint32_t)p[2] << 16 | p[1] << 8 | p[0]; }
+static bool near(uint32_t a, uint32_t b)
+{
+    for (int k = 0; k < 24; k += 8) { int d = (int)(a >> k & 255) - (int)(b >> k & 255); if (d > 8 || d < -8) return false; }
+    return true;
+}
+/* pixels of colour c in the w x h box centred on (x, y) */
+static int count_px(int x, int y, int w, int h, uint32_t c)
+{
+    int n = 0;
+    for (int j = y - h / 2; j < y + h / 2; j++) for (int i = x - w / 2; i < x + w / 2; i++) n += near(px(i, j), c);
+    return n;
+}
+static size_t mk_bmp(uint8_t *b, int w, int h, uint32_t rgb)   /* 24 bpp, bottom-up */
+{
+    size_t row = ((size_t)24 * w + 31) / 32 * 4, n = 54 + row * h;
+    memset(b, 0, n);
+    b[0] = 'B'; b[1] = 'M';
+    uint32_t v[] = { (uint32_t)n, 0, 54, 40, (uint32_t)w, (uint32_t)h };
+    for (int k = 0; k < 6; k++) memcpy(b + 2 + 4 * k, &v[k], 4);
+    b[26] = 1; b[28] = 24;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        uint8_t *q = b + 54 + y * row + x * 3;
+        q[0] = rgb; q[1] = rgb >> 8; q[2] = rgb >> 16;
+    }
+    return n;
+}
+static void store(uint32_t ms, uint32_t bg, const uint8_t *img, size_t n)
+{
+    splash_cfg_t c = { .ms = ms, .bg = bg };
+    if (img) {
+        c.fmt = splash_sniff(img, n, NULL, NULL);
+        assert(c.fmt != SPL_NONE);
+        c.size = n;
+        splash_hash(img, n, c.hash);
+    }
+    assert(splash_store_write(&c, img));
+}
+
+/* At start, before any Signal K value: the splash screen covers the page. */
+static void test_splash(void)
+{
+    static uint8_t img[1920 * 60 * 3 + 64];
+    int page = g_layout->current;
+
+    printf("splash: the built-in logo at start, white, centred\n");
+    assert(splash_is_open());
+    run(200);
+    assert(near(px(4, 4), 0xffffff) && near(px(LW - 5, LH - 5), 0xffffff));
+    assert(count_px(LW / 2, LH / 2, 512, 512, 0x003399) > 2000);   /* the logo's blue */
+    assert(count_px(LW / 2, LH / 2, 512, 512, 0xffcc00) > 200);    /* and its yellow */
+    write_png_or_ppm("splash");
+    printf("splash: the first Signal K value closes it\n");
+    sim_data = 1;
+    run(200);
+    assert(!splash_is_open());
+    sim_data = 0;
+
+    printf("splash: a BMP from the editor, its background, its timeout (2 s)\n");
+    store(2000, 0x102030, img, mk_bmp(img, 400, 200, 0x30d158));
+    splash_show();
+    run(200);
+    assert(splash_is_open());
+    assert(near(px(4, 4), 0x102030));
+    assert(count_px(LW / 2, LH / 2, 390, 190, 0x30d158) == 390 * 190);
+    assert(near(px(LW / 2 - 210, LH / 2), 0x102030));   /* not stretched */
+    write_png_or_ppm("splash_bmp");
+    run(1500);
+    assert(splash_is_open());
+    run(500);
+    assert(!splash_is_open());
+    assert(g_layout->current == page);
+
+    printf("splash: a tap skips it, and does nothing else\n");
+    splash_show();
+    run(100);
+    tap(LW / 2, LH / 2, 80);
+    assert(!splash_is_open() && g_layout->current == page && nev == 0);
+
+    printf("splash: a key skips it, and does nothing else\n");
+    splash_show();
+    run(100);
+    assert(ui_key(HK_RIGHT));
+    run(100);
+    assert(!splash_is_open() && g_layout->current == page);
+
+    printf("splash: larger than the screen: shrunk to fit\n");
+    store(5000, 0x000000, img, mk_bmp(img, 1920, 60, 0xff3b30));
+    splash_show();
+    run(200);
+    int rows = 60 * LW / 1920;   /* shrunk to the screen's width (720 portrait, 1280 landscape) */
+    printf("  %dx%d screen: the strip is %d x %d\n", LW, LH, LW, rows);
+    assert(count_px(LW / 2, LH / 2, LW - 2, rows - 4, 0xff3b30) == (LW - 2) * (rows - 4));
+    assert(near(px(LW / 2, LH / 2 - rows / 2 - 3), 0x000000) && near(px(LW / 2, LH / 2 + rows / 2 + 3), 0x000000));
+    splash_close();
+
+    printf("splash: an animated GIF\n");
+    /* 2 frames of 8x8: red, then blue, 50 ms each, looping (made with Pillow) */
+    static const uint8_t gif[] = {
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x08, 0x00, 0x08, 0x00, 0x81, 0x00, 0x00, 0xff, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0xff, 0x0b, 0x4e, 0x45, 0x54, 0x53,
+        0x43, 0x41, 0x50, 0x45, 0x32, 0x2e, 0x30, 0x03, 0x01, 0x00, 0x00, 0x00, 0x21, 0xf9, 0x04, 0x04,
+        0x05, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x08, 0x0f,
+        0x00, 0x01, 0x08, 0x1c, 0x48, 0xb0, 0xa0, 0xc1, 0x83, 0x08, 0x13, 0x2a, 0x4c, 0x18, 0x10, 0x00,
+        0x21, 0xf9, 0x04, 0x05, 0x05, 0x00, 0x01, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x08,
+        0x00, 0x81, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x0f,
+        0x00, 0x01, 0x08, 0x1c, 0x48, 0xb0, 0xa0, 0xc1, 0x83, 0x08, 0x13, 0x2a, 0x4c, 0x18, 0x10, 0x00,
+        0x3b };
+    store(5000, 0xffffff, gif, sizeof gif);
+    splash_show();
+    int red = 0, blue = 0;
+    for (int i = 0; i < 40; i++) {
+        run(10);
+        red += count_px(LW / 2, LH / 2, 6, 6, 0xff0000) == 36;
+        blue += count_px(LW / 2, LH / 2, 6, 6, 0x0000ff) == 36;
+    }
+    printf("  gif frames seen: red %d, blue %d\n", red, blue);
+    assert(red > 0 && blue > 0);
+    splash_close();
+
+    printf("splash: a corrupt image in flash: the built-in logo instead\n");
+    store(3000, 0xffffff, img, mk_bmp(img, 40, 20, 0x30d158));
+    sim_part[SPLASH_DATA_OFS + 100] ^= 0x55;
+    splash_show();
+    run(200);
+    assert(splash_is_open() && count_px(LW / 2, LH / 2, 512, 512, 0x003399) > 2000);
+    splash_close();
+
+    printf("splash: timeout 0 = no splash screen\n");
+    store(0, 0xffffff, NULL, 0);
+    splash_show();
+    assert(!splash_is_open());
+
+    memset(sim_part, 0xff, sizeof sim_part);
+    sim_data = 1;   /* the rest of the tests: Signal K is sending */
+    run(100);
+}
+
 static void write_png_or_ppm(const char *base)
 {
     char fn[256];
@@ -399,6 +576,7 @@ int main(int argc, char **argv)
 
     ui_create();
     if (argc > 2 && !strcmp(argv[2], "preview")) {
+        splash_close();
         /* preview mode: one image per page, day and night */
         for (int night = 0; night < 2; night++) {
             g_layout->night_mode = night;
@@ -416,6 +594,7 @@ int main(int argc, char **argv)
     }
 
     /* test mode: scripted swipes and touches against the example layout */
+    test_splash();
     feed();
     run(300);
     save("p0.ppm");

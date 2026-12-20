@@ -17,6 +17,7 @@ mkdir -p "$CONF/plugin-config-data"
   (cd "$CONF" && npm i --no-audit --no-fund)
 }
 echo '{"enabled":true,"configuration":{}}' > "$CONF/plugin-config-data/displaysk-editor.json"
+rm -rf "$CONF/plugin-config-data/displaysk-editor"   # the plugin's data (splash image)
 (cd "$CONF" && PORT=$SK_PORT nohup "$SK" -c "$CONF" --sample-nmea0183-data --override-timestamps > "$CONF/sk.log" 2>&1 &)
 # wait until the server answers (up to 60 s), instead of a fixed sleep
 i=0

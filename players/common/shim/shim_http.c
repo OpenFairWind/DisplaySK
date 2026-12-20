@@ -1,5 +1,5 @@
 /* esp_http_client for the player: one plain-HTTP request per handle (the Signal K
-   access request and its polling). The whole answer is read in fetch_headers. */
+   access request and its polling, the splash image). The whole answer is read in fetch_headers. */
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +13,7 @@
 #include <strings.h>
 #endif
 
-#define BODY_MAX (1 << 20)
+#define BODY_MAX (2 << 20)   /* a splash image is up to 1 MB */
 
 struct shim_http {
     char host[256], path[512];

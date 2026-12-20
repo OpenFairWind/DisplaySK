@@ -14,6 +14,8 @@ void sk_client_init(void);    /* allocate g_layout (PSRAM) + mutex, load the def
 void sk_client_start(void);   /* connect to Signal K */
 void sk_client_set_panel(int w, int h);   /* native panel size, sent in the announce */
 bool sk_client_connected(void);
+/* Signal K values received for the layout's paths since start (0 = none yet: the splash screen waits for one). */
+uint32_t sk_client_data_count(void);
 const char *sk_client_fw_version(void);   /* the version sent in the announce */
 
 /* Page changed on the display (swipe, goto, button): tell Signal K. */
