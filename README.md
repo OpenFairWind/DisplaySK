@@ -22,6 +22,15 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
+## What's new in v0.4.1
+
+[Download v0.4.1](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.1): plugin, remote, firmware for the three board profiles, and ready-built players.
+
+* **Display id without a rebuild**: set it at the panel (Settings → **Display id**), or rename a connected display from the editor's Displays tab (**Rename**). The display keeps the new id after a restart; **Firmware's** goes back to the built-in one. See [Renaming a display](#renaming-a-display). Displays on older firmware can still be renamed only by rebuilding them.
+* **Firmware version** and board under the Settings title.
+* Every player has the same features as the firmware: they all report 0.4.1.
+* Tested on the Waveshare kit (set at the panel, kept after a restart, Rename from the editor, Firmware's) and on five of the seven player builds. The Raspberry Pi Lite builds were only checked to read a saved id.
+
 ## What's new in v0.4.0
 
 [Download v0.4.0](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.0): plugin, remote, firmware for the three board profiles, and ready-built players.
