@@ -15,12 +15,13 @@ the layout schema, and the CI workflow runs it on every push.
 
 | Path | Producer → consumer | Kind | Value |
 |---|---|---|---|
-| `displays.announce` | display → plugin | PUT | `{id, fw, w, h, touch, board, net, rssi}` on connect and every 60 s |
+| `displays.announce` | display → plugin | PUT | `{id, fw, w, h, touch, board, net, rssi, rename}` on connect and every 60 s (`rename: true`: the firmware follows `displays.<id>.rename`) |
 | `displays.<id>.config` | plugin → display | delta | Layout JSON v2 plus `rot` |
 | `displays.<id>.page` | both ways | delta and PUT | Page index; PUT also accepts a page id, `next` or `prev` |
 | `displays.<id>.night` | both ways | delta and PUT | Night palette (global to all displays) |
 | `displays.<id>.command` | plugin → display | delta | `{seq, cmds:[{id, prop, value}]}`; PUT accepts Nextion-style text |
 | `displays.<id>.event` | display → plugin → anyone | PUT, then delta | `{page, id, event, value?}`, re-published with `display` and `time` |
+| `displays.<id>.rename` | anyone → plugin → display | PUT, then delta | PUT a new id; delta `{to, seq}`, then `null` once the display announced itself as `to` |
 | `displays.list` | plugin → remote and others | delta | Every display with its pages and current page |
 | `displays.scenes` | both ways | delta and PUT | Named display→page sets |
 | `displays.scene` | anyone → plugin | PUT | Scene id or name to apply |
@@ -28,7 +29,12 @@ the layout schema, and the CI workflow runs it on every push.
 
 Display ids match `^[a-z0-9_]{1,15}$`. The ids `announce`, `list`, `scene`,
 `scenes`, `activescene` and `all` are reserved because they would collide with
-the paths above.
+the paths above. The id comes from menuconfig, unless one was saved on the
+display (NVS `disp_id`): typed on the Settings screen or received in
+`displays.<id>.rename`. A rename is accepted only for an online display whose
+announce has `rename: true`; the plugin then moves the display's settings and
+scene pages to the new id, and the display reconnects (new subscriptions, new
+announce) and keeps its Signal K token.
 
 ```mermaid
 flowchart LR

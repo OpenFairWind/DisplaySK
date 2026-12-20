@@ -62,6 +62,27 @@ int main(void)
 
     for (int e = SKU_OK; e <= SKU_TOO_LONG; e++) assert(sk_url_error_text((sku_err_t)e));
     assert(strstr(sk_url_error_text(SKU_TLS), "ws://"));
+
+    /* display id */
+    char id[SKU_ID_MAX];
+    assert(sk_url_display_id("helm", id, sizeof id) == SKI_OK && !strcmp(id, "helm"));
+    assert(sk_url_display_id("  Cockpit_2 ", id, sizeof id) == SKI_OK && !strcmp(id, "cockpit_2"));
+    assert(sk_url_display_id("abcdefghijklmno", id, sizeof id) == SKI_OK && strlen(id) == 15);
+    assert(sk_url_display_id("abcdefghijklmnop", id, sizeof id) == SKI_TOO_LONG && id[0] == 0);
+    assert(sk_url_display_id("", id, sizeof id) == SKI_EMPTY);
+    assert(sk_url_display_id("   ", id, sizeof id) == SKI_EMPTY);
+    assert(sk_url_display_id(NULL, id, sizeof id) == SKI_EMPTY);
+    assert(sk_url_display_id("my helm", id, sizeof id) == SKI_CHARS);
+    assert(sk_url_display_id("helm-2", id, sizeof id) == SKI_CHARS);
+    assert(sk_url_display_id("h\xc3\xa9lm", id, sizeof id) == SKI_CHARS);   /* UTF-8 */
+    assert(sk_url_display_id("displays.x", id, sizeof id) == SKI_CHARS);
+    assert(sk_url_display_id("announce", id, sizeof id) == SKI_RESERVED);
+    assert(sk_url_display_id("ActiveScene", id, sizeof id) == SKI_RESERVED);
+    assert(sk_url_display_id("all", id, sizeof id) == SKI_RESERVED);
+    assert(sk_url_display_id("alls", id, sizeof id) == SKI_OK);
+    assert(sk_url_display_id("helm", tiny, sizeof tiny) == SKI_TOO_LONG);    /* never overflows */
+    for (int e = SKI_OK; e <= SKI_RESERVED; e++) assert(sk_url_id_error_text((ski_err_t)e));
+
     printf("sk_url tests passed\n");
     return 0;
 }

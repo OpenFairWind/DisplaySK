@@ -130,6 +130,23 @@ with sync_playwright() as p:
     pg.screenshot(path='06_displays_after.png')
     assert state()['displays'][0]['page'] == 1
 
+    # rename an online display: it follows, its settings move with it, no ghost under the old id
+    pg.once('dialog', lambda d: d.accept('bridge'))
+    pg.locator('tr:has(td b:text-is("cockpit")) button:has-text("Rename")').click()
+    for _ in range(20):
+        disp = {d['id']: d for d in state()['displays']}
+        if disp.get('bridge', {}).get('online') and 'cockpit' not in disp:
+            break
+        time.sleep(0.5)
+    print('after rename:', {k: (v['layout'], v['online'], v['configured']) for k, v in disp.items()})
+    assert 'cockpit' not in disp and disp['bridge']['configured'] and disp['bridge']['layout'] == 'cockpit' and disp['bridge']['rot'] == 180
+    log = open('cockpit.log').read()
+    assert 'renamed cockpit -> bridge' in log and 'bridge displays.bridge.config config: 1280x720 rot 180' in log, log[-800:]
+    node = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/cockpit/rename'))
+    assert node['value'] is None, node    # cleared once it announced itself as bridge
+    pg.wait_for_selector('tr:has(td b:text-is("bridge")) .dot.on')
+    assert pg.evaluate('window.__editor.cfg.displays.map(d => d.id)') == ['mast', 'bridge'], 'editor reloaded the renamed config'
+
     # switch the default layout to landscape: free pages are scaled; undo restores
     pg.click('button[data-view=layouts]')
     pg.click('#sidebar .list >> nth=0 >> li >> nth=0')

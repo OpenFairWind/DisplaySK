@@ -53,3 +53,14 @@ void sk_client_server(sk_server_t *out);
    reconnects in the background: safe from the LVGL task. SKU_EMPTY is a success
    here; any other error leaves everything as it was. */
 sku_err_t sk_client_set_server(const char *text);
+
+/* The display id: one saved on the display (NVS "disp_id", set on the Settings
+   screen or by a rename from the editor) overrides the menuconfig
+   MAST_DISPLAY_ID. *saved tells which one is in use. */
+void sk_client_display_id(char *out, size_t n, bool *saved);
+/* Set the id (checked as sk_url_display_id); an empty text goes back to the
+   firmware's id. Saved, then the client reconnects under the new
+   displays.<id>.* paths in the background: safe from any task. The stored
+   Signal K token is kept: it is not tied to the id. SKI_EMPTY is a success
+   here; any other error leaves everything as it was. */
+ski_err_t sk_client_set_display_id(const char *text);

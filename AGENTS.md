@@ -17,7 +17,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 
 | Path | What |
 |---|---|
-| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `sk_url.c` server address typed on the screen (portable), `net.c`, `touch.c`, `hid_touch_desc.c` and `hid_boot.c` (portable) |
+| `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `sk_url.c` server address and display id typed on the screen (portable), `net.c`, `touch.c`, `hid_touch_desc.c` and `hid_boot.c` (portable) |
 | `firmware/profiles/` | Board profiles `olimex_p4_pc`, `olimex_p4_pc_c6`, `waveshare_p4_module_devkit`; chip revisions. `firmware/coprocessor/`: C6 ESP-Hosted slave (config, reset handler, prepare script) |
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
@@ -60,7 +60,7 @@ Pass `SK_PORT` if port 3000 is busy.
    Web app or plugin API changes: the e2e tests.
 2. **Change contracts on both sides.** Layout JSON (`mdl.js compile` ↔ `layout.c layout_parse`),
    unit formatting (`mdl.js format` ↔ `layout.c unit_format`), Signal K paths (plugin ↔ firmware ↔ remote),
-   limits (`mdl.js LIMITS` ↔ `layout.h`), display-id rules (Kconfig, `index.js`, `app.js`, `remote.js`).
+   limits (`mdl.js LIMITS` ↔ `layout.h`), display-id rules (Kconfig, `sk_url.c sk_url_display_id`, `index.js`, `app.js`, `remote.js`).
    Update `docs/schemas/`, `docs/data-flow.md` and regenerate `host-test/example_layout.json`.
 3. **Keep `public/mdl.js` isomorphic**: UMD, no `require`, no Node-only or browser-only APIs.
 4. **Firmware concurrency**: touch `g_layout` only under `g_layout_mtx`, never hold it across

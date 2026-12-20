@@ -46,6 +46,9 @@ config MAST_DISPLAY_ID
         Several displays can share one Signal K server. Each one uses
         displays.<id>.* paths and gets the layout assigned to it in the
         DisplaySK Editor. New ids show up in the editor automatically.
+        An id saved on the display (Settings -> Server, or Rename in the
+        editor) is used instead; an empty Display id field there goes back
+        to this one. Reserved: announce, list, scene, scenes, activescene, all.
 
 config MAST_SK_HOST
     string "Signal K server host or IP (empty = find it with mDNS)"

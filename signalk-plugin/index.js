@@ -12,12 +12,15 @@
  *     displays.<id>.page       current page index
  *     displays.<id>.night      night palette on/off
  *     displays.<id>.command    {seq, cmds:[{id, prop, value}]}
+ *     displays.<id>.rename     {to, seq}: the display saves the new id and reconnects
+ *                              under it; null once it announced itself as <to>
  *   display -> server (PUT)
- *     displays.announce        {id, fw, w, h, touch, board, net, rssi}   on connect + every minute
+ *     displays.announce        {id, fw, w, h, touch, board, net, rssi, rename}   on connect + every minute
  *     displays.<id>.event      {page, id, event, value?}  touch events
  *     displays.<id>.page       page index after a swipe / goto
  *   anyone -> server (PUT)
  *     displays.<id>.page | night | command
+ *     displays.<id>.rename     new id (online displays whose firmware follows renames)
  *
  * Remote control (DisplaySK Remote web app, Node-RED, KIP…), standard Signal K,
  * no admin rights needed (PUT needs a user with write access):
@@ -30,7 +33,7 @@
  *   GET  /plugins/displaysk-editor/api/state
  *   PUT  /plugins/displaysk-editor/api/config
  *   POST /plugins/displaysk-editor/api/compile
- *   POST /plugins/displaysk-editor/api/displays/:id/(page|night|command)
+ *   POST /plugins/displaysk-editor/api/displays/:id/(page|night|command|rename)
  */
 
 const fs = require('fs')
@@ -55,7 +58,8 @@ module.exports = function (app) {
 
   /* state that survives plugin restarts (saving from the editor restarts the plugin) */
   const pageOf = {}            // display id -> page index
-  const status = {}            // display id -> {lastSeen, fw, w, h, touch}
+  const status = {}            // display id -> {lastSeen, fw, w, h, touch, rename}
+  const renaming = {}          // new id -> old id, until the display announces the new one
   let night = false
 
   /* per-run state */
@@ -426,6 +430,51 @@ module.exports = function (app) {
     return list.length
   }
 
+  /* ----------------------------------------------------------- rename -- */
+
+  // Tell an online display to take another id, and move its settings (layout,
+  // name, mounting, auto-cycle, scene pages, current page) to the new id.
+  // The display keeps its Signal K token: it is not tied to the id.
+  function renameDisplay (from, to) {
+    if (typeof to !== 'string' || !DISPLAY_ID.test(to)) throw new Error('new id: a-z, 0-9 and _, max 15')
+    if (RESERVED_IDS.includes(to)) throw new Error(`"${to}" is reserved, choose another id`)
+    if (to === from) throw new Error('same id')
+    if (displayCfg(to) || isOnline(to)) throw Object.assign(new Error(`id "${to}" is already used`), { code: 409 })
+    if (!isOnline(from)) throw Object.assign(new Error('the display is offline: rename it on its Settings screen'), { code: 409 })
+    if (!status[from].rename) throw Object.assign(new Error('this firmware cannot be renamed remotely: set the id on its Settings screen'), { code: 409 })
+
+    publish(`displays.${from}.rename`, { to, seq: Date.now() })
+    renaming[to] = from
+    let save = false
+    const d = displayCfg(from)
+    if (d) {
+      d.id = to
+      if (d.name === from) d.name = to
+      save = true
+    }
+    for (const sc of cfg.scenes) {
+      if (sc.pages[from] !== undefined) {
+        sc.pages[to] = sc.pages[from]
+        delete sc.pages[from]
+        save = true
+      }
+    }
+    if (pageOf[from] !== undefined) pageOf[to] = pageOf[from]
+    delete pageOf[from]
+    status[to] = Object.assign({}, status[from])
+    delete status[from]
+    ensureHandlers(to)
+    publishDisplay(to)   // its layout is waiting when it subscribes under the new id
+    publishList()
+    publishScenes()
+    updateStatus()
+    if (save) {
+      // no restart: the handlers of the new id are registered above
+      app.savePluginOptions(Object.assign({}, cfg), err => { if (err) app.error(`cannot save the renamed display: ${err}`) })
+    }
+    app.debug && app.debug(`display "${from}" renamed "${to}"`)
+  }
+
   /* ----------------------------------------------- events from display -- */
 
   function currentValue (p) {
@@ -491,6 +540,10 @@ module.exports = function (app) {
       if (gone()) return bad('unknown display', 404)
       try { runCommands(id, v); return ok } catch (e) { return bad(e.message) }
     })
+    app.registerPutHandler(ctx, `${base}.rename`, (c, p, v) => {
+      if (gone()) return bad('unknown display', 404)
+      try { renameDisplay(id, v); return ok } catch (e) { return bad(e.message, e.code || 400) }
+    })
     app.registerPutHandler(ctx, `${base}.event`, (c, p, v, cb) => {
       if (gone()) return bad('unknown display', 404)
       handleEvent(id, v).then(() => cb(ok), e => cb(bad(e.message)))
@@ -509,8 +562,13 @@ module.exports = function (app) {
       touch: typeof v.touch === 'boolean' ? v.touch : undefined,
       board: typeof v.board === 'string' ? v.board.slice(0, 48) : undefined,
       net: ['ethernet', 'wifi', 'none'].includes(v.net) ? v.net : undefined,
-      rssi: Number.isFinite(v.rssi) ? v.rssi : undefined
+      rssi: Number.isFinite(v.rssi) ? v.rssi : undefined,
+      rename: v.rename === true
     })
+    if (renaming[v.id]) {   // renamed: clear the order, or a display set back to the old id would follow it again
+      publish(`displays.${renaming[v.id]}.rename`, null)
+      delete renaming[v.id]
+    }
     if (fresh && !displayCfg(v.id)) app.debug && app.debug(`new display "${v.id}" shows layout ${layoutIdOf(v.id)}`)
     ensureHandlers(v.id)
     publishDisplay(v.id)
@@ -562,6 +620,7 @@ module.exports = function (app) {
           board: s.board,
           net: s.net,
           rssi: s.rssi,
+          rename: !!s.rename,
           page: pageOf[id] || 0,
           pages: c.layout.pages.map(p => ({ id: p.id, title: p.title }))
         }
@@ -606,10 +665,11 @@ module.exports = function (app) {
       try {
         if (what === 'page') { if (!setPage(id, v)) throw new Error('bad page') } else if (what === 'night') setNight(v)
         else if (what === 'command') runCommands(id, v)
+        else if (what === 'rename') renameDisplay(id, v)
         else return res.status(404).json({ ok: false, error: 'unknown action' })
         res.json({ ok: true })
       } catch (e) {
-        res.status(400).json({ ok: false, error: e.message })
+        res.status(e.code || 400).json({ ok: false, error: e.message })
       }
     })
   }

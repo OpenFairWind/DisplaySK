@@ -1,13 +1,22 @@
-// Pretends to be an ESP32 display: announces itself, subscribes, logs what it gets.
+// Pretends to be an ESP32 display: announces itself, subscribes, logs what it gets,
+// and follows displays.<id>.rename as the firmware does (new id, subscribe, announce).
 const WebSocket = require(process.env.WS_MODULE || 'ws')
-const id = process.argv[2] || 'mast'
+let id = process.argv[2] || 'mast'
+const board = id === 'mast' ? 'olimex-esp32-p4-pc' : 'waveshare-esp32-p4-module-devkit'
+const net = id === 'mast' ? 'ethernet' : 'wifi'
+const rssi = id === 'mast' ? undefined : -58
 const ws = new WebSocket(`ws://localhost:${process.env.SK_PORT || 3000}/signalk/v1/stream?subscribe=none`)
 let n = 0
 const put = (path, value) => ws.send(JSON.stringify({ context: 'vessels.self', requestId: id + '-' + (++n), put: { path, value } }))
-ws.on('open', () => {
+const announce = () => put('displays.announce', { id, fw: '0.3.0', w: 1280, h: 720, touch: true, board, net, rssi, rename: true })
+const subscribe = () => {
+  ws.send(JSON.stringify({ context: '*', unsubscribe: [{ path: '*' }] }))
   ws.send(JSON.stringify({ context: 'vessels.self', subscribe: [{ path: `displays.${id}.*`, policy: 'instant' }] }))
-  put('displays.announce', { id, fw: '0.3.0', w: 1280, h: 720, touch: true, board: id === 'mast' ? 'olimex-esp32-p4-pc' : 'waveshare-esp32-p4-module-devkit', net: id === 'mast' ? 'ethernet' : 'wifi', rssi: id === 'mast' ? undefined : -58 })
-  setInterval(() => put('displays.announce', { id, fw: '0.3.0', w: 1280, h: 720, touch: true, board: id === 'mast' ? 'olimex-esp32-p4-pc' : 'waveshare-esp32-p4-module-devkit', net: id === 'mast' ? 'ethernet' : 'wifi', rssi: id === 'mast' ? undefined : -58 }), 20000)
+}
+ws.on('open', () => {
+  subscribe()
+  announce()
+  setInterval(announce, 20000)
 })
 ws.on('message', m => {
   const j = JSON.parse(m)
@@ -16,6 +25,12 @@ ws.on('message', m => {
       ? `config: ${v.value.w}x${v.value.h} rot ${v.value.rot}, ${v.value.pages.length} pages [${v.value.pages.map(p => p.id).join(',')}]`
       : JSON.stringify(v.value)
     console.log(new Date().toISOString().slice(11, 19), id, v.path, s)
+    if (v.path === `displays.${id}.rename` && v.value && typeof v.value.to === 'string' && v.value.to !== id) {
+      console.log('renamed', id, '->', v.value.to)
+      id = v.value.to
+      subscribe()
+      announce()
+    }
   }
   if (j.statusCode && j.statusCode >= 300) console.log('PUT reply', JSON.stringify(j))
 })

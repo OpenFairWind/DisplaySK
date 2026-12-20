@@ -61,6 +61,7 @@ There are two board profiles (see `firmware/profiles/`):
 | Plugin-driven layout on hardware (plugin 0.3.0, packaged before the DisplaySK rename as `signalk-mast-display`, installed from a local package in the Docker signalk-server 2.31.1, security on) | ✅ Waveshare kit 2026-12-19: announce accepted, `new layout: 4 pages, 19 widgets, 16 paths`, 16 paths subscribed, the plugin's pages on screen |
 | Players (`players/`), macOS arm64 (this Mac, 2026-12-20) | ✅ Built with Apple clang, 0 warnings in our sources; run against signalk-server **2.38.2** in Docker (security off, sample NMEA): connect, `new layout: 4 pages, 19 widgets, 16 paths`, live values; scripted (`--test-stdin`, SDL dummy driver): swipe to page 2, tap on the title → Settings, F2 → Settings, arrows frame Server (Wi-Fi list hidden, "set in the operating system", "player setting"), Esc, Right → page 3; `turn-window` opens a 720×1280 view for a portrait layout. Real window on screen not exercised by hand. The firmware with the `settings_ui.c` change (`NET_WIFI_SYSTEM`, frame on Server when there is no Wi-Fi list) builds for both profiles with ESP-IDF v5.5.6 locally, 0 warnings; a simulator scenario covers it |
 | Players: macOS Intel, Windows, Linux | ✅ macOS x86_64 `.app` built (SDL linked in, no non-system dylibs) and run under **Rosetta**: layout + snapshot. Windows `.exe` cross-built with MinGW-w64 (static) and run under **Wine 8**: connected, layout, Settings. Linux arm64 built in Debian bookworm (Docker) with SDL, DRM and fbdev, 0 warnings: SDL dummy run gets the layout; DRM with no screen retries every 5 s; Settings Wi-Fi scan / wrong password / join / Forget through a fake `nmcli`. `players/common/test/run.sh --docker` passes. ❌ Not tested: any real Raspberry Pi, Windows PC or Intel Mac; DRM/KMS, fbdev, evdev touch/keyboard, DRM leases and mirror at run time (the Docker VM has no vkms, fbdev or uinput); systemd service and desktop autostart |
+| Display id set on the display or renamed from the editor (`sk_url.c sk_url_display_id`, NVS `disp_id` in `sk_client.c`, Settings → Server field, `displays.<id>.rename` in `index.js`, Rename in `app.js`) | ✅ 2026-12-20: `host-test/test_url.c` (regex, reserved ids, case, length), simulator scenario (bad and reserved ids refused, saved, back to the firmware's; the field fits above the keyboard in landscape), `test.js` (offline / old firmware / taken / reserved refused, settings and scene pages moved, no ghost under the old id, order cleared on the new announce), editor e2e (Rename on a fake display that follows it) and remote e2e against signalk-server 2.38.0. The real `sk_client.c` in the macOS arm64 player against signalk-server 2.38.0: renamed over REST, reconnected as the new id and re-subscribed in ~25 ms, the saved id used after a restart. Both firmware profiles build with ESP-IDF v5.5.6 locally, 0 warnings. ❌ Not yet on a board |
 | Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
 
@@ -97,11 +98,11 @@ firmware/
     main.c                startup: display -> UI -> touch indev -> network -> Signal K -> USB touch
     layout.c/.h           layout model: parses layout JSON v2, unit conversion and formatting, commands, colours
     ui.c/.h               LVGL renderer: screens per page, widgets, swipe and goto, events, rotation; a tap on the page title (or a 3 s hold on the page, with no title, or F2) opens settings; ui_key(): keyboard pages and focus frame
-    settings_ui.c/.h      on-screen settings: network status, Wi-Fi scan and join (keyboard), Signal K server (typed or mDNS), access status; keyboard frame (arrows/Enter/Esc); Portrait/Landscape for Settings only
+    settings_ui.c/.h      on-screen settings: network status, Wi-Fi scan and join (keyboard), Signal K server (typed or mDNS) and display id, access status; keyboard frame (arrows/Enter/Esc); Portrait/Landscape for Settings only
     keynav.c/.h           pure: arrow-key navigation between rectangles (page widgets, Settings buttons) (host-tested)
-    sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, server (screen/NVS > menuconfig > mDNS), access request + NVS token
+    sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, server (screen/NVS > menuconfig > mDNS), display id (NVS disp_id > menuconfig; rename), access request + NVS token
     sk_access.c/.h        pure: Signal K device access request body and reply parsing (host-tested)
-    sk_url.c/.h           pure: Signal K server address typed on the Settings screen (host:port, ws://...) (host-tested)
+    sk_url.c/.h           pure: Signal K server address (host:port, ws://...) and display id typed on the Settings screen (host-tested)
     net.c/.h              Ethernet (IP101 RMII) and Wi-Fi (esp_wifi_remote); Ethernet gets the higher route priority; Wi-Fi scan/set/forget (NVS)
     touch.c/.h            USB host + HID: finds tip switch and X/Y, LVGL pointer indev, fallback tap/long-press; USB mouse (cursor) and keyboard (Settings typing, page keys); full-speed host on the Olimex hub
     hid_boot.c/.h         pure: boot keyboard keys (US), relative mouse from its report descriptor, cursor and rotation (host-tested)
@@ -162,19 +163,20 @@ These are the places where a change on one side silently breaks the other. **Che
 
 | Path | Producer → consumer |
 |---|---|
-| `displays.announce` (PUT) | firmware → plugin: `{id, fw, w, h, touch, board, net, rssi}` |
+| `displays.announce` (PUT) | firmware → plugin: `{id, fw, w, h, touch, board, net, rssi, rename}` (`rename: true`: follows `displays.<id>.rename`) |
 | `displays.<id>.config` | plugin → firmware: layout + `rot` |
 | `displays.<id>.page` | both ways. PUT accepts an index, a page id, `next` or `prev`. |
 | `displays.<id>.night` | both ways (global night palette) |
 | `displays.<id>.command` | plugin → firmware: `{seq, cmds[{id,prop,value}]}`. `seq` deduplicates cached deltas. |
 | `displays.<id>.event` | firmware PUT `{page,id,event,value}` → plugin re-publishes the delta with `display`, `time` |
+| `displays.<id>.rename` | PUT a new id (anyone; editor REST too) → plugin moves the display's config and scene pages, publishes `{to, seq}` → firmware saves NVS `disp_id`, reconnects as `to`; plugin publishes `null` on the old path at the new id's announce. Online displays with `rename: true` only |
 | `displays.list` / `.scenes` / `.scene` / `.activeScene` | plugin ↔ remote (and Node-RED, KIP…) |
 
 Reserved display ids (would clash with paths): `announce, list, scene, scenes, activescene, all`.
 
 ### 4.4 The same rules in three places
 
-* Display id regex `^[a-z0-9_]{1,15}$`: Kconfig help, `index.js`, `app.js`, `remote.js`.
+* Display id regex `^[a-z0-9_]{1,15}$` and the reserved ids: Kconfig help, `sk_url.c sk_url_display_id()` (Settings screen and rename), `index.js`, `app.js`, `remote.js`.
 * Rotation rule: `index.js rotOf()` (portrait = 90, flip adds 180) and `layout.c` default (`h>w ? 90 : 0`).
 * `ui.c apply_rotation()` applies `MAST_ROTATION_OFFSET`; so does `settings_ui.c rot_cb()`, which pairs landscape/portrait as `rotOf()` does (0 ↔ 90, 180 ↔ 270) and restores the pages' rotation on close.
 
@@ -307,6 +309,8 @@ What remains:
 | Bootloader: "requires chip revision v3.0-v3.99 (this chip is v1.3)" | Rebuild in a fresh build dir with `-DMAST_CHIP_REV=v1` (an existing sdkconfig keeps the old value) |
 | Shows "Sail" page only | The plugin never answered: check `displays.<id>.config` in the Signal K data browser and the plugin status |
 | "NO SIGNAL K" | `sk` log lines: mDNS not found (server mDNS disabled? TLS on? **server in Docker Desktop**: multicast stays in the container: set the server under Settings → Server), wrong host, token rejected (401). Settings shows the server in use and where it came from |
+| Display announces another id than menuconfig's | An id saved on the display (Settings → Server, or Rename in the editor): log `display id "x" (saved on this display)`. Empty the *Display id* field in Settings → Server to go back to the firmware's |
+| Rename button greyed out / "cannot be renamed remotely" | Firmware older than the rename support (no `rename: true` in the announce): set the id on its Settings screen. "offline": the display must be connected |
 | Display shows the wrong server's data (several servers on the network, e.g. an e2e test server) | mDNS takes the first answer: `found Signal K server by mDNS: host:port`. Set the server under Settings → Server |
 | Want moving values without a boat | Add the public demo server as a Signal K data connection on your server (README §1, *Demo data*). The display itself cannot use `wss://` |
 | "APPROVE THIS DISPLAY IN SIGNAL K ADMIN" | Security is on: approve "Mast display …" with Read/Write in Security → Access Requests. "Access denied"/"read-only": Settings → Request Signal K access again |

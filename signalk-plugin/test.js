@@ -278,6 +278,60 @@ function harness (opts) {
   assert.strictEqual(h.last('displays.mast.config').pages[0].id, 'a')
   h.plugin.stop()
 
+  // rename: the display is told its new id, its settings and scene pages move with it
+  {
+    let saved = null
+    const hr = harness({
+      layouts: [{ id: 'x', mdl: 'page a "A"\n  value v path=p.q\npage b "B"\n  value w path=p.r' }],
+      displays: [{ id: 'mast', name: 'mast', layout: 'x', flip: true }, { id: 'helm', name: 'Helm', layout: 'x' }],
+      scenes: [{ id: 's', name: 'S', pages: { mast: 'b', helm: 'a' } }]
+    })
+    hr.app.savePluginOptions = (o, cb) => { saved = JSON.parse(JSON.stringify(o)); cb() }
+    const R = (id, v) => hr.call('POST /api/displays/:id/:what', { value: v }, { id, what: 'rename' })
+    assert.strictEqual((await R('mast', 'deck')).code, 409, 'offline')
+    await hr.put('displays.announce', { id: 'mast', fw: '0.3.0', w: 1280, h: 720 })
+    assert.match((await R('mast', 'deck')).body.error, /Settings screen/, 'old firmware: no remote rename')
+    await hr.put('displays.announce', { id: 'mast', fw: '0.4.0', w: 1280, h: 720, rename: true })
+    await hr.put('displays.helm.page', 'b')
+    await hr.put('displays.mast.page', 'b')
+    assert.strictEqual(hr.plugin._state().displays.find(d => d.id === 'mast').rename, true)
+    assert.strictEqual((await R('mast', 'Deck!')).code, 400)
+    assert.strictEqual((await R('mast', 'scenes')).code, 400, 'reserved')
+    assert.strictEqual((await R('mast', 'mast')).code, 400, 'same id')
+    assert.strictEqual((await R('mast', 'helm')).code, 409, 'configured for another display')
+    assert.strictEqual(saved, null)
+    const rot0 = hr.last('displays.mast.config').rot
+    hr.deltas.length = 0
+    assert.strictEqual((await hr.put('displays.mast.rename', 'deck')).statusCode, 200)   /* PUT works as the REST route */
+    const order = hr.last('displays.mast.rename')
+    assert.strictEqual(order.to, 'deck')
+    assert.ok(order.seq > 0)
+    assert.strictEqual(hr.last('displays.deck.config').rot, rot0, 'the new id gets the layout (and mounting) at once')
+    assert.strictEqual(hr.last('displays.deck.page'), 1)
+    const st = hr.plugin._state()
+    assert.deepStrictEqual(st.config.displays.map(d => [d.id, d.name, d.flip]), [['deck', 'deck', true], ['helm', 'Helm', false]])
+    assert.ok(!st.displays.some(d => d.id === 'mast'), 'no ghost under the old id')
+    assert.deepStrictEqual(st.config.scenes[0].pages, { helm: 'a', deck: 'b' })
+    assert.deepStrictEqual(saved.displays.map(d => d.id), ['deck', 'helm'])
+    assert.deepStrictEqual(saved.scenes[0].pages, { helm: 'a', deck: 'b' })
+    assert.strictEqual(hr.restarted, null, 'no plugin restart')
+    assert.strictEqual((await hr.put('displays.mast.page', 0)).statusCode, 404, 'old id is gone')
+    assert.ok(hr.last('displays.list').some(d => d.id === 'deck'))
+    // the display comes back under its new id: the order is cleared
+    await hr.put('displays.announce', { id: 'deck', fw: '0.4.0', w: 1280, h: 720, rename: true })
+    assert.strictEqual(hr.last('displays.mast.rename'), null)
+    assert.strictEqual((await hr.put('displays.deck.page', 'a')).statusCode, 200)
+    await hr.put('displays.scene', 's')
+    assert.strictEqual(hr.last('displays.deck.page'), 1)
+    // a detected display (not configured) can be renamed too: nothing to save
+    saved = null
+    await hr.put('displays.announce', { id: 'spare', w: 1280, h: 720, rename: true })
+    assert.strictEqual((await R('spare', 'bow')).body.ok, true)
+    assert.strictEqual(hr.last('displays.spare.rename').to, 'bow')
+    assert.strictEqual(saved, null, 'not configured, not in a scene: nothing to save')
+    hr.plugin.stop()
+  }
+
   // a broken stored layout falls back to the example and reports the error
   const hb = harness({ layouts: [{ id: 'b', mdl: 'page a\n  bogus' }], displays: [{ id: 'mast', layout: 'b' }] })
   assert.strictEqual(hb.last('displays.mast.config').pages.length, 4)

@@ -1,5 +1,5 @@
 #pragma once
-/* Signal K server address typed by the user (pure logic, host-tested).
+/* Signal K server address and display id typed by the user (pure logic, host-tested).
 
    Accepted forms, spaces around them ignored:
      host                      port 3000 (the Signal K default)
@@ -28,3 +28,22 @@ sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port);
 
 /* One short line for the Settings screen. */
 const char *sk_url_error_text(sku_err_t e);
+
+/* Display id typed on the Settings screen or sent by the editor (rename):
+   ^[a-z0-9_]{1,15}$ and not a reserved id (announce, list, scene, scenes,
+   activescene, all: they would clash with the plugin's displays.* paths).
+   Spaces around it are ignored and A-Z become a-z. Same rule as index.js,
+   app.js and remote.js (CLAUDE.md 4.4). */
+#define SKU_ID_MAX 16      /* 15 + NUL */
+
+typedef enum {
+    SKI_OK,
+    SKI_EMPTY,     /* nothing typed: means "the firmware's own id" */
+    SKI_CHARS,     /* a character other than a-z, 0-9 and _ */
+    SKI_TOO_LONG,  /* more than 15 characters */
+    SKI_RESERVED,
+} ski_err_t;
+
+/* On SKI_OK out (at least SKU_ID_MAX bytes) holds the id. */
+ski_err_t sk_url_display_id(const char *in, char *out, size_t n);
+const char *sk_url_id_error_text(ski_err_t e);

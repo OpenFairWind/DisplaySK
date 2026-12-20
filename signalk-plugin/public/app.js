@@ -1222,7 +1222,7 @@
         h('td', { class: 'muted', title: st.board || '' }, st.fw ? `fw ${st.fw}${st.touch ? ' · touch' : ''}` : '—',
           st.board ? h('div', { style: { fontSize: '12px' } }, st.board.replace(/-/g, ' ')) : null,
           st.net ? h('div', { style: { fontSize: '12px' } }, st.net === 'wifi' ? `Wi-Fi${st.rssi ? ' ' + st.rssi + ' dBm' : ''}` : st.net === 'ethernet' ? 'Ethernet' : 'no network') : null),
-        h('td', {}, h('button', { class: 'small danger', onclick: () => { pushUndo(); S.cfg.displays.splice(S.cfg.displays.indexOf(d), 1); changed(false) } }, 'Remove'))))
+        h('td', {}, renameButton(d.id, st), h('button', { class: 'small danger', onclick: () => { pushUndo(); S.cfg.displays.splice(S.cfg.displays.indexOf(d), 1); changed(false) } }, 'Remove'))))
     }
     for (const st of detected) {
       rows.push(h('tr', { class: 'detected' },
@@ -1232,7 +1232,7 @@
         h('td', {}, pageControl(st.id, st)),
         h('td', {}),
         h('td', { class: 'muted' }, st.fw ? `fw ${st.fw}` : ''),
-        h('td', {}, h('button', { class: 'small primary', onclick: () => { pushUndo(); S.cfg.displays.push({ id: st.id, name: st.id, layout: st.layout, flip: false, autoCycleSeconds: 0 }); changed(false) } }, 'Add'))))
+        h('td', {}, renameButton(st.id, st), h('button', { class: 'small primary', onclick: () => { pushUndo(); S.cfg.displays.push({ id: st.id, name: st.id, layout: st.layout, flip: false, autoCycleSeconds: 0 }); changed(false) } }, 'Add'))))
     }
 
     const newId = h('input', { placeholder: 'display id, e.g. helm', style: { width: '200px' } })
@@ -1241,7 +1241,7 @@
 
     box.replaceChildren(
       h('div', { class: 'row' }, h('h2', {}, 'Displays'), h('span', { class: 'spacer' }), h('button', { onclick: refreshStatus }, '⟳ Refresh')),
-      h('p', { class: 'muted' }, 'Every display runs the same firmware with its own id (menuconfig → Mast display → Display id). A display turns itself portrait or landscape to match its layout (▯ / ▭); choose "upside down" if the screen is mounted the other way round. New displays appear here automatically when they connect. Changes to names, layouts and auto-cycle are applied when you press Save; page, night and commands act immediately.'),
+      h('p', { class: 'muted' }, 'Every display has its own id: set in the firmware (menuconfig → Mast display → Display id), on the display (Settings → Server), or here with Rename while it is online. A display turns itself portrait or landscape to match its layout (▯ / ▭); choose "upside down" if the screen is mounted the other way round. New displays appear here automatically when they connect. Changes to names, layouts and auto-cycle are applied when you press Save; page, night and commands act immediately.'),
       h('table', { class: 'grid' },
         h('thead', {}, h('tr', {}, ['', 'Id', 'Name', 'Layout', 'Mounted', 'Page (live)', 'Auto-cycle s', 'Firmware', ''].map(t => h('th', {}, t)))),
         h('tbody', {}, rows.length ? rows : [h('tr', {}, h('td', { colspan: 9, class: 'muted' }, 'No displays yet.'))])),
@@ -1270,6 +1270,30 @@
           return h('div', { class: 'row cmd', style: { marginTop: '6px' } }, h('span', { style: { width: '120px' } }, d.name || d.id), inp, h('button', { class: 'small', onclick: send }, 'Send'))
         }))
     )
+  }
+
+  // tell an online display to take another id; the server moves its settings and scene pages
+  function renameButton (id, st) {
+    if (!st || !st.online) return null
+    if (!st.rename) return h('button', { class: 'small', disabled: true, title: 'This firmware cannot be renamed from here: set the id on its Settings screen' }, 'Rename')
+    return h('button', {
+      class: 'small',
+      title: 'Give this display another id',
+      onclick: async () => {
+        if (dirty()) return toast('Save or undo your changes first')
+        const v = window.prompt(`New id for display "${id}" (a-z, 0-9 and _, max 15).\nIt reconnects under the new id and keeps its layout, mounting and scene pages.`, id)
+        if (v === null) return
+        const to = v.trim().toLowerCase()
+        if (to === id) return
+        if (!/^[a-z0-9_]{1,15}$/.test(to)) return toast('Display id: a-z, 0-9 and _ (max 15)')
+        try {
+          await api('POST', `/displays/${encodeURIComponent(id)}/rename`, { value: to })
+          toast(`Renamed ${id} → ${to}`)
+          await load()
+          setTimeout(refreshStatus, 1500)
+        } catch (e) { toast(e.message, 5000) }
+      }
+    }, 'Rename')
   }
 
   function pageControl (id, st) {

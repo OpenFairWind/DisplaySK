@@ -6,7 +6,9 @@
  * displays.<id>.* (layout, page, night, command from the displaysk-editor
  * plugin) and to every path the layout uses. Touch events and page changes go
  * back as PUT requests over the same socket. Several displays with different
- * ids can share one Signal K server.
+ * ids can share one Signal K server. The id comes from menuconfig, unless one
+ * was saved on the display (Settings screen, or displays.<id>.rename from the
+ * editor): then the client reconnects under the new id.
  */
 #include "sk_client.h"
 
@@ -70,6 +72,12 @@ static volatile bool s_bad_token;      /* handshake answered 401 (websocket task
 static volatile bool s_write_refused;  /* a PUT came back 401/403 (websocket task) */
 static volatile bool s_ask_again;      /* Settings button (LVGL task) */
 
+/* display id: written by the client task (websocket stopped) under s_srv_mux */
+static char s_id[SKU_ID_MAX];
+static bool s_id_saved;                  /* from NVS, not menuconfig */
+static char s_new_id[SKU_ID_MAX];        /* from Settings or a rename, under s_srv_mux; "" = firmware's */
+static volatile bool s_id_changed;
+
 static int s_panel_w = 1280, s_panel_h = 720;
 static char s_base[40];           /* "displays.<id>." */
 static char s_path[64];
@@ -111,15 +119,54 @@ sku_err_t sk_client_set_server(const char *text)
     return e;
 }
 
+void sk_client_display_id(char *out, size_t n, bool *saved)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    snprintf(out, n, "%s", s_id);
+    if (saved) *saved = s_id_saved;
+    taskEXIT_CRITICAL(&s_srv_mux);
+}
+
+ski_err_t sk_client_set_display_id(const char *text)
+{
+    char id[SKU_ID_MAX];
+    ski_err_t e = sk_url_display_id(text, id, sizeof(id));
+    if (e != SKI_OK && e != SKI_EMPTY) return e;
+    taskENTER_CRITICAL(&s_srv_mux);
+    snprintf(s_new_id, sizeof(s_new_id), "%s", id);
+    s_id_changed = true;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    return e;
+}
+
 void sk_client_set_panel(int w, int h)
 {
     s_panel_w = w;
     s_panel_h = h;
 }
 
+static void nvs_get(const char *key, char *out, size_t n);
+static void nvs_put(const char *key, const char *val);
+#define KEY_ID "disp_id"   /* display id saved on the display (NVS key, max 15 chars) */
+
+/* The id in use: saved > menuconfig. A bad saved value (hand-edited NVS) is ignored. */
+static void set_id(const char *saved)
+{
+    char id[SKU_ID_MAX];
+    bool ok = saved[0] && sk_url_display_id(saved, id, sizeof(id)) == SKI_OK;
+    taskENTER_CRITICAL(&s_srv_mux);
+    snprintf(s_id, sizeof(s_id), "%s", ok ? id : CONFIG_MAST_DISPLAY_ID);
+    s_id_saved = ok;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    snprintf(s_base, sizeof(s_base), "displays.%s.", s_id);
+}
+
 void sk_client_init(void)
 {
-    snprintf(s_base, sizeof(s_base), "displays.%s.", CONFIG_MAST_DISPLAY_ID);
+    char saved[SKU_ID_MAX + 8];
+    nvs_get(KEY_ID, saved, sizeof(saved));
+    set_id(saved);
+    if (s_id_saved) ESP_LOGI(TAG, "display id \"%s\" (saved on this display)", s_id);
     g_layout_mtx = xSemaphoreCreateMutex();
     g_layout = heap_caps_calloc(1, sizeof(layout_t), MALLOC_CAP_SPIRAM);
     s_tmp = heap_caps_calloc(1, sizeof(layout_t), MALLOC_CAP_SPIRAM);
@@ -287,6 +334,15 @@ static void handle_value(const char *path, const cJSON *val)
         const char *k = path + bl;
         if (!strcmp(k, "config") && cJSON_IsObject(val)) apply_layout(val);
         else if (!strcmp(k, "command") && cJSON_IsObject(val)) apply_commands(val);
+        else if (!strcmp(k, "rename") && cJSON_IsObject(val)) {
+            /* the editor renamed this display; the plugin clears the value (null)
+               once the display announces itself under the new id */
+            const cJSON *to = cJSON_GetObjectItem(val, "to");
+            if (cJSON_IsString(to) && strcmp(to->valuestring, s_id) != 0) {
+                ski_err_t e = sk_client_set_display_id(to->valuestring);
+                if (e != SKI_OK) ESP_LOGW(TAG, "rename to \"%.20s\" refused: %s", to->valuestring, sk_url_id_error_text(e));
+            }
+        }
         else if (!strcmp(k, "page") && cJSON_IsNumber(val)) {
             lock();
             if (val->valueint >= 0 && val->valueint < g_layout->npages) g_layout->current = val->valueint;
@@ -375,7 +431,7 @@ static void send_announce(void)
     cJSON *put;
     cJSON *root = put_msg("displays.announce", &put);
     cJSON *v = cJSON_AddObjectToObject(put, "value");
-    cJSON_AddStringToObject(v, "id", CONFIG_MAST_DISPLAY_ID);
+    cJSON_AddStringToObject(v, "id", s_id);
     cJSON_AddStringToObject(v, "fw", FW_VERSION);
     cJSON_AddNumberToObject(v, "w", s_panel_w);   /* native (unrotated) panel size */
     cJSON_AddNumberToObject(v, "h", s_panel_h);
@@ -387,6 +443,7 @@ static void send_announce(void)
 #else
     cJSON_AddBoolToObject(v, "touch", false);
 #endif
+    cJSON_AddBoolToObject(v, "rename", true);   /* follows displays.<id>.rename */
     send_json(root);
     cJSON_Delete(root);
 }
@@ -470,8 +527,8 @@ static int access_step(void)
         uint8_t mac[6] = { 0 };
         esp_read_mac(mac, ESP_MAC_BASE);
         char id[48], desc[80], body[200];
-        snprintf(id, sizeof(id), "mast-display-%s-%02x%02x%02x", CONFIG_MAST_DISPLAY_ID, mac[3], mac[4], mac[5]);
-        snprintf(desc, sizeof(desc), "Mast display \"%s\" (%s)", CONFIG_MAST_DISPLAY_ID, CONFIG_MAST_BOARD_NAME);
+        snprintf(id, sizeof(id), "mast-display-%s-%02x%02x%02x", s_id, mac[3], mac[4], mac[5]);
+        snprintf(desc, sizeof(desc), "Mast display \"%s\" (%s)", s_id, CONFIG_MAST_BOARD_NAME);
         if (ska_request_body(body, sizeof(body), id, desc) < 0) return 60000;
         status = sk_http("/signalk/v1/access/requests", body, resp, sizeof(resp), &n);
         ska_parse(false, status, resp, n, &r);
@@ -551,6 +608,31 @@ static bool take_server_change(void)
     return true;
 }
 
+/* A display id from the Settings screen or a rename. Returns false (and forgets
+   it) when nothing changes, e.g. Save pressed for the server only. */
+static bool id_change_pending(char *v)
+{
+    if (!s_id_changed) return false;
+    taskENTER_CRITICAL(&s_srv_mux);
+    memcpy(v, s_new_id, SKU_ID_MAX);
+    s_id_changed = false;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    return v[0] ? !(s_id_saved && !strcmp(v, s_id)) : s_id_saved;
+}
+
+/* Save the new id and use it. The websocket must be stopped (its task reads s_base). */
+static void take_id_change(const char *v)
+{
+    nvs_put(KEY_ID, v);
+    char old[SKU_ID_MAX];
+    snprintf(old, sizeof(old), "%s", s_id);
+    set_id(v);
+    lock();
+    g_layout->cmd_seq = 0;   /* the new id's commands have their own sequence */
+    unlock();
+    ESP_LOGI(TAG, "display id: %s -> %s (%s)", old, s_id, s_id_saved ? "saved on this display" : "firmware's own");
+}
+
 static void client_task(void *arg)
 {
     nvs_get(KEY_SERVER, s_manual, sizeof(s_manual));
@@ -575,6 +657,15 @@ static void client_task(void *arg)
     int64_t down_since = 0;
     unsigned routes = net_route_changes();
     for (;;) {
+        /* a new display id: reconnect, so that the server forgets the old subscriptions;
+           the layout stays on screen until the plugin sends the new id's */
+        char new_id[SKU_ID_MAX];
+        if (id_change_pending(new_id)) {
+            esp_websocket_client_stop(s_ws);
+            s_connected = false;
+            take_id_change(new_id);
+            esp_websocket_client_start(s_ws);
+        }
         /* a new server from the Settings screen: drop the old connection and go there */
         if (take_server_change()) {
             esp_websocket_client_stop(s_ws);
