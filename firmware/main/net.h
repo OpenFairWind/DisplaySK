@@ -39,6 +39,7 @@ typedef enum {
     NET_WIFI_CONNECTING,
     NET_WIFI_CONNECTED,   /* has an IP address */
     NET_WIFI_FAILED,      /* last attempt failed; it keeps retrying */
+    NET_WIFI_SYSTEM,      /* players (players/): the operating system manages the network; ip = its address */
 } net_wifi_state_t;
 
 typedef struct {

@@ -305,6 +305,11 @@ static void update_status(void)
         snprintf(t, sizeof t, "Wi-Fi: %s - %s, retrying", st.ssid, net_wifi_reason_text(st.reason));
         col = C.bad;
         break;
+    case NET_WIFI_SYSTEM:
+        if (st.ip[0]) snprintf(t, sizeof t, "Network: %s%s%s (set in the operating system)", st.ssid, st.ssid[0] ? "   " : "", st.ip);
+        else snprintf(t, sizeof t, "Network: not connected (set in the operating system)");
+        col = st.ip[0] ? C.good : C.bad;
+        break;
     }
     set_text_if(s_wifi_lbl, t);
     lv_obj_set_style_text_color(s_wifi_lbl, c(col), 0);
@@ -331,7 +336,7 @@ static void update_status(void)
     lv_obj_set_hidden(s_access_btn, !(auth == SK_AUTH_DENIED || auth == SK_AUTH_READONLY));
 
     lv_obj_set_hidden(s_forget, !st.from_nvs);
-    bool can_scan = st.state != NET_WIFI_ABSENT && st.state != NET_WIFI_NO_CHIP;
+    bool can_scan = st.state != NET_WIFI_ABSENT && st.state != NET_WIFI_NO_CHIP && st.state != NET_WIFI_SYSTEM;
     lv_obj_set_hidden(s_scan_btn, !can_scan || s_scanning);
     lv_obj_set_hidden(s_spinner, !s_scanning);
 }
