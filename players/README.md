@@ -94,6 +94,7 @@ Use `--config FILE` to read a different file.
 
 ```sh
 players/common/test/run.sh --docker      # host tests: nmcli parsing, Linux keys -> firmware key logic, settings
+players/common/test/smoke.sh BIN OUT [host:port]   # headless run: page snapshot, F2 -> Settings, quit (CI runs it on every target)
 ```
 
 `--test-stdin yes` drives a real build from a script on stdin:

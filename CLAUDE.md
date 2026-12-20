@@ -80,7 +80,7 @@ Assumptions made from documentation or source reading that still need checking o
 ```
 CLAUDE.md                 this brief
 AGENTS.md                 short tool-neutral guide for coding agents (keep in sync with this file)
-.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, releases
+.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, players (Linux x86_64/arm64, Windows, macOS arm64/Intel), releases
 README.md                 user documentation (install, wiring, PoE+, editor, remote, profiles)
 MDL.md                    MDL language reference
 docs/                     architecture.md, data-flow.md, examples.md, reproducibility.md, schemas/ (JSON Schema + validate.py)
@@ -212,6 +212,7 @@ cd host-test/sim && ./figures.sh
 cd players/macos-arm64 && ./build.sh                 # or players/linux/build.sh; --docker arm64|armhf|amd64 on other hosts
 cd players/windows && ./build.sh                     # MinGW in Docker
 sh players/common/test/run.sh --docker               # pure parts (config, keys, nmcli parsing)
+sh players/common/test/smoke.sh BIN OUT [HOST:PORT]  # headless: page snapshot, F2 -> Settings, quit; with a server, a layout must arrive
 SDL_VIDEODRIVER=dummy ./build/displaysk-player --server HOST:PORT --id test --test-stdin yes < script   # tap/key/snap scripted run
 
 # Firmware (ESP-IDF v5.5.x; Olimex repo cloned next to the project)

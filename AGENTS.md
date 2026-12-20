@@ -44,6 +44,7 @@ cd host-test && cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/ma
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
 cd players/macos-arm64 && ./build.sh                                # player (or players/linux, --docker for Linux/Windows)
 sh players/common/test/run.sh --docker                              # player config, keys, nmcli parsing (Linux, or in Docker)
+sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke   # headless run of a built player
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/
 ```
 
