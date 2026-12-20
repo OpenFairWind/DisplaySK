@@ -1,0 +1,21 @@
+# DisplaySK player on the console (no desktop): full screen on HDMI from boot.
+# Installed by install.sh as /etc/systemd/system/displaysk-player.service.
+[Unit]
+Description=DisplaySK player (Signal K display)
+After=systemd-user-sessions.service network.target NetworkManager.service
+Wants=network.target
+# the console login on tty1 would fight over the screen
+Conflicts=getty@tty1.service
+
+[Service]
+User=displaysk
+SupplementaryGroups=video render input netdev
+ExecStart=/usr/local/bin/displaysk-player --config /etc/displaysk/player.conf --data-dir /var/lib/displaysk
+Restart=always
+RestartSec=2
+# a fresh start after a crash, a frozen screen helps nobody at sea
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

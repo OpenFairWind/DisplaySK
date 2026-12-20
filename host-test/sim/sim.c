@@ -763,6 +763,22 @@ int main(int argc, char **argv)
         run(300);
     }
 
+    printf("settings on a player whose network the operating system manages: no Wi-Fi list, frame on Server\n");
+    {
+        net_wifi_status_t keep = sim_st;
+        sim_st.state = NET_WIFI_SYSTEM;
+        snprintf(sim_st.ip, sizeof sim_st.ip, "192.168.1.50");
+        assert(ui_key(HK_F2) && settings_ui_is_open());
+        run(1200);
+        assert(find_text(lv_screen_active(), "set in the operating system"));
+        assert(!find_text(lv_screen_active(), "Marina Guest"));   /* the list is hidden */
+        assert(!find_text(lv_screen_active(), "Networks"));
+        assert(ui_key(HK_DOWN) && framed_has_text("Server"));
+        assert(ui_key(HK_ESC) && !settings_ui_is_open());
+        sim_st = keep;
+        run(300);
+    }
+
     printf("portrait, mounted upside down (rot 270): touch still lands on the right widget\n");
     g_layout->screen_rot = 270;
     g_layout->current = 3;

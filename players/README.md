@@ -1,0 +1,124 @@
+# DisplaySK players
+
+A player is a DisplaySK display that runs on a computer instead of the ESP32-P4
+board. Each player runs the firmware's own code, unchanged:
+
+* `firmware/main/ui.c`: pages, widgets, swipes, the focus frame for keyboards
+* `firmware/main/settings_ui.c`: the Settings screen
+* `firmware/main/layout.c`: the layout model and unit formatting
+* `firmware/main/sk_client.c`: the Signal K client (announce, subscriptions, PUTs, access request, server chosen on the screen or found by mDNS)
+
+So a player looks and behaves like the board. It announces itself on
+`displays.announce`, gets its layout and page from the DisplaySK Editor plugin,
+appears in DisplaySK Remote, and sends touch events back. Each player is one
+DisplaySK with one display id. A machine with two independent HDMI outputs runs
+two players.
+
+| Folder | Hardware / OS | Screen | Input | Wi-Fi on the Settings screen |
+|---|---|---|---|---|
+| [`raspberry-pi-lite/`](raspberry-pi-lite/) | Pi Zero 2 W, Pi 3; Raspberry Pi OS Lite, no window manager | HDMI through DRM/KMS (framebuffer as a fallback) | USB/HDMI touchscreens, mice, keyboards (`/dev/input`) | yes, through NetworkManager: scan, join, forget, as on the board |
+| [`raspberry-pi/`](raspberry-pi/) | Pi 4, Pi 5 | console (DRM) or desktop (SDL); 1 or 2 HDMI outputs, mirrored or independent | `/dev/input` (console), the desktop's input (desktop) | NetworkManager when present |
+| [`linux/`](linux/) | any Linux PC (x86_64, arm64) | a window or full screen (SDL), or the console (DRM, framebuffer) | the desktop's input, or `/dev/input` | NetworkManager when present, otherwise shown only |
+| [`windows/`](windows/) | Windows 10/11 x86_64 | a window or full screen | mouse, touch, keyboard | managed by Windows (shown only) |
+| [`macos-arm64/`](macos-arm64/) | Macs with Apple silicon, macOS 11+ | a window or full screen | mouse, trackpad, keyboard | managed by macOS (shown only) |
+| [`macos-intel/`](macos-intel/) | Intel Macs, macOS 11+ | a window or full screen | mouse, trackpad, keyboard | managed by macOS (shown only) |
+
+## How it is built
+
+```
+players/common/
+  src/        main.c (start-up as firmware/main/main.c), player_config.c (settings),
+              net_player.c (net.h: addresses, route changes, NetworkManager Wi-Fi),
+              backend_sdl.c, backend_drm.c, backend_fbdev.c, input_evdev.c (Linux input),
+              blit.c (rotation in software, as esp_lvgl_port), supervisor.c (dual independent),
+              test_hook.c (--test-stdin: scripted input + snapshots)
+  shim/       the ESP-IDF calls the firmware sources use, on POSIX and Windows:
+              FreeRTOS (threads, mutexes, queues), esp_log, esp_timer, NVS (a JSON file),
+              esp_websocket_client (ws://, ping/pong, reconnect), esp_http_client, mdns (PTR browse),
+              and sdkconfig.h, which maps CONFIG_MAST_* to the run-time settings
+  docker/     build containers: Debian bookworm (= Raspberry Pi OS) and MinGW-w64 for Windows
+  test/       test_player.c (host tests), fake-nmcli (NetworkManager stand-in), run.sh
+```
+
+LVGL 9.6 is configured as in the host simulator (`host-test/sim/run.sh`), but
+with 32-bit colour. The build scripts reuse the simulator's LVGL and cJSON
+trees when they are there. Otherwise CMake downloads LVGL v9.6.0 and
+cJSON v1.7.19. The macOS and Windows builds link SDL 2.30 statically, so they
+ship as a single file (or a single app).
+
+The board's ESP-IDF build is not affected: `players/` is a separate CMake
+project. The firmware has two small additions for the players. In `net.h` it
+has `NET_WIFI_SYSTEM`, the state for a network that the operating system
+manages. `settings_ui.c` shows that state, hides the Wi-Fi list for it, and
+uses `MAST_FIXED_SERVER_TEXT`.
+
+## Settings
+
+Settings are read in this order: the defaults, then the config file, then the
+command line. Each setting works as `name = value` in the file or as
+`--name value` on the command line.
+
+The default config file:
+
+* Linux: `/etc/displaysk/player.conf` if it exists, otherwise `~/.config/displaysk/player.conf`
+* macOS: `~/Library/Application Support/DisplaySK/player.conf`
+* Windows: `%APPDATA%\DisplaySK\player.conf`
+
+Use `--config FILE` to read a different file.
+
+| Setting | Board equivalent | Meaning |
+|---|---|---|
+| `id` | `MAST_DISPLAY_ID` | display id, `^[a-z0-9_]{1,15}$`; default: from the host name |
+| `server` (`host[:port]`), `token` | `MAST_SK_HOST/PORT`, `MAST_SK_TOKEN` | a fixed server and token; default: the Settings screen, then mDNS, then the device access request |
+| `rotation-offset` | `MAST_ROTATION_OFFSET` | for panels whose native orientation is portrait |
+| `touch-swap-xy`, `touch-invert-x`, `touch-invert-y` | the same | touchscreen mapping (`/dev/input`) |
+| `swipe-min-px`, `long-press-ms` | `MAST_TOUCH_SWIPE_MIN_PX`, `MAST_TOUCH_LONG_MS` | gestures |
+| `backend` | | `sdl`, `drm` or `fbdev` |
+| `size` | (HDMI mode) | panel size, default `1280x720`; DRM picks this mode and centres the layout if the screen cannot show it |
+| `output`, `output2` | | SDL display index (`0`, `1`) or DRM connector (`HDMI-A-1`); `fbdev`: `/dev/fbN` in dual mode |
+| `dual` | | `off`, `mirror` (the same picture on two outputs, one DisplaySK) or `independent` (one DisplaySK per output) |
+| `id2`, `input2` | | the second display of `dual = independent` (default id: `<id>_2`) |
+| `input`, `input-exclude` | | `/dev/input` devices to use: parts of a name or path, comma separated |
+| `fullscreen`, `turn-window`, `window-frame`, `hide-cursor` | | SDL window. With `turn-window = yes`, a portrait layout turns the window instead of the picture. F11 toggles full screen |
+| `network` | | `auto`, `networkmanager` or `system` (the Settings screen shows the OS's address, with no Wi-Fi list) |
+| `card`, `fbdev` | | DRM device (default: the first with a connected output), framebuffer device |
+| `data-dir` | NVS | the stored token, the server chosen on the screen and a pending access request, kept in `<data-dir>/<id>/nvs.json` |
+| `verbose`, `test-stdin` | | debug log; scripted tests (see below) |
+
+## Two HDMI outputs (Raspberry Pi 4/5, PCs)
+
+* `dual = mirror`: one DisplaySK, the same picture on both outputs. With DRM, each output gets its own buffer, and the picture is centred if the modes differ. With SDL, there is one window per monitor.
+* `dual = independent`: two DisplaySKs with their own ids, layouts, pages and Settings screens. The firmware UI keeps its state in statics, so the player runs a small supervisor that starts one player process per output and restarts either one if it stops. With DRM, the supervisor holds the card and leases each output (connector, CRTC and primary plane) to its own process, using DRM leases. With SDL, each process opens a full-screen window on its own monitor. Use `input` and `input2` to say which touchscreen and keyboard belong to which screen.
+
+## Tests
+
+```sh
+players/common/test/run.sh --docker      # host tests: nmcli parsing, Linux keys -> firmware key logic, settings
+```
+
+`--test-stdin yes` drives a real build from a script on stdin:
+
+* `tap X Y [MS]`, `press X Y`, `move X Y`, `release`: touch input at screen coordinates
+* `key CODE` (`hid_boot.h` codes, for example 258 = F2, 27 = Esc), `text STRING`: keyboard input
+* `wait MS`
+* `snap FILE.ppm`: save a snapshot of the screen
+* `quit`
+
+`SDL_VIDEODRIVER=dummy` runs the SDL back-end without a screen.
+
+What was tested (2026-12-20) against signalk-server 2.38.2 (Docker, security
+off, sample NMEA data, this repository's plugin):
+
+* **macOS arm64**: announce, layout (4 pages, 19 widgets, 16 paths), live values, swipe, tap on the title → Settings, F2 → Settings, arrows → focus frame (it starts on Server, as there is no Wi-Fi list), Esc, → = next page. `turn-window` shows a portrait window. The Settings screen shows the OS network with no Wi-Fi list.
+* **macOS Intel**: the x86_64 build (bundled SDL) runs under Rosetta. Same announce, layout and snapshot.
+* **Linux arm64** (Debian bookworm container, the Pi build): the same through SDL. With the fake `nmcli`, the Settings screen goes through the whole Wi-Fi flow: scan list (duplicates merged, hidden networks left out, escaped `:`), password typed on the keyboard, a wrong password shown as "wrong password?", the right one joins and Forget appears. The exact `nmcli` calls were checked.
+* **Windows x86_64** (MinGW build, run under Wine 8 in an amd64 container): announce, layout, Settings, data folder.
+
+Not tested, because no hardware is available here and Docker has no vkms,
+framebuffer or uinput:
+
+* the DRM, fbdev and `/dev/input` back-ends on a real Raspberry Pi
+* DRM leases for two independent HDMI outputs
+* NetworkManager with a real Wi-Fi chip
+* a real Windows machine
+* signalk-server with security on: the access request code is the firmware's, but the players have not been run against it

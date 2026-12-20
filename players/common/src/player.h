@@ -1,0 +1,52 @@
+#pragma once
+/* DisplaySK player: back-ends behind the firmware's UI. */
+#include <stdbool.h>
+#include <stdint.h>
+#include "lvgl.h"
+
+/* A framebuffer the UI is drawn into: XRGB8888, the panel's own (unrotated)
+   orientation. ox/oy: where the panel's top-left lands (centred on a bigger output). */
+typedef struct {
+    uint8_t *px;
+    int stride;          /* bytes per row */
+    int w, h;            /* output size */
+    int ox, oy;
+} fb_target_t;
+
+/* Copy an LVGL area (logical, rotated coordinates) into every target, rotating it
+   to the panel's orientation (as esp_lvgl_port does with lv_draw_sw_rotate). */
+void blit_area(lv_display_t *d, const lv_area_t *area, const uint8_t *px, fb_target_t *t, int nt);
+/* Copy an area as it is (no rotation): windows that turn with the layout. */
+void blit_area_logical(const lv_area_t *area, const uint8_t *px, fb_target_t *t);
+/* Panel-frame bounding box of an area (for partial texture uploads). */
+void panel_area(lv_display_t *d, const lv_area_t *area, lv_area_t *out);
+
+/* Back-ends: create the LVGL display (and its pointer/keyboard input); NULL on failure. */
+lv_display_t *backend_sdl_create(void);
+bool backend_sdl_poll(void);           /* false: the user closed the window */
+void backend_sdl_wait(uint32_t ms);
+lv_display_t *backend_drm_create(void);
+lv_display_t *backend_fbdev_create(void);
+
+/* Linux input devices (touchscreens, mice, keyboards) for drm/fbdev. */
+void input_evdev_create(lv_display_t *disp);
+void input_evdev_poll(void);
+
+/* A key for the UI (hid_boot.h HK_* or ASCII): Settings when open, else the pages. */
+void player_key(uint32_t key);
+
+/* Test hook (--test-stdin yes): commands on stdin drive the pointer and keys and
+   save the screen, for scripted tests of a real build.
+     tap X Y [MS] | press X Y | move X Y | release | key CODE | text STRING | snap FILE.ppm | quit
+   X/Y are screen coordinates as the user sees the screen (after rotation). */
+void test_start(void);
+void test_poll(lv_display_t *d);          /* in the LVGL loop */
+bool test_quit(void);
+/* Pointer override for the back-ends' read callbacks: true while a test drives it. */
+bool test_pointer(int32_t *x, int32_t *y, bool *down);
+/* The framebuffer that holds the whole panel, for snapshots (set by the back-end). */
+void snapshot_set_target(const fb_target_t *t);
+bool snapshot_write(const char *path);
+
+/* Supervisor for two independent outputs (POSIX): forks one player per output. */
+int supervisor_run(int argc, char **argv);

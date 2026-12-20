@@ -331,6 +331,27 @@ cd sim
 
 `run.sh` downloads LVGL 9.6.0 and cJSON 1.7.19 the first time. It needs gcc, git, node and, optionally, Python with Pillow for PNG output. The layout model test (`test_layout.c`) uses the same cJSON: see the comment at the top of the file.
 
+## Players: DisplaySK on a Raspberry Pi, a PC or a Mac (`players/`)
+
+A **player** is a DisplaySK display that runs on a computer instead of the ESP32-P4. It compiles the firmware's own
+UI, layout, Signal K client and Settings screen unchanged, so it looks and behaves like the board, and the plugin,
+the editor and the remote see it as one more display.
+
+| Folder | Runs on | Screen |
+|---|---|---|
+| [`players/raspberry-pi-lite`](players/raspberry-pi-lite/) | Pi Zero 2 W, Pi 3, Raspberry Pi OS Lite | full screen on HDMI (DRM/KMS), no window manager; Wi-Fi on the Settings screen, as on the board |
+| [`players/raspberry-pi`](players/raspberry-pi/) | Pi 4, Pi 5 | console or desktop; one HDMI output, two mirrored, or two independent (each one its own DisplaySK) |
+| [`players/linux`](players/linux/) | Linux PCs | window, full screen, DRM or framebuffer |
+| [`players/windows`](players/windows/) | Windows 10/11 x86_64 | window or full screen, one `.exe` |
+| [`players/macos-arm64`](players/macos-arm64/), [`players/macos-intel`](players/macos-intel/) | macOS 11+ | window or full screen, `.app` |
+
+```sh
+cd players/macos-arm64 && ./build.sh
+./build/displaysk-player --server 192.168.1.10:3000 --id saloon
+```
+
+See [players/README.md](players/README.md) for the settings, the dual-output set-ups and what has been tested.
+
 ## 3. Power and wiring (PoE+)
 
 **Waveshare board**:

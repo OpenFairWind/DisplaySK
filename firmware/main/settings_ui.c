@@ -39,6 +39,10 @@
 #ifndef CONFIG_MAST_DISPLAY_ID
 #define CONFIG_MAST_DISPLAY_ID "sim"
 #endif
+/* where a fixed server (MAST_SK_HOST) comes from; the players read it from their config */
+#ifndef MAST_FIXED_SERVER_TEXT
+#define MAST_FIXED_SERVER_TEXT "firmware setting"
+#endif
 /* as in ui.c apply_rotation(): panels whose native orientation is portrait */
 #ifndef CONFIG_MAST_ROTATION_OFFSET
 #define CONFIG_MAST_ROTATION_OFFSET 0
@@ -56,6 +60,8 @@ static void (*s_on_close)(void);
 static lv_obj_t *s_scr, *s_list_view, *s_conn_view;
 static lv_obj_t *s_access_btn;
 static lv_obj_t *s_wifi_lbl, *s_eth_lbl, *s_sk_lbl, *s_list, *s_scan_btn, *s_spinner, *s_forget;
+static lv_obj_t *s_nets_row;   /* "Networks" + Scan; hidden with the list when the OS manages the network */
+static lv_obj_t *s_srv_btn;    /* where the frame starts when there is no Wi-Fi list */
 static lv_obj_t *s_conn_title, *s_ssid_ta, *s_pass_ta, *s_show, *s_msg, *s_kb;
 static lv_obj_t *s_srv_view, *s_srv_ta, *s_srv_msg, *s_srv_kb;
 static lv_timer_t *s_timer;
@@ -198,17 +204,18 @@ static lv_obj_t *cur_view(void)
 }
 
 /* Where the frame starts in a view: the text field to type in, else the first
-   network (never Forget, which Enter would trigger at once). */
+   network (never Forget, which Enter would trigger at once), else Scan, else
+   Server (players whose network the operating system manages: no list). */
 static lv_obj_t *focus_default(void)
 {
     lv_obj_t *v = cur_view();
     if (v == s_conn_view) return !lv_obj_is_hidden(s_ssid_ta) ? s_ssid_ta : s_pass_ta;
     if (v == s_srv_view) return s_srv_ta;
-    for (uint32_t i = 0; i < lv_obj_get_child_count(s_list); i++) {
+    for (uint32_t i = 0; !lv_obj_is_hidden(s_list) && i < lv_obj_get_child_count(s_list); i++) {
         lv_obj_t *ch = lv_obj_get_child(s_list, i);
         if (lv_obj_check_type(ch, &lv_button_class)) return ch;
     }
-    return shown(s_scan_btn) ? s_scan_btn : NULL;
+    return shown(s_scan_btn) ? s_scan_btn : s_srv_btn;
 }
 
 static void focus_move(kn_dir_t dir)
@@ -325,7 +332,7 @@ static void update_status(void)
     case SK_SRC_SEARCHING:  snprintf(where, sizeof where, "searching with mDNS ..."); break;
     case SK_SRC_MDNS:       snprintf(where, sizeof where, "%s:%d (found by mDNS)", srv.host, srv.port); break;
     case SK_SRC_MANUAL:     snprintf(where, sizeof where, "%s:%d (set here)", srv.host, srv.port); break;
-    case SK_SRC_MENUCONFIG: snprintf(where, sizeof where, "%s:%d (firmware setting)", srv.host, srv.port); break;
+    case SK_SRC_MENUCONFIG: snprintf(where, sizeof where, "%s:%d (%s)", srv.host, srv.port, MAST_FIXED_SERVER_TEXT); break;
     }
     snprintf(t, sizeof t, "Signal K: %s%s%s\nServer: %s\nDisplay id: %s",
              sk_client_connected() ? "connected" : "not connected", at[0] ? " - " : "", at, where,
@@ -339,6 +346,12 @@ static void update_status(void)
     bool can_scan = st.state != NET_WIFI_ABSENT && st.state != NET_WIFI_NO_CHIP && st.state != NET_WIFI_SYSTEM;
     lv_obj_set_hidden(s_scan_btn, !can_scan || s_scanning);
     lv_obj_set_hidden(s_spinner, !s_scanning);
+    /* players whose network the operating system manages: no Wi-Fi list */
+    bool sys = st.state == NET_WIFI_SYSTEM;
+    if (lv_obj_is_hidden(s_nets_row) != sys) {
+        lv_obj_set_hidden(s_nets_row, sys);
+        lv_obj_set_hidden(s_list, sys);
+    }
 }
 
 static void open_connect(const char *ssid);
@@ -648,10 +661,10 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     s_sk_lbl = mk_label(r, &lv_font_montserrat_20, C.dim, "");
     lv_obj_set_flex_grow(s_sk_lbl, 1);
     lv_label_set_long_mode(s_sk_lbl, LV_LABEL_LONG_MODE_WRAP);
-    mk_btn(r, LV_SYMBOL_EDIT " Server", server_cb, NULL);
+    s_srv_btn = mk_btn(r, LV_SYMBOL_EDIT " Server", server_cb, NULL);
     s_access_btn = mk_btn(s_list_view, LV_SYMBOL_REFRESH " Request Signal K access again", access_cb, NULL);
     lv_obj_set_hidden(s_access_btn, true);
-    r = mk_row(s_list_view);
+    s_nets_row = r = mk_row(s_list_view);
     lv_obj_t *nets = mk_label(r, &lv_font_montserrat_28, C.dim, "Networks");
     lv_obj_set_flex_grow(nets, 1);
     s_spinner = lv_spinner_create(r);

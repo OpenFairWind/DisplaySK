@@ -1,0 +1,6 @@
+# Cross-build environment for the Windows player (MinGW-w64, SDL2 built from source).
+#   docker build -t displaysk-build:windows -f Dockerfile.windows .
+FROM debian:bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build pkg-config git ca-certificates mingw-w64 \
+    && rm -rf /var/lib/apt/lists/*

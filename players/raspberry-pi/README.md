@@ -1,0 +1,38 @@
+# DisplaySK player: Raspberry Pi 4 and Raspberry Pi 5
+
+Pi 4 and Pi 5 have two micro-HDMI outputs, and you can run the player in one of six set-ups:
+
+| Set-up | Config (`conf/`) | What you get |
+|---|---|---|
+| console, one screen | `console-single.conf` | as on [`raspberry-pi-lite`](../raspberry-pi-lite/): full screen through DRM, `/dev/input`, Wi-Fi on the Settings screen |
+| console, two screens mirrored | `console-mirror.conf` | one DisplaySK, the same picture on HDMI-A-1 and HDMI-A-2 |
+| console, two independent screens | `console-independent.conf` | two DisplaySKs (e.g. `cockpit` and `helm`), each with its own layout, page and Settings; each HDMI output is leased (DRM lease) to its own player process |
+| desktop, one screen | `desktop.conf` | a full-screen window, started with the desktop |
+| desktop, mirrored | `desktop-mirror.conf` | one window per monitor, the same picture (or use the desktop's own mirroring) |
+| desktop, independent | `desktop-independent.conf` | two full-screen windows, one DisplaySK each |
+
+## Install
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config libdrm-dev libsdl2-dev git
+git clone https://github.com/OpenFairWind/DisplaySK.git && cd DisplaySK/players/raspberry-pi
+./build.sh
+# console (Raspberry Pi OS Lite, or the desktop image set to boot to the console):
+sudo ./install.sh console conf/console-independent.conf
+sudo systemctl start displaysk-player
+# or desktop (logged-in user):
+./install.sh desktop conf/desktop.conf
+```
+
+## Two independent screens
+
+* Each display has its own id (`id`, `id2`) and data folder: its token, the server chosen on its Settings screen and any pending access request. In the plugin they are two displays.
+* Touchscreens and keyboards: with `input = …` and `input2 = …` (parts of the device name, or of the path in `/dev/input/by-path/`), each player takes only its own devices. Without them, the first player grabs every device.
+* On the desktop, the window under the mouse or touch receives the input, as with any application.
+* If one player stops, the supervisor starts it again after 2 s. The other keeps running.
+
+## Notes
+
+* Pi 5: `/dev/dri/card0` is the 3D unit and the display is `card1`. The player picks the card with a connected output (or set `card`).
+* HDMI-A-1 is the port next to the USB-C power socket.
+* Not yet tested on a real Pi 4/5: DRM leases, mirror mode and the desktop autostart are built but unverified. See `players/README.md`.
