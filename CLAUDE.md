@@ -26,6 +26,7 @@ The project is a sailing **mast and cockpit display system** that works like a N
 There are two board profiles (see `firmware/profiles/`):
 
 * `olimex_p4_pc`: Olimex ESP32-P4-PC. LT8912B on the board, IP101 Ethernet, 4 USB-A behind an FE1.1s hub. No radio.
+* `olimex_p4_pc_c6`: the same Olimex board plus an Olimex ESP32-C6-DevKit-Lipo on a UEXT ribbon for Wi-Fi: ESP-Hosted over **SPI** (UEXT has no SDIO), handshake/data-ready on the UEXT I2C pins. UEXT has no reset line: the P4 pulses UEXT pin 4 (GPIO38, UART0 RX) and the C6 slave restarts itself on it (`firmware/coprocessor/c6_host_reset.c`). Build the C6 slave with `firmware/coprocessor/prepare_c6_slave.sh`.
 * `waveshare_p4_module_devkit`: Waveshare ESP32-P4-Module-DEV-KIT with the **Olimex MIPI-HDMI** module (LT8912B) on its 15-pin DSI connector. IP101GRI Ethernet, ESP32-C6 for Wi-Fi 6, one USB-A port (jumpers set to HOST).
 
 ---
@@ -49,7 +50,8 @@ There are two board profiles (see `firmware/profiles/`):
 | Signal K device access request (`sk_access.c`, `sk_client.c`) | ✅ `host-test/test_access.c` (signalk-server 2.38 reply shapes, hostile tokens) and once on the board against signalk-server **2.31.1** in Docker with security on: request, admin approval, token in NVS used after a restart |
 | Signal K server set by hand on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`; NVS key `sk_server`; priority screen > menuconfig > mDNS) | ✅ `host-test/test_url.c` (forms, wss refused, bad ports, long hosts), simulator scenario (wss refused, bad port, `ws://` URL saved, Automatic), both profiles build with ESP-IDF v5.5.6 locally, 0 warnings (2026-12-19). ✅ On the Waveshare kit (2026-12-19): `192.168.1.113:3000` typed on the screen, the display reconnected in under 1 s with the stored token and re-subscribed its 16 paths; after a restart it went straight to the saved server (no mDNS). Automatic goes back to mDNS on the board (2026-12-20: `Signal K server: back to automatic (mDNS)`; mDNS then found nothing, as expected with the server in Docker Desktop) |
 | Demo data from `wss://demo.signalk.org/signalk/v1/stream` (a Signal K data connection on the server, README §1) | ✅ signalk-server 2.31.1 in Docker (2026-12-19): connection open, data in the Data Browser |
-| Not yet on hardware: Olimex PC, Ethernet link (started, never got a link on the Waveshare kit), Ethernet/Wi-Fi failover | ❌ |
+| Olimex ESP32-P4-PC (v1.3) + ESP32-C6-DevKit-Lipo on UEXT (`olimex_p4_pc_c6`, ESP-Hosted 2.13.1 SPI slave + `c6_host_reset.c` on the C6, 10 MHz) | ✅ 2026-12-20, serial logs of both boards: HDMI 1280×720; on a reset of the P4 alone it restarts the C6 over UEXT pin 4 and the link is up ~0.8 s later (`Identified slave [esp32c6]`, Wi-Fi station started), 4 out of 4 resets. ❌ Not yet: Wi-Fi join, Signal K over Wi-Fi, a cold power-up of both boards, Ethernet link |
+| Not yet on hardware: Olimex PC Ethernet, Ethernet link (started, never got a link on the Waveshare kit), Ethernet/Wi-Fi failover | ❌ |
 | Plugin-driven layout on hardware (plugin 0.3.0, packaged before the DisplaySK rename as `signalk-mast-display`, installed from a local package in the Docker signalk-server 2.31.1, security on) | ✅ Waveshare kit 2026-12-19: announce accepted, `new layout: 4 pages, 19 widgets, 16 paths`, 16 paths subscribed, the plugin's pages on screen |
 | Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
@@ -82,6 +84,7 @@ firmware/
   sdkconfig.defaults      common settings (HDMI 1280x720, LVGL, USB hub, mDNS)
   profiles/*.defaults     board and chip-revision settings
   partitions.csv
+  coprocessor/            ESP32-C6 ESP-Hosted slave for olimex_p4_pc_c6: prepare_c6_slave.sh, olimex_c6_uext.defaults, c6_host_reset.c
   main/
     main.c                startup: display -> UI -> touch indev -> network -> Signal K -> USB touch
     layout.c/.h           layout model: parses layout JSON v2, unit conversion and formatting, commands, colours
@@ -284,7 +287,7 @@ What remains:
 | Touch lands in the wrong place | menuconfig: swap/invert X/Y, `MAST_ROTATION_OFFSET`; verify with `host-test/sim` (`port_rotate_point`) |
 | Buttons do nothing on the boat | Plugin log for `PUT … failed`: the target path has no PUT handler; use `emit=` or add a provider |
 | "PUT refused (403)" on the display | The device token needs **write** access |
-| Wi-Fi "co-processor not answering" | C6 ESP-Hosted slave version ≠ host version; SDIO pins (profile uses the P4 Function EV board defaults) |
+| Wi-Fi "co-processor not answering" | C6 ESP-Hosted slave version ≠ host version; SDIO pins (profile uses the P4 Function EV board defaults). Olimex + C6 on UEXT: is the C6 running the **SPI** slave (its log says "Transport used :: SPI only")? "Waiting for esp_hosted slave to be ready" then "Not able to connect": the C6 did not restart after the P4 started. Its log should show `host_reset_pin: host reset on GPIO4` (slave built with `prepare_c6_slave.sh`?) and UEXT pin 4 must be connected |
 | Editor shows the login overlay | Security is on, so the editor needs an **admin** login (plugin routes are admin-only) |
 | Scene "skipped" entries | `displays.activeScene.skipped`: the display is unknown or the page id no longer exists |
 

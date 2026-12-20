@@ -18,7 +18,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | Path | What |
 |---|---|
 | `firmware/main/` | `main.c` start-up, `layout.c` model (portable), `ui.c` LVGL renderer, `settings_ui.c` on-screen settings, `sk_client.c` WebSocket, `sk_access.c` access-request replies (portable), `sk_url.c` server address typed on the screen (portable), `net.c`, `touch.c`, `hid_touch_desc.c` (portable) |
-| `firmware/profiles/` | Board profiles `olimex_p4_pc`, `waveshare_p4_module_devkit`; chip revisions |
+| `firmware/profiles/` | Board profiles `olimex_p4_pc`, `olimex_p4_pc_c6`, `waveshare_p4_module_devkit`; chip revisions. `firmware/coprocessor/`: C6 ESP-Hosted slave (config, reset handler, prepare script) |
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
 | `signalk-plugin/public/` | Layout editor web app |

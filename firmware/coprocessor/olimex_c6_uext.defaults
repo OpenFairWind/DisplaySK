@@ -1,0 +1,16 @@
+# ESP-Hosted SPI slave for an Olimex ESP32-C6-DevKit-Lipo wired to an Olimex
+# ESP32-P4-PC through their UEXT1 connectors (see profiles/olimex_p4_pc_c6.defaults).
+# Applied by prepare_c6_slave.sh, which also adds c6_host_reset.c (restart the
+# C6 when the P4 pulls UEXT pin 4 low: UEXT has no reset line).
+CONFIG_ESP_SPI_HOST_INTERFACE=y
+CONFIG_SPI_HSPI=y
+CONFIG_ESP_SPI_PRIV_MODE_3=y
+CONFIG_ESP_SPI_HSPI_GPIO_MOSI=1
+CONFIG_ESP_SPI_HSPI_GPIO_MISO=14
+CONFIG_ESP_SPI_HSPI_GPIO_CLK=0
+CONFIG_ESP_SPI_HSPI_GPIO_CS=8
+CONFIG_ESP_SPI_GPIO_HANDSHAKE=7
+CONFIG_ESP_SPI_GPIO_DATA_READY=6
+# UEXT pin 4 (C6 GPIO4 <- P4 GPIO38): host reset, handled by c6_host_reset.c.
+# Reserved here so ESP-Hosted's GPIO expander never hands it out.
+CONFIG_ESP_SPI_GPIO_RESET=4

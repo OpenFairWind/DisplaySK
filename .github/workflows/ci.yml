@@ -145,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [olimex_p4_pc, waveshare_p4_module_devkit]
+        profile: [olimex_p4_pc, olimex_p4_pc_c6, waveshare_p4_module_devkit]
     steps:
       - uses: actions/checkout@v4
       - name: Olimex BSP (LT8912B HDMI)
