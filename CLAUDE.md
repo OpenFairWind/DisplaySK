@@ -26,7 +26,7 @@ The project is a sailing **mast and cockpit display system** that works like a N
    * They compile `firmware/main` (`ui.c`, `settings_ui.c`, `layout.c`, `sk_client.c`, `sk_access.c`, `sk_url.c`, `keynav.c`, `hid_boot.c`, fonts) **unchanged** on a portable ESP-IDF shim (`players/common/shim/`: FreeRTOS on threads, NVS in a JSON file, WebSocket and HTTP clients, mDNS browse). `sdkconfig.h` there maps `CONFIG_MAST_*` to the player's run-time settings.
    * Back ends: SDL (desktop window or full screen), DRM/KMS and fbdev (Linux console, no window manager), evdev input. `net_player.c` implements `net.h`: NetworkManager (`nmcli`) for the Wi-Fi scan/join on the Settings screen, or `NET_WIFI_SYSTEM` when the OS manages the network.
    * One process is one DisplaySK. Two independent HDMI outputs: `supervisor.c` forks two players (DRM lease per output on the console, a window per monitor on the desktop).
-   * Targets: `raspberry-pi-lite` (Zero 2 W, Pi 3, DRM), `raspberry-pi` (Pi 4/5, console or desktop, single/mirror/independent), `linux`, `windows` (MinGW, static), `macos-arm64`, `macos-intel` (`.app`, SDL linked in).
+   * Design: `docs/players.md`. Targets: `raspberry-pi-lite` (Zero 2 W, Pi 3, DRM; 64-bit, and 32-bit armhf cross-compiled), `raspberry-pi` (Pi 4/5, console or desktop, single/mirror/independent), `linux`, `windows` (MinGW, static), `macos-arm64`, `macos-intel` (`.app`, SDL linked in).
 
 There are two board profiles (see `firmware/profiles/`):
 
@@ -61,6 +61,7 @@ There are two board profiles (see `firmware/profiles/`):
 | Plugin-driven layout on hardware (plugin 0.3.0, packaged before the DisplaySK rename as `signalk-mast-display`, installed from a local package in the Docker signalk-server 2.31.1, security on) | ✅ Waveshare kit 2026-12-19: announce accepted, `new layout: 4 pages, 19 widgets, 16 paths`, 16 paths subscribed, the plugin's pages on screen |
 | Players (`players/`), macOS arm64 (this Mac, 2026-12-20) | ✅ Built with Apple clang, 0 warnings in our sources; run against signalk-server **2.38.2** in Docker (security off, sample NMEA): connect, `new layout: 4 pages, 19 widgets, 16 paths`, live values; scripted (`--test-stdin`, SDL dummy driver): swipe to page 2, tap on the title → Settings, F2 → Settings, arrows frame Server (Wi-Fi list hidden, "set in the operating system", "player setting"), Esc, Right → page 3; `turn-window` opens a 720×1280 view for a portrait layout. Real window on screen not exercised by hand. The firmware with the `settings_ui.c` change (`NET_WIFI_SYSTEM`, frame on Server when there is no Wi-Fi list) builds for both profiles with ESP-IDF v5.5.6 locally, 0 warnings; a simulator scenario covers it |
 | Players: macOS Intel, Windows, Linux | ✅ macOS x86_64 `.app` built (SDL linked in, no non-system dylibs) and run under **Rosetta**: layout + snapshot. Windows `.exe` cross-built with MinGW-w64 (static) and run under **Wine 8**: connected, layout, Settings. Linux arm64 built in Debian bookworm (Docker) with SDL, DRM and fbdev, 0 warnings: SDL dummy run gets the layout; DRM with no screen retries every 5 s; Settings Wi-Fi scan / wrong password / join / Forget through a fake `nmcli`. `players/common/test/run.sh --docker` passes. ❌ Not tested: any real Raspberry Pi, Windows PC or Intel Mac; DRM/KMS, fbdev, evdev touch/keyboard, DRM leases and mirror at run time (the Docker VM has no vkms, fbdev or uinput); systemd service and desktop autostart |
+| Players in CI and releases (v0.4.0, 2026-12-20) | ✅ Every push: Linux x86_64 and arm64 in `debian:bookworm` (glibc 2.36, runs on Pi OS bookworm), Windows (MSYS2 UCRT64, real runner), macOS arm64 and Intel (real runners); 0 warnings in `players/` and `firmware/`; `smoke.sh` on each, on Linux x86_64 against signalk-server 2.38.0 with the plugin (layout must arrive). 32-bit Pi Lite (armhf) cross-compiled in Debian bookworm, ARM EABI5, started under `qemu-arm` (CI, and by hand: `--help`, DRM back-end retrying with no screen). `docs/players/*.png` from real builds (macOS arm64; Linux arm64 with the fake `nmcli`) against signalk-server 2.38.2. Fixed: `docker-build.sh` dropped the first CMake option (the board name) |
 | Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
 
@@ -83,8 +84,9 @@ AGENTS.md                 short tool-neutral guide for coding agents (keep in sy
 .github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, players (Linux x86_64/arm64, Windows, macOS arm64/Intel), releases (plugin, remote, firmware and player packages from `players/common/package.sh`)
 README.md                 user documentation (install, wiring, PoE+, editor, remote, profiles)
 MDL.md                    MDL language reference
-docs/                     architecture.md, data-flow.md, examples.md, reproducibility.md, schemas/ (JSON Schema + validate.py)
+docs/                     architecture.md, data-flow.md, players.md, examples.md, reproducibility.md, schemas/ (JSON Schema + validate.py; player-config.schema.json checks players/**/*.conf)
   display-*.png, pages/   GENERATED by host-test/sim/figures.sh (do not edit)
+  players/                GENERATED by players/common/test/screenshots.sh (see docs/reproducibility.md 3.8)
   screenshots/            GENERATED by the e2e tests (see docs/reproducibility.md 3.5)
 
 firmware/
@@ -136,8 +138,9 @@ players/                  DisplaySK on computers (README.md: settings, dual outp
   common/CMakeLists.txt   one CMake project for every target (PLAYER_BACKENDS, PLAYER_BUNDLE_SDL, ...)
   common/shim/            ESP-IDF/FreeRTOS shim + include/ (sdkconfig.h maps CONFIG_MAST_* to g_cfg)
   common/src/             main.c, player_config.c, net_player.c (+ nm_parse.c), backend_sdl/drm/fbdev.c, input_evdev.c, supervisor.c, test_hook.c
-  common/test/            test_player.c, run.sh (--docker), fake-nmcli
-  common/docker/          Linux and MinGW build images; install-linux.sh, displaysk-player.service, polkit rule
+  common/test/            test_player.c, run.sh (--docker), fake-nmcli, smoke.sh (headless run, CI), screenshots.sh (docs/players/)
+  common/docker/          Linux, armhf-cross and MinGW build images + CMake toolchains; install-linux.sh, displaysk-player.service, polkit rule (in common/)
+  common/package.sh       release packages per target (tar.gz Linux/Pi, zip Windows/macOS)
   raspberry-pi-lite/ raspberry-pi/ linux/ windows/ macos-arm64/ macos-intel/   build.sh, configs, README per target
 ```
 
@@ -209,7 +212,8 @@ python3 docs/schemas/validate.py
 cd host-test/sim && ./figures.sh
 
 # Players (firmware/main changes also need one player rebuilt)
-cd players/macos-arm64 && ./build.sh                 # or players/linux/build.sh; --docker arm64|armhf|amd64 on other hosts
+cd players/macos-arm64 && ./build.sh                 # or players/linux/build.sh; --docker arm64|amd64 on other hosts
+players/raspberry-pi-lite/build.sh --docker armhf    # 32-bit Pi OS, cross-compiled (or --cross armhf on Debian with crossbuild-essential-armhf)
 cd players/windows && ./build.sh                     # MinGW in Docker
 sh players/common/test/run.sh --docker               # pure parts (config, keys, nmcli parsing)
 sh players/common/test/smoke.sh BIN OUT [HOST:PORT]  # headless: page snapshot, F2 -> Settings, quit; with a server, a layout must arrive

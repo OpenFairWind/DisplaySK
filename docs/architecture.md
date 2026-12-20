@@ -19,6 +19,8 @@ The system combines three ideas:
 
 1. **A dedicated, low-power renderer.** An ESP32-P4 microcontroller drives a sunlight-readable
    IP65 HDMI panel. It has no operating system or browser to maintain on the device itself.
+   Where a computer is already on board, a **player** runs the same display code on a
+   Raspberry Pi, a PC or a Mac instead ([players.md](players.md)).
 2. **Declarative layouts.** Pages and widgets are described in a small domain-specific
    language, MDL (Mast Display Language). The plugin compiles MDL to a compact JSON
    document, in the same spirit as a Nextion HMI file.
@@ -38,6 +40,7 @@ The system combines three ideas:
 | Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management |
 | DisplaySK Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
 | Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
+| Players | `players/` | C + LVGL 9.6; SDL2, DRM/KMS, fbdev, evdev | The firmware's display code, unmodified, on Raspberry Pi, Linux, Windows and macOS, on an ESP-IDF shim ([players.md](players.md)) |
 
 ```mermaid
 flowchart LR
@@ -75,14 +78,14 @@ Dashed arrows are code reuse, not communication.*
 
 ## 3. Deployment
 
-Two board profiles share one firmware source tree (`firmware/profiles/`):
+Three board profiles share one firmware source tree (`firmware/profiles/`):
 
-| | Olimex ESP32-P4-PC (`olimex_p4_pc`) | Waveshare ESP32-P4-Module-DEV-KIT (`waveshare_p4_module_devkit`) |
-|---|---|---|
-| HDMI | LT8912B on the board | Olimex MIPI-HDMI module (LT8912B) on the 15-pin DSI connector |
-| Network | Ethernet (IP101) | Ethernet (IP101GRI) and Wi-Fi 6 through an ESP32-C6 (ESP-Hosted over SDIO) |
-| Touch | 4 USB-A behind an FE1.1s hub | 1 USB-A (jumpers set to HOST) |
-| Silicon (default) | ESP32-P4 v1.x | ESP32-P4 v3.x |
+| | Olimex ESP32-P4-PC (`olimex_p4_pc`) | Olimex + ESP32-C6 (`olimex_p4_pc_c6`) | Waveshare ESP32-P4-Module-DEV-KIT (`waveshare_p4_module_devkit`) |
+|---|---|---|---|
+| HDMI | LT8912B on the board | as `olimex_p4_pc` | Olimex MIPI-HDMI module (LT8912B) on the 15-pin DSI connector |
+| Network | Ethernet (IP101) | Ethernet, and Wi-Fi through an ESP32-C6-DevKit-Lipo on UEXT (ESP-Hosted over SPI) | Ethernet (IP101GRI) and Wi-Fi 6 through an ESP32-C6 (ESP-Hosted over SDIO) |
+| Touch | 4 USB-A behind an FE1.1s hub | as `olimex_p4_pc` | 1 USB-A (jumpers set to HOST) |
+| Silicon (default) | ESP32-P4 v1.x | ESP32-P4 v1.x | ESP32-P4 v3.x |
 
 ```mermaid
 flowchart LR
@@ -109,6 +112,30 @@ flowchart LR
 
 *Figure 2. Physical deployment of the Olimex profile over PoE+. On the Waveshare
 profile, Wi-Fi can replace the data cable, so only power has to reach the display.*
+
+### 3.1 Players
+
+A player needs no board of its own: any computer with an HDMI output and the network can be
+a display. Typical uses are a Raspberry Pi behind a helm screen, a nav-station PC, or a
+laptop used as a second cockpit display. Every player is one more display for the plugin.
+A Pi 4 or 5 with two HDMI outputs can be two displays.
+
+```mermaid
+flowchart LR
+  SK["Signal K server<br/>+ displaysk-editor plugin"]
+  subgraph ESP["ESP32-P4 displays"]
+    D1[mast]
+  end
+  subgraph Players
+    PL["Pi Zero 2 W / Pi 3<br/>raspberry-pi-lite<br/>HDMI panel + USB touch"]
+    P4["Pi 4 / Pi 5<br/>two HDMI outputs:<br/>cockpit + helm"]
+    PC["Nav-station PC<br/>windows / linux"]
+    MAC["Mac<br/>macos-arm64 / -intel"]
+  end
+  SK <== "same Signal K paths" ==> D1 & PL & P4 & PC & MAC
+```
+
+*Figure 3. Players and boards side by side. The server sees six displays: the Pi 4/5 counts as two.*
 
 The power budget is set by the panel (about 19 W), the board (about 1.5 W) and the
 conversion losses. The total, about 23–24 W, is just inside the 25.5 W of IEEE
@@ -140,7 +167,7 @@ sequenceDiagram
   Note over U: The display is usable (built-in page, "NO SIGNAL K")<br/>before any network exists
 ```
 
-*Figure 3. Start-up order (`firmware/main/main.c`).*
+*Figure 4. Start-up order (`firmware/main/main.c`).*
 
 ### 4.2 Tasks and shared state
 
@@ -173,7 +200,7 @@ flowchart TB
   HID -- "volatile x, y, down" --> LVGL
 ```
 
-*Figure 4. Task model. Arrows marked "lock" take `g_layout_mtx`.*
+*Figure 5. Task model. Arrows marked "lock" take `g_layout_mtx`.*
 
 The discipline that makes this safe is short (CLAUDE.md §6.5):
 
@@ -240,7 +267,7 @@ flowchart LR
   ACTIONS --> HANDLE["handleEvent()<br/>event → PUT or delta"]
 ```
 
-*Figure 5. The MDL compilation pipeline (`public/mdl.js`) and how the plugin
+*Figure 6. The MDL compilation pipeline (`public/mdl.js`) and how the plugin
 uses its two outputs.*
 
 The compiler is *isomorphic*: the same file runs in Node inside the plugin, in the
@@ -264,14 +291,15 @@ open to any other Signal K client.
 | Software rotation in LVGL | Portrait and landscape from one panel and one code path; touch follows automatically | CPU cost of rotating 1280×720 RGB888 frames (hardware PPA rotation is future work) |
 | `policy: instant` subscriptions | A silent sensor becomes `--` after `stale` seconds instead of showing a cached value | Values are blank until the first delta after a reconnect |
 | Absolute widget geometry in JSON | Trivial renderer, pixel-identical between editor preview, simulator and device | Layouts are tied to a logical size (720×1280 or 1280×720); other sizes are centred |
+| Players compile the firmware sources unchanged on an ESP-IDF shim | One UI and one protocol implementation for boards and computers; every firmware fix reaches the players | The firmware may only use ESP-IDF APIs the shim provides (`players/common/shim/`); one process drives one display, so two outputs need two processes |
 | One global night palette | Night vision is a property of the cockpit, not of one display | `displays.<id>.night` looks per-display but is global |
 
 ## 7. Limitations
 
-* The firmware builds with ESP-IDF 5.5 for both boards, but it has not yet run on
-  hardware; see the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
-* There is no TLS: the firmware supports `ws://` only.
-* Wi-Fi credentials and the Signal K token are compiled in through menuconfig; there is no
-  provisioning or OTA update yet.
+* The firmware has run on one Waveshare kit and on the Olimex board with a C6; the players
+  have run on macOS, under Rosetta, under Wine and in Linux containers, but not yet on a
+  Raspberry Pi. See the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
+* There is no TLS: the firmware and the players support `ws://` only.
+* Wi-Fi is set on the Settings screen and stored in NVS unencrypted; there is no OTA update yet.
 * Command overrides (text, colour, visibility) are not kept across a layout
   change or a display reboot.

@@ -13,7 +13,8 @@ different team can build it from the description and obtain consistent behaviour
 
 | Artefact | Path | Produced by |
 |---|---|---|
-| Firmware source (two board profiles) | `firmware/` | — |
+| Firmware source (three board profiles) | `firmware/` | — |
+| Players (Raspberry Pi, Linux, Windows, macOS) | `players/` | `players/<target>/build.sh`; release packages: `players/common/package.sh` |
 | Signal K plugin, MDL compiler, editor | `signalk-plugin/` | — |
 | DisplaySK Remote | `signalk-remote/` | — |
 | Unit tests (compiler, plugin) | `signalk-plugin/test.js` | `node test.js` |
@@ -24,6 +25,8 @@ different team can build it from the description and obtain consistent behaviour
 | Schema conformance check | `docs/schemas/validate.py` | Python + Node |
 | Display figures | `docs/display-*.png`, `docs/pages/` | `host-test/sim/figures.sh` |
 | Web-app screenshots | `docs/screenshots/` | the e2e tests (see §3.5) |
+| Player screenshots | `docs/players/` | `players/common/test/screenshots.sh` (see §3.8) |
+| Player config schema | `docs/schemas/player-config.schema.json` | written from `player_config.c` |
 | Continuous integration | `.github/workflows/ci.yml` | GitHub Actions |
 
 ## 2. Computational environment
@@ -48,6 +51,8 @@ range is expected to give the same results.
 | ESP-IDF (firmware) | v5.5.7 (CI container `espressif/idf:release-v5.5`) | no | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
 | Firmware components | `esp_hosted` 2.13.1, `esp_wifi_remote` 1.6.5, `esp_websocket_client` 1.9.0, `usb_host_hid` 1.3.0, `mdns` 1.16.1 | no | resolved by the component manager on 2026-12-19; the CI build uploads `dependencies.lock` |
 | Olimex BSP | OLIMEX/ESP32-P4-PC `main` | no | pins `lvgl/lvgl 9.6.0~1`, `esp_lvgl_port 2.7.0` (vendored), `esp_video 1.4.1` |
+| Players: build | CMake ≥ 3.16, Ninja; Linux: `debian:bookworm` (gcc 12, SDL 2.26, libdrm 2.4.114); Windows: MSYS2 UCRT64; macOS: Apple clang, SDL **2.30.11** built in | SDL on macOS/Windows: yes | LVGL and cJSON as above |
+| Players: test server | signalk-server 2.38.0 (CI), 2.38.2 in Docker (local) | — | — |
 
 **Determinism.** The unit, host and simulator tests are deterministic: the
 simulator drives LVGL with a virtual clock (`sim_now_us`, 10 ms ticks) and a
@@ -118,7 +123,8 @@ python3 docs/schemas/validate.py
 ```
 
 Compiles both example layouts and validates them, together with
-`host-test/example_layout.json`, against `layout-v2.schema.json`.
+`host-test/example_layout.json`, against `layout-v2.schema.json`. It also validates every
+player config file shipped in `players/` against `player-config.schema.json`.
 
 ### 3.4 Display figures
 
@@ -171,9 +177,10 @@ git clone https://github.com/OLIMEX/ESP32-P4-PC.git ../ESP32-P4-PC     # next to
 cd firmware
 idf.py -B build/pc -DMAST_BOARD=olimex_p4_pc set-target esp32p4 && idf.py -B build/pc build
 idf.py -B build/ws -DMAST_BOARD=waveshare_p4_module_devkit set-target esp32p4 && idf.py -B build/ws build
+idf.py -B build/pcc6 -DMAST_BOARD=olimex_p4_pc_c6 set-target esp32p4 && idf.py -B build/pcc6 build
 ```
 
-Use ESP-IDF 5.5.x (`. $IDF_PATH/export.sh`). The CI workflow runs the same two
+Use ESP-IDF 5.5.x (`. $IDF_PATH/export.sh`). The CI workflow runs the same three
 builds in the `espressif/idf:release-v5.5` container and fails if either breaks.
 Expected result (ESP-IDF v5.5.7, 2026-12-19): `Project build complete`, no compiler
 warnings, and an application image of 0x195aa0 bytes for `olimex_p4_pc` and 0x1d6640
@@ -189,9 +196,43 @@ to check that they link.
 ### 3.7 Everything at once
 
 The CI workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs
-§3.1–3.6 on every push and pull request and keeps the simulator images, e2e
-screenshots and firmware binaries as downloadable artefacts. A green run on a commit
-is the reference reproduction of that commit.
+§3.1–3.6 and the player builds and smoke tests of §3.8 on every push and pull request.
+It keeps the simulator images, e2e screenshots, firmware binaries and player packages as
+downloadable artefacts. A green run on a commit is the reference reproduction of that
+commit. On a tag `v*`, the release job publishes the plugin, the remote, the firmware and
+the player packages as a GitHub release.
+
+### 3.8 Players
+
+```sh
+cd players/macos-arm64 && ./build.sh                        # or linux/, raspberry-pi/ ...; Windows: players/windows/build.sh (Docker)
+sh players/common/test/run.sh --docker                      # config, keys, nmcli parsing (Linux, or in Docker)
+sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke             # headless, offline
+sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke HOST:PORT   # with the plugin's server
+players/raspberry-pi-lite/build.sh --docker armhf           # 32-bit Raspberry Pi OS, cross-compiled
+```
+
+The smoke test passes when the player quits by itself after taking two snapshots, Settings
+(F2) changed the screen, and, with a server, `new layout:` appears in its log.
+
+The images in `docs/players/` come from a real build against a server running the plugin
+(`signalk-plugin/test-e2e/reset.sh`, or signalk-server in Docker with the plugin in its
+`node_modules`):
+
+```sh
+sh players/common/test/screenshots.sh desktop players/macos-arm64/build/displaysk-player 127.0.0.1:3000 docs/players
+# the Raspberry Pi Wi-Fi flow, in Linux (NetworkManager is played by test/fake-nmcli):
+players/linux/build.sh --docker arm64
+docker run --rm -v "$PWD:/src" displaysk-build:arm64 sh /src/players/common/test/screenshots.sh nm \
+  /src/players/linux/build-arm64/displaysk-player host.docker.internal:3000 /src/docs/players
+```
+
+| Script mode | Output in `docs/players/` |
+|---|---|
+| `desktop` | `player-page1.png`, `player-page2.png`, `player-page3.png` (a swipe, then →), `player-settings-system.png` |
+| `nm` | `player-settings-wifi.png`, `player-wifi-wrong.png`, `player-wifi-joined.png` |
+
+The values on the pages come from live sample data, so they differ between runs.
 
 ## 4. Replicating the hardware
 
@@ -205,6 +246,7 @@ is the reference reproduction of that commit.
 | Power over Ethernet | 802.3at (PoE+) injector or switch, 12–24 V DC input | 802.3bt for headroom |
 | At the display | Isolated PoE+ splitter, 12 V out; 12→5 V 2 A buck converter | Do not use a non-isolated module |
 | Cable | Outdoor, UV-resistant, shielded Cat6 | One cable up the mast |
+| Instead of a controller: a player | Raspberry Pi Zero 2 W / 3 / 4 / 5, a PC or a Mac with an HDMI monitor ([players.md](players.md)) | USB touch, mouse or keyboard |
 | Signal K server | Raspberry Pi 4/5 or any computer running signalk-server ≥ 2.38 | Sample data, or the public demo server as a data connection (README §1, *Demo data*), is enough for testing |
 
 ### 4.2 Procedure
@@ -238,7 +280,11 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Device access request with security on (request, approval, stored token after a restart) | One display against a signalk-server 2.31.1 in Docker, 2026-12-19; reply parsing: `host-test/test_access.c` | **verified once** |
 | Signal K server set on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`) | Address parsing: `host-test/test_url.c`; screen: simulator scenario 13; firmware build | verified on the host; on the Waveshare kit 2026-12-19: server typed on the screen, reconnect in under 1 s (`Signal K server set on the screen`, `connected`, `subscribed to 16 paths`); the saved server is used after a restart (no mDNS); 2026-12-20: Automatic goes back to mDNS (`Signal K server: back to automatic (mDNS)`), and Settings opens with a tap on the page title and on the "NO SIGNAL K" warning |
 | Plugin-driven layout on hardware | Plugin 0.3.0 (`signalk-mast-display`, before the rename) in a signalk-server 2.31.1 in Docker, security on, 2026-12-19: announce accepted, layout of 4 pages / 19 widgets / 16 paths received and shown | **verified once** |
-| Olimex ESP32-P4-PC, Ethernet link, Ethernet/Wi-Fi failover | — | **not verified** |
+| Olimex ESP32-P4-PC + ESP32-C6 on UEXT (`olimex_p4_pc_c6`): HDMI, USB touch behind the hub, USB keyboard and mouse, Wi-Fi joined on screen, Signal K over Wi-Fi and over Ethernet, cable pulled and plugged back (failover both ways), C6 restarted alone | Manual tests with serial logs of both boards, 2026-12-20 (CLAUDE.md §2) | **verified on one board** |
+| Waveshare kit: Ethernet, boot on Ethernet, cable pulled and plugged back, keyboard-only use, C6 reset (the P4 restarts by design over SDIO) | Manual tests with serial logs, 2026-12-20 | **verified on one kit** |
+| A real Wi-Fi drop at the access point while Wi-Fi is the only link | — | **not verified** |
+| Players: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm` | verified, headless |
+| Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |
 | Editor and remote with security on; other server versions | — | **not verified** |
 
 ### Threats to validity
@@ -252,6 +298,10 @@ Readers should weigh results by how they were obtained. As of this revision:
   the specification.
 * **Single server version.** PUT reply semantics vary between Signal K server versions;
   only 2.38.0 has been exercised.
+* **Players run headless in tests.** The smoke tests and screenshots use SDL's dummy video
+  driver and scripted input (`--test-stdin`), so real windows, monitors and input devices
+  are not exercised; the shim (threads instead of FreeRTOS, sockets instead of lwIP) has
+  different timing from the board.
 * **Sample data.** E2E tests use signalk-server's bundled NMEA 0183 sample. Behaviour with
   NMEA 2000 sources, high update rates or missing paths is covered only by unit tests.
 

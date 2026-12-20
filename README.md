@@ -46,10 +46,11 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | How the system is built: components, deployment, firmware tasks, design decisions |
 | [docs/data-flow.md](docs/data-flow.md) | Every Signal K path and message, with sequence diagrams |
+| [docs/players.md](docs/players.md) | The display on a Raspberry Pi, a PC or a Mac: design, two outputs, configuration, packaging |
 | [docs/examples.md](docs/examples.md) | Worked examples: MDL source next to the rendered screens, commands, scenes, curl |
 | [docs/reproducibility.md](docs/reproducibility.md) | How to reproduce every test, figure and screenshot, and what is verified |
 | [MDL.md](MDL.md) | The layout language |
-| [docs/schemas/](docs/schemas/) | JSON Schemas of the layout document and the `displays.*` values |
+| [docs/schemas/](docs/schemas/) | JSON Schemas of the layout document, the `displays.*` values and the player configuration |
 
 ## 1. Signal K plugin and visual editor (`signalk-plugin/`)
 
@@ -340,18 +341,27 @@ the editor and the remote see it as one more display.
 
 | Folder | Runs on | Screen |
 |---|---|---|
-| [`players/raspberry-pi-lite`](players/raspberry-pi-lite/) | Pi Zero 2 W, Pi 3, Raspberry Pi OS Lite | full screen on HDMI (DRM/KMS), no window manager; Wi-Fi on the Settings screen, as on the board |
+| [`players/raspberry-pi-lite`](players/raspberry-pi-lite/) | Pi Zero 2 W, Pi 3, Raspberry Pi OS Lite (64- or 32-bit) | full screen on HDMI (DRM/KMS), no window manager; Wi-Fi on the Settings screen, as on the board |
 | [`players/raspberry-pi`](players/raspberry-pi/) | Pi 4, Pi 5 | console or desktop; one HDMI output, two mirrored, or two independent (each one its own DisplaySK) |
 | [`players/linux`](players/linux/) | Linux PCs | window, full screen, DRM or framebuffer |
 | [`players/windows`](players/windows/) | Windows 10/11 x86_64 | window or full screen, one `.exe` |
 | [`players/macos-arm64`](players/macos-arm64/), [`players/macos-intel`](players/macos-intel/) | macOS 11+ | window or full screen, `.app` |
+
+Every [release](https://github.com/OpenFairWind/DisplaySK/releases) has a ready-built package for each target: unpack it and
+run `install.sh` (Linux, Raspberry Pi), the `.exe` (Windows) or the app (macOS). Or build it:
 
 ```sh
 cd players/macos-arm64 && ./build.sh
 ./build/displaysk-player --server 192.168.1.10:3000 --id saloon
 ```
 
-See [players/README.md](players/README.md) for the settings, the dual-output set-ups and what has been tested.
+<p>
+<img src="docs/players/player-page1.png" width="200" alt="A player showing the Sail page">
+<img src="docs/players/player-settings-wifi.png" width="200" alt="Wi-Fi on the Settings screen of a Raspberry Pi player">
+</p>
+
+See [players/README.md](players/README.md) for the settings, the dual-output set-ups and what has been tested, and
+[docs/players.md](docs/players.md) for how the players are built.
 
 ## 3. Power and wiring (PoE+)
 

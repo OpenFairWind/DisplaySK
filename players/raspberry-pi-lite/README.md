@@ -11,13 +11,16 @@ mice and keyboards from `/dev/input`, and it joins Wi-Fi through NetworkManager.
 
 ## Install
 
-**Ready-built (64-bit Raspberry Pi OS):** download `displaysk-player-raspberry-pi-lite-arm64.tar.gz` from the [releases](https://github.com/OpenFairWind/DisplaySK/releases), then:
+**Ready-built:** download the package for your Raspberry Pi OS from the [releases](https://github.com/OpenFairWind/DisplaySK/releases):
+`displaysk-player-raspberry-pi-lite-arm64.tar.gz` for 64-bit, `-armhf.tar.gz` for 32-bit
+(`uname -m` says `aarch64` or `armv7l`). Then, for example on 32-bit:
 ```sh
-tar xzf displaysk-player-raspberry-pi-lite-arm64.tar.gz
-cd displaysk-player-raspberry-pi-lite-arm64/raspberry-pi-lite
+tar xzf displaysk-player-raspberry-pi-lite-armhf.tar.gz
+cd displaysk-player-raspberry-pi-lite-armhf/raspberry-pi-lite
 sudo ./install.sh && sudo systemctl start displaysk-player
 ```
-The release has no 32-bit build: on 32-bit Raspberry Pi OS, build it as below.
+The 32-bit build is ARMv7: it runs on the Pi Zero 2 W and the Pi 3 (and later), not on
+the original Pi Zero W or Pi 1.
 
 **From source:**
 
@@ -30,7 +33,7 @@ The release has no 32-bit build: on 32-bit Raspberry Pi OS, build it as below.
    sudo ./install.sh     # service "displaysk-player", user "displaysk", /etc/displaysk/player.conf
    sudo systemctl start displaysk-player
    ```
-   To build on another machine with Docker instead, run `./build.sh --docker arm64` (or `armhf` for 32-bit) and copy `build-arm64/displaysk-player` to the Pi.
+   To build on another machine with Docker instead, run `./build.sh --docker arm64` (or `armhf` for 32-bit, cross-compiled, no emulation) and copy `build-arm64/displaysk-player` (or `build-armhf/`) to the Pi, into `build/` next to `install.sh`.
 3. Edit `/etc/displaysk/player.conf` if you need to (display id, a fixed server, touch mapping), then run `sudo systemctl restart displaysk-player`.
 
 You don't need to type the server or the Wi-Fi password on the Pi. Tap the page
