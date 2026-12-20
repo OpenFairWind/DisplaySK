@@ -30,6 +30,9 @@
 #if CONFIG_MAST_NET_WIFI
 #include "esp_wifi.h"
 #endif
+#if CONFIG_MAST_NET_WIFI && CONFIG_ESP_HOSTED_ENABLED
+#include "esp_hosted_event.h"
+#endif
 
 static const char *TAG = "net";
 
@@ -165,7 +168,7 @@ const char *net_wifi_reason_text(uint8_t r)
 static esp_timer_handle_t s_retry;
 static int s_backoff_ms = 1000;
 static QueueHandle_t s_ctl_q;
-typedef enum { CTL_SCAN, CTL_APPLY } ctl_t;
+typedef enum { CTL_SCAN, CTL_APPLY, CTL_CP_RESTARTED } ctl_t;
 
 /* NVS keys; the password is stored in plain text, like the menuconfig one */
 #define NVS_NS "mast"
@@ -322,12 +325,59 @@ static void do_apply(void)
     }
 }
 
+#if CONFIG_ESP_HOSTED_ENABLED
+/* The C6 restarted on its own (power glitch, crash, its reset line) while the
+   P4 kept running. It comes back with Wi-Fi off and sends no event about the
+   old connection, and ESP-Hosted on the P4 still thinks the station is started
+   and connected, so it would drop the new C6's start and connect events. Mark
+   the link down, stop the station interface here, then start Wi-Fi again. */
+static void do_cp_restarted(void)
+{
+    ESP_LOGW(TAG, "wifi co-processor restarted: starting Wi-Fi again");
+    esp_timer_stop(s_retry);
+    if (s_wifi_ip && !s_eth_ip) s_route_changes++;   /* Wi-Fi carried the traffic */
+    s_wifi_ip = false;
+    mlock();
+    s_wifi_ip_str[0] = 0;
+    munlock();
+    /* the default Wi-Fi handlers take the station netif down (no IP, no DHCP) */
+    esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_STOP, NULL, 0, pdMS_TO_TICKS(1000));
+    vTaskDelay(pdMS_TO_TICKS(200));
+
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    esp_err_t err = esp_wifi_init(&init);
+    if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
+    wifi_config_t wc;
+    fill_config(&wc);
+    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &wc);
+    if (err == ESP_OK) {
+        esp_wifi_set_ps(WIFI_PS_NONE);
+        err = esp_wifi_start();   /* STA_START -> wifi_event() connects */
+    }
+    if (err != ESP_OK) ESP_LOGE(TAG, "wifi restart on the co-processor failed (%s)", esp_err_to_name(err));
+}
+
+static void cp_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    static unsigned n;   /* the first one is the boot of the C6 that the P4 reset */
+    if (id != ESP_HOSTED_EVENT_CP_INIT) return;
+    if (n++ == 0) return;
+    if (s_ctl_q) {
+        ctl_t c = CTL_CP_RESTARTED;
+        xQueueSend(s_ctl_q, &c, 0);
+    }
+}
+#endif
+
 static void ctl_task(void *arg)
 {
     for (;;) {
         ctl_t c;
         if (xQueueReceive(s_ctl_q, &c, portMAX_DELAY) != pdTRUE) continue;
         if (c == CTL_SCAN) do_scan();
+#if CONFIG_ESP_HOSTED_ENABLED
+        else if (c == CTL_CP_RESTARTED) do_cp_restarted();
+#endif
         else do_apply();
     }
 }
@@ -336,6 +386,10 @@ static esp_err_t wifi_start(void)
 {
     load_settings();
     esp_netif_create_default_wifi_sta();
+#if CONFIG_ESP_HOSTED_ENABLED
+    /* before esp_wifi_init(), which brings the C6 up: its boot event is counted */
+    ESP_ERROR_CHECK(esp_event_handler_register(ESP_HOSTED_EVENT, ESP_HOSTED_EVENT_CP_INIT, cp_event, NULL));
+#endif
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     esp_err_t err = esp_wifi_init(&init);   /* talks to the ESP32-C6 over SDIO */
     if (err != ESP_OK) {
