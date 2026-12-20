@@ -17,7 +17,8 @@
         "touch": { "type": "boolean" },
         "board": { "type": "string", "maxLength": 48 },
         "net": { "enum": ["ethernet", "wifi", "none"] },
-        "rssi": { "type": "number", "description": "Wi-Fi signal in dBm, only on Wi-Fi" }
+        "rssi": { "type": "number", "description": "Wi-Fi signal in dBm, only on Wi-Fi" },
+        "rename": { "type": "boolean", "description": "true: the firmware follows displays.<id>.rename (the editor offers Rename only then)" }
       }
     },
     "config": {
@@ -51,6 +52,24 @@
           }
         }
       }
+    },
+    "renamePut": {
+      "description": "PUT displays.<id>.rename, anyone (the editor too, through its REST route) -> plugin: the new id. Refused (409) when the display is offline, its announce has no rename: true, or the id is taken",
+      "$ref": "#/$defs/displayId"
+    },
+    "renameDelta": {
+      "description": "Delta displays.<id>.rename, plugin -> display: the display saves the new id (NVS disp_id) and reconnects under it. null once the display announced itself as <to>, so that a display later set back to the old id does not follow it again",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["to", "seq"],
+          "properties": {
+            "to": { "$ref": "#/$defs/displayId" },
+            "seq": { "type": "number" }
+          }
+        },
+        { "type": "null" }
+      ]
     },
     "eventPut": {
       "description": "PUT displays.<id>.event, display -> plugin",

@@ -77,6 +77,23 @@ Pass `SK_PORT` if port 3000 is busy.
 9. **Documentation follows behaviour**: README.md, MDL.md, `signalk-remote/README.md`, `docs/` and the
    verification table in CLAUDE.md §2 / `docs/reproducibility.md` §5. Say what you actually ran.
 10. **Small, focused diffs**; one root cause per change.
+11. **The players stay aligned with the firmware.** Every player target (`raspberry-pi-lite`, `raspberry-pi`,
+    `linux`, `windows`, `macos-arm64`, `macos-intel`) compiles `firmware/main` unchanged, so a firmware feature
+    or fix is done only when it builds and behaves the same in the players. Don't fork firmware code into
+    `players/`: when the firmware needs a platform call the shim lacks, add it to `players/common/shim/`
+    (or the player's `net_player.c`, back ends) in the same change, and handle player-only cases in the firmware
+    source the way `settings_ui.c` handles `NET_WIFI_SYSTEM` and `MAST_FIXED_SERVER_TEXT`. Keep the version
+    numbers equal: `FW_VERSION` in `sk_client.c` and `PLAYER_VERSION` in `players/common/CMakeLists.txt`
+    (and its fallback in `players/common/src/main.c`). Update `players/README.md` when a setting or behaviour
+    changes, and run at least one player (`players/common/test/smoke.sh`); CI builds the others.
+12. **The documentation stays aligned with the firmware and the players**, in the same change as the code:
+    the text (README.md, MDL.md, `signalk-remote/README.md`, `players/README.md`, `docs/*.md`, CLAUDE.md, this file),
+    the schemas (`docs/schemas/layout-v2`, `signalk-paths` and `player-config` `.schema.json`, checked by
+    `docs/schemas/validate.py`), the figures (`docs/display-*.png`, `docs/pages/`, `docs/settings/`: `host-test/sim/figures.sh`)
+    and the screenshots (`docs/screenshots/`: the e2e tests; `docs/players/`: `players/common/test/screenshots.sh`).
+    A change that adds or alters a path, a JSON field, a setting or something on screen regenerates the
+    figures and screenshots that show it and updates the schema that describes it; never leave an image
+    showing a screen that no longer exists.
 
 ## Verification status (short)
 

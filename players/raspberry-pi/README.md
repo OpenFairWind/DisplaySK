@@ -30,7 +30,7 @@ sudo systemctl start displaysk-player
 
 ## Two independent screens
 
-* Each display has its own id (`id`, `id2`) and data folder: its token, the server chosen on its Settings screen and any pending access request. In the plugin they are two displays.
+* Each display has its own id (`id`, `id2`) and data folder: its token, the server chosen on its Settings screen, a display id set there or by Rename in the editor (used instead of `id`/`id2` until **Firmware's**) and any pending access request. In the plugin they are two displays.
 * Touchscreens and keyboards: with `input = …` and `input2 = …` (parts of the device name, or of the path in `/dev/input/by-path/`), each player takes only its own devices. Without them, the first player grabs every device.
 * On the desktop, the window under the mouse or touch receives the input, as with any application.
 * If one player stops, the supervisor starts it again after 2 s. The other keeps running.

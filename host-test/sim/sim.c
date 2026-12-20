@@ -54,7 +54,7 @@ ski_err_t sk_client_set_display_id(const char *text)
     snprintf(sim_id, sizeof sim_id, "%s", sim_id_saved ? id : "sim");
     return e;
 }
-const char *sk_client_fw_version(void) { return "9.9.9"; }
+const char *sk_client_fw_version(void) { return SIM_FW_VERSION; }   /* FW_VERSION, from run.sh */
 static int last_page_sent = -1;
 void sk_client_set_page(int i) { g_layout->current = i; last_page_sent = i; }
 void sk_client_page_step(int d) { (void)d; }
@@ -590,7 +590,7 @@ int main(int argc, char **argv)
 
     printf("settings: display id on its own row: bad and reserved ids refused, one saved, then the firmware's again\n");
     assert(find_text(lv_screen_active(), "Display id: sim (firmware setting)"));
-    assert(find_text(lv_screen_active(), "Firmware 9.9.9 - simulator"));
+    assert(find_text(lv_screen_active(), "Firmware " SIM_FW_VERSION " - simulator"));
     assert(!find_text(lv_screen_active(), "Server: 192.168.1.113:3000 (found by mDNS)\nDisplay"));   /* not in the Signal K lines */
     tap_text(LV_SYMBOL_EDIT " Server");
     assert(!find_ta(lv_screen_active(), "Display id"));   /* the server view has no id field */

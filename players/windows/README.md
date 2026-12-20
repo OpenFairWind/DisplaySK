@@ -19,7 +19,7 @@
 ## Run
 
 * Double-click it, or run `displaysk-player.exe --server 192.168.1.10:3000 --id nav`.
-* Settings live in `%APPDATA%\DisplaySK\player.conf` (see `player.conf.example`). The token and the server chosen on the Settings screen are kept in `%APPDATA%\DisplaySK\<id>\nvs.json`.
+* Settings live in `%APPDATA%\DisplaySK\player.conf` (see `player.conf.example`). The token, the server chosen on the Settings screen and a display id set there (or by Rename in the editor) are kept in `%APPDATA%\DisplaySK\<id>\nvs.json`: a saved id is used instead of `--id` until **Firmware's** on Settings → Display id.
 * To start it with Windows, put a shortcut in `shell:startup`, with `--fullscreen yes` for a dedicated screen.
 * The console window shows the log, in the same format as the board's serial log.
 * Windows manages Wi-Fi, so the Settings screen shows the address only.
