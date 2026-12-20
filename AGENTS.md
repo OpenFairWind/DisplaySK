@@ -23,6 +23,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
 | `signalk-plugin/public/` | Layout editor web app |
 | `signalk-remote/public/` | DisplaySK Remote web app |
+| `players/` | DisplaySK players for Raspberry Pi, Linux, Windows and macOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); SDL, DRM/KMS and fbdev back ends (`players/README.md`) |
 | `host-test/` | Host C tests and the LVGL simulator (`sim/`) |
 | `docs/` | Architecture, data flow, examples, reproducibility, JSON Schemas, generated figures |
 | `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases |
@@ -41,6 +42,9 @@ cd host-test && cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/
 cd host-test && cc -Wall -Wextra -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c -o k && ./k   # USB keyboard + mouse
 cd host-test && cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o n && ./n   # arrow-key navigation
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
+cd players/macos-arm64 && ./build.sh                                # player (or players/linux, --docker for Linux/Windows)
+sh players/common/test/run.sh --docker                              # player config, keys, nmcli parsing (Linux, or in Docker)
+sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke   # headless run of a built player
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/
 ```
 
@@ -51,7 +55,8 @@ Pass `SK_PORT` if port 3000 is busy.
 ## Rules
 
 1. **Run the tests before and after every change.** Firmware changes: the host tests and the
-   simulator, and `idf.py build` for **both** profiles when ESP-IDF is available.
+   simulator, and `idf.py build` for **both** profiles when ESP-IDF is available. The players compile the
+   same `firmware/main` sources: rebuild one (`players/macos-arm64/build.sh` or `players/linux/build.sh`) too.
    Web app or plugin API changes: the e2e tests.
 2. **Change contracts on both sides.** Layout JSON (`mdl.js compile` ↔ `layout.c layout_parse`),
    unit formatting (`mdl.js format` ↔ `layout.c unit_format`), Signal K paths (plugin ↔ firmware ↔ remote),
@@ -84,5 +89,8 @@ Wi-Fi join, Signal K over Wi-Fi, a cold power-up of both boards, Signal K over E
 to Wi-Fi and back when the cable is pulled and plugged in again, and Wi-Fi coming back by itself after the C6
 restarts.
 The Waveshare kit also moves Signal K to Ethernet when the cable is plugged in.
-**Not verified**: the editor and remote with security on.
+Players (2026-12-20): macOS arm64 run against signalk-server 2.38.2 (pages, swipes, Settings by tap and keys);
+macOS Intel under Rosetta, Windows under Wine, Linux arm64 in Docker (SDL dummy, NetworkManager Wi-Fi with a fake `nmcli`).
+**Not verified**: the editor and remote with security on; any player on a real Raspberry Pi, Windows PC or Intel Mac;
+the DRM, fbdev, evdev and dual-output (DRM lease) code at run time.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

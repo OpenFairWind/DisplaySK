@@ -8,7 +8,7 @@
 
 ## 1. What this project is
 
-The project is a sailing **mast and cockpit display system** that works like a Nextion display over **Signal K**. It has three parts.
+The project is a sailing **mast and cockpit display system** that works like a Nextion display over **Signal K**. It has four parts.
 
 1. **Firmware** (`firmware/`, ESP-IDF 5.5, C, LVGL 9.6)
    * Runs on ESP32-P4 boards with HDMI output through an LT8912B bridge. The screen is a 10.1" 1920×1200 IP65 sunlight-readable panel, driven at 1280×720 or 1280×800, with USB HID touch.
@@ -22,6 +22,11 @@ The project is a sailing **mast and cockpit display system** that works like a N
 3. **DisplaySK Remote web app** (`signalk-remote/`, vanilla JS, phone-first)
    * Lists displays and their pages, sets the page on a display, and manages named **scenes** (anchoring, sailing, starting…).
    * Uses standard Signal K paths and PUT only. No admin rights needed.
+4. **Players** (`players/`, C, LVGL 9.6): DisplaySK displays on computers instead of the ESP32-P4.
+   * They compile `firmware/main` (`ui.c`, `settings_ui.c`, `layout.c`, `sk_client.c`, `sk_access.c`, `sk_url.c`, `keynav.c`, `hid_boot.c`, fonts) **unchanged** on a portable ESP-IDF shim (`players/common/shim/`: FreeRTOS on threads, NVS in a JSON file, WebSocket and HTTP clients, mDNS browse). `sdkconfig.h` there maps `CONFIG_MAST_*` to the player's run-time settings.
+   * Back ends: SDL (desktop window or full screen), DRM/KMS and fbdev (Linux console, no window manager), evdev input. `net_player.c` implements `net.h`: NetworkManager (`nmcli`) for the Wi-Fi scan/join on the Settings screen, or `NET_WIFI_SYSTEM` when the OS manages the network.
+   * One process is one DisplaySK. Two independent HDMI outputs: `supervisor.c` forks two players (DRM lease per output on the console, a window per monitor on the desktop).
+   * Targets: `raspberry-pi-lite` (Zero 2 W, Pi 3, DRM), `raspberry-pi` (Pi 4/5, console or desktop, single/mirror/independent), `linux`, `windows` (MinGW, static), `macos-arm64`, `macos-intel` (`.app`, SDL linked in).
 
 There are two board profiles (see `firmware/profiles/`):
 
@@ -54,6 +59,8 @@ There are two board profiles (see `firmware/profiles/`):
 | Olimex ESP32-P4-PC (v1.3) + ESP32-C6-DevKit-Lipo on UEXT (`olimex_p4_pc_c6`, ESP-Hosted 2.13.1 SPI slave + `c6_host_reset.c` on the C6, 10 MHz) | ✅ 2026-12-20, serial logs of both boards: HDMI 1280×720; on a reset of the P4 alone it restarts the C6 over UEXT pin 4 and the link is up ~0.8 s later (`Identified slave [esp32c6]`, Wi-Fi station started), 4 out of 4 resets. ✅ Same day: USB touch (ILITEK `222a:0001`, taps and swipes) behind the FE1.1s hub with the host at full speed (`MAST_USB_FULL_SPEED`); a Rapoo `24ae:1006` keyboard + mouse receiver (cursor, clicks, drags; typing in Settings); Wi-Fi joined on screen (password typed on the USB keyboard, IP by DHCP); Signal K over Wi-Fi (server typed in Settings, signalk-server 2.31.1 in Docker, stored token, data on screen); after a restart Wi-Fi up at 9.5 s and Signal K at 11.1 s; a cold power-up of both boards (all power removed) came back with data. ✅ Ethernet (IP101, 2026-12-20): link up 4.5 s after boot, DHCP at 5.5 s, Signal K connected over Ethernet at 6.1 s (before Wi-Fi). Cable pulled: `network route changed (now wifi)`, reconnected and re-subscribed over Wi-Fi in ~80 ms. Cable plugged back: `network route changed (now ethernet)` 1 s after the link came up (DHCP), reconnected 0.55 s later. Data kept flowing both ways. C6 restarted alone while the P4 runs (reset from its USB-serial chip, 4 times, Wi-Fi the only link): `wifi co-processor restarted: starting Wi-Fi again`, Wi-Fi IP ~2 s and Signal K ~3.3 s after the C6 boot (before the fix the P4 never restarted Wi-Fi and stayed on NO SIGNAL K). ❌ Not yet: a real Wi-Fi drop at the access point (the router test switched off a band the 2.4 GHz-only C6 wasn't using) |
 | Ethernet on the Waveshare kit (IP101GRI, PHY address found by scanning) | ✅ 2026-12-20, `main` at 5a38360: cable plugged in with Wi-Fi carrying Signal K: link up, DHCP 4.5 s later (192.168.1.75), `network route changed (now ethernet)`, reconnected and re-subscribed 16 paths in 45 ms. Boot with the cable in (same build): link 4.6 s, DHCP 5.6 s, Signal K over Ethernet at 7.05 s, before Wi-Fi (11.0 s). Cable pulled and plugged back twice: `ethernet link down` → `network route changed (now wifi)`, re-subscribed over Wi-Fi in 80 ms and 460 ms; on return the link came up, DHCP 1.0 s later, `network route changed (now ethernet)`, re-subscribed 0.32 s and 0.51 s after the IP. No errors besides the dropped socket. Not tested on this kit: Ethernet with no Wi-Fi configured |
 | Plugin-driven layout on hardware (plugin 0.3.0, packaged before the DisplaySK rename as `signalk-mast-display`, installed from a local package in the Docker signalk-server 2.31.1, security on) | ✅ Waveshare kit 2026-12-19: announce accepted, `new layout: 4 pages, 19 widgets, 16 paths`, 16 paths subscribed, the plugin's pages on screen |
+| Players (`players/`), macOS arm64 (this Mac, 2026-12-20) | ✅ Built with Apple clang, 0 warnings in our sources; run against signalk-server **2.38.2** in Docker (security off, sample NMEA): connect, `new layout: 4 pages, 19 widgets, 16 paths`, live values; scripted (`--test-stdin`, SDL dummy driver): swipe to page 2, tap on the title → Settings, F2 → Settings, arrows frame Server (Wi-Fi list hidden, "set in the operating system", "player setting"), Esc, Right → page 3; `turn-window` opens a 720×1280 view for a portrait layout. Real window on screen not exercised by hand. The firmware with the `settings_ui.c` change (`NET_WIFI_SYSTEM`, frame on Server when there is no Wi-Fi list) builds for both profiles with ESP-IDF v5.5.6 locally, 0 warnings; a simulator scenario covers it |
+| Players: macOS Intel, Windows, Linux | ✅ macOS x86_64 `.app` built (SDL linked in, no non-system dylibs) and run under **Rosetta**: layout + snapshot. Windows `.exe` cross-built with MinGW-w64 (static) and run under **Wine 8**: connected, layout, Settings. Linux arm64 built in Debian bookworm (Docker) with SDL, DRM and fbdev, 0 warnings: SDL dummy run gets the layout; DRM with no screen retries every 5 s; Settings Wi-Fi scan / wrong password / join / Forget through a fake `nmcli`. `players/common/test/run.sh --docker` passes. ❌ Not tested: any real Raspberry Pi, Windows PC or Intel Mac; DRM/KMS, fbdev, evdev touch/keyboard, DRM leases and mirror at run time (the Docker VM has no vkms, fbdev or uinput); systemd service and desktop autostart |
 | Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
 
@@ -73,7 +80,7 @@ Assumptions made from documentation or source reading that still need checking o
 ```
 CLAUDE.md                 this brief
 AGENTS.md                 short tool-neutral guide for coding agents (keep in sync with this file)
-.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, releases
+.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, players (Linux x86_64/arm64, Windows, macOS arm64/Intel), releases
 README.md                 user documentation (install, wiring, PoE+, editor, remote, profiles)
 MDL.md                    MDL language reference
 docs/                     architecture.md, data-flow.md, examples.md, reproducibility.md, schemas/ (JSON Schema + validate.py)
@@ -124,6 +131,14 @@ signalk-plugin/
 
 signalk-remote/
   public/index.html, remote.js, remote.css   DisplaySK Remote web app
+
+players/                  DisplaySK on computers (README.md: settings, dual outputs, what is tested)
+  common/CMakeLists.txt   one CMake project for every target (PLAYER_BACKENDS, PLAYER_BUNDLE_SDL, ...)
+  common/shim/            ESP-IDF/FreeRTOS shim + include/ (sdkconfig.h maps CONFIG_MAST_* to g_cfg)
+  common/src/             main.c, player_config.c, net_player.c (+ nm_parse.c), backend_sdl/drm/fbdev.c, input_evdev.c, supervisor.c, test_hook.c
+  common/test/            test_player.c, run.sh (--docker), fake-nmcli
+  common/docker/          Linux and MinGW build images; install-linux.sh, displaysk-player.service, polkit rule
+  raspberry-pi-lite/ raspberry-pi/ linux/ windows/ macos-arm64/ macos-intel/   build.sh, configs, README per target
 ```
 
 ---
@@ -193,6 +208,13 @@ sh reset.sh && CONF=/tmp/skconf CHROME=... python3 e2e_remote.py  # remote (need
 python3 docs/schemas/validate.py
 cd host-test/sim && ./figures.sh
 
+# Players (firmware/main changes also need one player rebuilt)
+cd players/macos-arm64 && ./build.sh                 # or players/linux/build.sh; --docker arm64|armhf|amd64 on other hosts
+cd players/windows && ./build.sh                     # MinGW in Docker
+sh players/common/test/run.sh --docker               # pure parts (config, keys, nmcli parsing)
+sh players/common/test/smoke.sh BIN OUT [HOST:PORT]  # headless: page snapshot, F2 -> Settings, quit; with a server, a layout must arrive
+SDL_VIDEODRIVER=dummy ./build/displaysk-player --server HOST:PORT --id test --test-stdin yes < script   # tap/key/snap scripted run
+
 # Firmware (ESP-IDF v5.5.x; Olimex repo cloned next to the project)
 git clone https://github.com/OLIMEX/ESP32-P4-PC.git ../ESP32-P4-PC
 cd firmware
@@ -214,6 +236,7 @@ idf.py -B build/ws flash monitor
 6. **No secrets in git.** `sdkconfig` holds the Wi-Fi password and the Signal K token. Commit only `sdkconfig.defaults` and the profiles. Build directories are `build/<profile>/`.
 7. **Keep diffs small and focused.** Update README.md, MDL.md or `signalk-remote/README.md` when behaviour or configuration changes.
 8. **The marine context matters.** Prefer a fail-safe behaviour (show `--`, keep the last layout, reconnect forever) to crashing or asserting at runtime. Every `assert` in the firmware is a potential reboot at sea.
+9. **The players compile `firmware/main` unchanged.** Keep firmware sources free of new direct ESP-IDF calls the shim lacks (or add them to `players/common/shim/`), and rebuild a player after firmware changes. `settings_ui.c` handles `NET_WIFI_SYSTEM` (no Wi-Fi list) and `MAST_FIXED_SERVER_TEXT`.
 
 ---
 

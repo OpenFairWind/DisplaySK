@@ -1,0 +1,28 @@
+#!/bin/sh
+# A stand-in for NetworkManager's nmcli, for tests of the player's Wi-Fi
+# settings without Wi-Fi hardware. State in $FAKE_NM (a folder); every call is
+# logged to $FAKE_NM/calls. The network "Mast-Lab" takes the password "sailfast".
+S=${FAKE_NM:-/tmp/fake-nm}
+mkdir -p "$S"
+echo "$*" >> "$S/calls"
+con() { [ -f "$S/con" ] && cat "$S/con"; }
+case "$*" in
+  "-t -f RUNNING general") echo running ;;
+  "-t -f DEVICE,TYPE device") printf 'wlan0:wifi\neth0:ethernet\nlo:loopback\n' ;;
+  "-t -f GENERAL.STATE,GENERAL.CONNECTION device show wlan0")
+    if [ -f "$S/up" ]; then printf 'GENERAL.STATE:100 (connected)\nGENERAL.CONNECTION:%s\n' "$(con)"
+    else printf 'GENERAL.STATE:30 (disconnected)\nGENERAL.CONNECTION:\n'; fi ;;
+  "-t -f ACTIVE,SSID,SIGNAL device wifi list ifname wlan0 --rescan no")
+    [ -f "$S/up" ] && printf 'yes:%s:72\n' "$(cat "$S/ssid")"; printf 'no:Marina Guest:90\n' ;;
+  "-t -f SSID,SIGNAL,SECURITY device wifi list --rescan yes")
+    sleep 1; printf 'Marina Guest:90:\nMast-Lab:72:WPA2\nPontoon B\\:2:35:WPA1 WPA2\n:20:WPA2\nMast-Lab:40:WPA2\n' ;;
+  "-t -f NAME connection show") echo preconfigured; [ -f "$S/con" ] && cat "$S/con" ;;
+  "connection delete DisplaySK") rm -f "$S/con" "$S/up" "$S/ssid" ;;
+  connection\ add*)
+    echo DisplaySK > "$S/con"
+    ssid=$(echo "$*" | sed -n 's/.* ssid \(.*\) connection.autoconnect-priority.*/\1/p'); echo "$ssid" > "$S/ssid"
+    case "$*" in *"wifi-sec.psk sailfast"*|*"ssid Marina Guest connection"*) echo ok > "$S/good" ;; *) rm -f "$S/good" ;; esac ;;
+  "-w 45 connection up DisplaySK")
+    if [ -f "$S/good" ]; then touch "$S/up"; else echo "Error: Connection activation failed: Secrets were required" >&2; exit 4; fi ;;
+  *) exit 0 ;;
+esac

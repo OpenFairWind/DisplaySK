@@ -179,6 +179,128 @@ jobs:
             firmware/build/${{ matrix.profile }}/flasher_args.json
             firmware/dependencies.lock
 
+  # Players (players/): the firmware's UI on Linux, Windows and macOS. Each job builds
+  # with 0 warnings in our sources (players/, firmware/) and runs the headless smoke test.
+  players-linux:
+    name: Players, Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            server: true            # smoke test against signalk-server with the plugin
+          - arch: arm64             # the Raspberry Pi build
+            runner: ubuntu-24.04-arm
+            server: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake ninja-build pkg-config libsdl2-dev libdrm-dev
+      - name: Player unit tests (config, keys, nmcli parsing)
+        run: sh players/common/test/run.sh
+      - name: Build linux (SDL, DRM, fbdev) and raspberry-pi-lite (DRM, fbdev)
+        shell: bash
+        run: |
+          sh players/linux/build.sh 2>&1 | tee build.log
+          sh players/raspberry-pi-lite/build.sh 2>&1 | tee -a build.log
+          if grep 'warning:' build.log | grep -v -e /_deps/ -e /lvgl/ | grep -e players/ -e firmware/; then
+            echo "warnings in players/ or firmware/"; exit 1
+          fi
+      - uses: actions/setup-node@v4
+        if: matrix.server
+        with:
+          node-version: 22
+      - name: Signal K server with the plugin
+        if: matrix.server
+        env:
+          CONF: ${{ runner.temp }}/skconf
+          SK_PORT: '3000'
+        run: |
+          mkdir -p "$RUNNER_TEMP/sk" && cd "$RUNNER_TEMP/sk"
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund signalk-server@2.38.0 ws
+          cd "$GITHUB_WORKSPACE/signalk-plugin/test-e2e"
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"
+          sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
+      - name: Smoke test (headless)
+        run: sh players/common/test/smoke.sh players/linux/build/displaysk-player smoke ${{ matrix.server && 'localhost:3000' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: player-linux-${{ matrix.arch }}
+          path: |
+            players/linux/build/displaysk-player
+            players/raspberry-pi-lite/build/displaysk-player
+            smoke/
+
+  players-windows:
+    name: Players, Windows (MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Build (the commands in players/windows/README.md)
+        run: |
+          set -o pipefail
+          cmake -S players/common -B players/windows/build -G Ninja -DPLAYER_BOARD=windows \
+            -DPLAYER_BACKENDS=sdl -DPLAYER_BUNDLE_SDL=ON -DPLAYER_DEFAULT_TURN_WINDOW=1 2>&1 | tee build.log
+          cmake --build players/windows/build --parallel 2>&1 | tee -a build.log
+          if grep 'warning:' build.log | grep -v -e /_deps/ -e /lvgl/ | grep -e players/ -e firmware/; then
+            echo "warnings in players/ or firmware/"; exit 1
+          fi
+      - name: Smoke test (headless)
+        run: sh players/common/test/smoke.sh players/windows/build/displaysk-player.exe smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: player-windows-x86_64
+          path: |
+            players/windows/build/displaysk-player.exe
+            smoke/
+
+  players-macos:
+    name: Players, macOS (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-15
+          - target: macos-intel
+            runner: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          sh players/${{ matrix.target }}/build.sh 2>&1 | tee build.log
+          if grep 'warning:' build.log | grep -v -e /_deps/ -e /lvgl/ | grep -e players/ -e firmware/; then
+            echo "warnings in players/ or firmware/"; exit 1
+          fi
+      - name: Smoke test (headless)
+        run: sh players/common/test/smoke.sh players/${{ matrix.target }}/build/displaysk-player smoke
+      - name: Zip the app
+        run: cd players/${{ matrix.target }}/build && ditto -c -k --keepParent "DisplaySK Player.app" ../../../displaysk-player-${{ matrix.target }}.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: player-${{ matrix.target }}
+          path: |
+            displaysk-player-${{ matrix.target }}.zip
+            smoke/
+
   # Delivery: on a tag v*, publish the plugin and remote packages and any firmware that built.
   release:
     name: Release

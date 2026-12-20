@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LaunchAgent: start the DisplaySK player at login and again if it stops.
+     Copy to ~/Library/LaunchAgents/ and set the path to the app below. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.openfairwind.displaysk.player</string>
+  <key>ProgramArguments</key><array>
+    <string>/Applications/DisplaySK Player.app/Contents/MacOS/displaysk-player</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>StandardErrorPath</key><string>/tmp/displaysk-player.log</string>
+</dict></plist>

@@ -1,0 +1,8 @@
+// Lets the DisplaySK player (user "displaysk") scan and join Wi-Fi networks
+// from its Settings screen, as the board does. Installed in /etc/polkit-1/rules.d/.
+polkit.addRule(function (action, subject) {
+  if (subject.user == "displaysk" &&
+      (action.id.indexOf("org.freedesktop.NetworkManager.") == 0)) {
+    return polkit.Result.YES;
+  }
+});
