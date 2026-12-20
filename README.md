@@ -68,7 +68,7 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 ## Screens
 
-The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9.6) running in the host simulator, from the two example layouts. Regenerate them with `host-test/sim/figures.sh`.
+The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9.6) running in the host simulator, from the example layouts. Regenerate them with `host-test/sim/figures.sh`.
 
 **Portrait** (`examples/default.mdl`, the layout new displays receive): Sail, Wind, Nav and Boat.
 
@@ -81,6 +81,10 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 ![Landscape display, day palette](docs/display-landscape.png)
 
 ![Landscape display, night palette](docs/display-landscape-night.png)
+
+**A real boat's data** (`examples/boat-data.mdl`): 16 pages made with the editor's **⚡ From Signal K** from a boat's own server, then edited by hand ([examples §8](docs/examples.md#8-a-real-boats-data-made-with-from-signal-k)).
+
+![A real boat's layout, 16 pages](docs/display-boat.png)
 
 *Day and night palettes. In the night palette everything is red on black, to keep night vision.*
 

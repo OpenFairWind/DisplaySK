@@ -1,7 +1,7 @@
 #!/bin/sh
 # Regenerate the display figures in docs/ from the real firmware UI code.
 #
-#   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png,
+#   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png, docs/display-boat.png,
 #                           docs/pages/<layout>/<page>{,_night}.png (full size)
 #                           docs/settings/*.png (the on-screen settings, from run.sh test)
 #                           and docs/splash/*.png (the splash screen at start, from run.sh test)
@@ -28,11 +28,13 @@ render() {   # $1 = example name, $2 = MDL file
 
 render portrait "$ROOT/signalk-plugin/examples/default.mdl"
 render landscape "$ROOT/signalk-plugin/examples/landscape.mdl"
+render boat "$ROOT/signalk-plugin/examples/boat-data.mdl"
 
 python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait.png" 640 "$TMP/portrait" day
 python3 "$HERE/contact_sheet.py" "$DOCS/display-portrait-night.png" 640 "$TMP/portrait" night
 python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape.png" 360 "$TMP/landscape" day
 python3 "$HERE/contact_sheet.py" "$DOCS/display-landscape-night.png" 360 "$TMP/landscape" night
+python3 "$HERE/contact_sheet.py" "$DOCS/display-boat.png" 480 "$TMP/boat" day
 
 # the settings screen, as the scripted test leaves it at each step
 rm -f "$HERE"/*.png
