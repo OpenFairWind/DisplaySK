@@ -225,7 +225,8 @@ jobs:
           fi
           B=players/raspberry-pi-lite/build-armhf/displaysk-player
           file $B | grep 'ELF 32-bit LSB.*ARM, EABI5'
-          qemu-arm -L /usr/arm-linux-gnueabihf $B --help 2>&1 | grep 'DisplaySK player (raspberry-pi-lite)'
+          OUT=$(qemu-arm -L /usr/arm-linux-gnueabihf $B --help 2>&1 || true)   # --help exits 2 (usage)
+          echo "$OUT" | grep 'DisplaySK player (raspberry-pi-lite)'
       - uses: actions/setup-node@v4
         if: matrix.server
         with:
