@@ -81,10 +81,12 @@ cd sim && ./run.sh test && cd ..          # first run also fetches LVGL v9.6.0 a
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o test_layout && ./test_layout
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o test_access && ./test_access
 cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url && ./test_url
+cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o test_keynav && ./test_keynav
 ```
 
 Expected output: `touch descriptor + gesture tests passed`, `UI simulation passed`,
-`layout tests passed`, `access request tests passed` and `sk_url tests passed`, with no
+`layout tests passed`, `access request tests passed`, `sk_url tests passed` and
+`test_keynav: all passed`, with no
 compiler warnings.
 
 The simulator compiles the unmodified `ui.c` and `layout.c` against LVGL 9.6, with

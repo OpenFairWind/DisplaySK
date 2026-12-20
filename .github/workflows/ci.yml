@@ -67,6 +67,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c -o test_hid_boot
           ./test_hid_boot
+      - name: Arrow-key navigation
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o test_keynav
+          ./test_keynav
       - name: UI simulator scenarios
         working-directory: host-test/sim
         run: ./run.sh test

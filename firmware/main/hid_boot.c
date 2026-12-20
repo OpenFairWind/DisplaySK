@@ -24,6 +24,7 @@ static uint32_t map_key(uint8_t code, bool shift, bool caps)
         }
     }
     switch (code) {
+    case 0x3b: return HK_F2;
     case 0x4a: return HK_HOME;
     case 0x4b: return HK_PGUP;
     case 0x4c: return HK_DEL;

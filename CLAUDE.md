@@ -45,8 +45,9 @@ There are two board profiles (see `firmware/profiles/`):
 | Layout JSON against `docs/schemas/layout-v2.schema.json` | ✅ `docs/schemas/validate.py` (both examples and `host-test/example_layout.json`) |
 | CI workflow (`.github/workflows/ci.yml`) | ✅ Runs on GitHub; every job passed on PR #1 (2026-12-19). An e2e flake there (`bounding_box()` read during a redraw) was fixed by waiting for the element. |
 | Full firmware build (`idf.py build`) for both profiles | ✅ CI, `espressif/idf:release-v5.5` (ESP-IDF v5.5.7), 0 warnings. App image 0x195aa0 bytes (Olimex) and 0x1d6640 bytes (Waveshare); 60 % and 54 % of the 4 MB partition free. A required check since 2026-12-19. |
-| Waveshare kit (ESP32-P4 **v1.3**, built with `-DMAST_CHIP_REV=v1`) + MIPI-HDMI + 10.1" panel | ✅ Bring-up 2026-12-19 with serial logs: boot, HDMI 1280×720 (LT8912B at **100 kHz** I2C), PSRAM 32 MB, USB touch (ILITEK `222a:0001`, multi-touch after the feature reads), 3 s hold → settings, Wi-Fi scan + join + reconnect after a restart via the C6 (**factory slave firmware, version 0.0.0**) |
+| Waveshare kit (ESP32-P4 **v1.3**, built with `-DMAST_CHIP_REV=v1`) + MIPI-HDMI + 10.1" panel | ✅ Bring-up 2026-12-19 with serial logs: boot, HDMI 1280×720 (LT8912B at **100 kHz** I2C), PSRAM 32 MB, USB touch (ILITEK `222a:0001`, multi-touch after the feature reads), 3 s hold → settings, Wi-Fi scan + join + reconnect after a restart via the C6 (**factory slave firmware, version 0.0.0**). ✅ Retested 2026-12-20 with `main` at 8aa15db (route-change reconnect, USB keyboard/mouse code): boot, HDMI 1280×720, C6 over SDIO, Wi-Fi joined at 13.0 s, Signal K (saved server + stored token) at 15.2 s, plugin layout (4 pages, 19 widgets, 16 paths), then 60 s with no errors or resets. Touch, keyboard and mouse not retested (the USB devices were on the Olimex board) |
 | Settings screen (`settings_ui.c`) | ✅ Simulator scenarios (tap on the page title, or a hold on the page with `indicator=off`; scan, join, wrong password, hidden network, forget, idle close, landscape, access denied) and on the board; opening it with a tap on the page title or on the red "NO SIGNAL K" warning confirmed on the Waveshare kit (2026-12-20). The 3 s hold with `indicator=off` is tested only in the simulator |
+| Keyboard-only use (`ui.c ui_key()`, `settings_ui.c settings_ui_key()`, `keynav.c`, F2 in `hid_boot.c`): pages by arrows, F2 → Settings, focus frame on active widgets (Enter/Space click, slider by keys, Esc), Settings by arrows/Enter/Space/Esc; Settings-only Portrait/Landscape button | ✅ `host-test/test_keynav.c`, `test_hid_boot.c` (F2), two simulator scenarios ("keyboard only: …"), including a page shown wrong after two page changes within one slide (fixed 2026-12-20 in `ui.c refresh()`). Both profiles build with ESP-IDF v5.5.6 locally, 0 warnings (2026-12-20). ✅ On the Olimex + C6 (2026-12-20) with a Rapoo `24ae:1006` keyboard, touch unused: arrows and Page Up/Down page (a quick → ← lands on the page the title names), Enter frames NAV, Space toggles it, CABIN slider by keys (Esc restores, Enter keeps), SAIL goto ends focus mode, Esc leaves; F2 opens and closes Settings, arrows/Tab/Enter/Space/Esc there, Server view by keys, Portrait/Landscape toggled and the pages' orientation (and touch mapping) back on close. Serial log: no errors or restarts, Signal K connected throughout. Not tested on the Waveshare kit |
 | Signal K device access request (`sk_access.c`, `sk_client.c`) | ✅ `host-test/test_access.c` (signalk-server 2.38 reply shapes, hostile tokens) and once on the board against signalk-server **2.31.1** in Docker with security on: request, admin approval, token in NVS used after a restart |
 | Signal K server set by hand on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`; NVS key `sk_server`; priority screen > menuconfig > mDNS) | ✅ `host-test/test_url.c` (forms, wss refused, bad ports, long hosts), simulator scenario (wss refused, bad port, `ws://` URL saved, Automatic), both profiles build with ESP-IDF v5.5.6 locally, 0 warnings (2026-12-19). ✅ On the Waveshare kit (2026-12-19): `192.168.1.113:3000` typed on the screen, the display reconnected in under 1 s with the stored token and re-subscribed its 16 paths; after a restart it went straight to the saved server (no mDNS). Automatic goes back to mDNS on the board (2026-12-20: `Signal K server: back to automatic (mDNS)`; mDNS then found nothing, as expected with the server in Docker Desktop) |
 | Demo data from `wss://demo.signalk.org/signalk/v1/stream` (a Signal K data connection on the server, README §1) | ✅ signalk-server 2.31.1 in Docker (2026-12-19): connection open, data in the Data Browser |
@@ -88,8 +89,9 @@ firmware/
   main/
     main.c                startup: display -> UI -> touch indev -> network -> Signal K -> USB touch
     layout.c/.h           layout model: parses layout JSON v2, unit conversion and formatting, commands, colours
-    ui.c/.h               LVGL renderer: screens per page, widgets, swipe and goto, events, rotation; a tap on the page title (or a 3 s hold on the page, with no title) opens settings
-    settings_ui.c/.h      on-screen settings: network status, Wi-Fi scan and join (keyboard), Signal K server (typed or mDNS), access status
+    ui.c/.h               LVGL renderer: screens per page, widgets, swipe and goto, events, rotation; a tap on the page title (or a 3 s hold on the page, with no title, or F2) opens settings; ui_key(): keyboard pages and focus frame
+    settings_ui.c/.h      on-screen settings: network status, Wi-Fi scan and join (keyboard), Signal K server (typed or mDNS), access status; keyboard frame (arrows/Enter/Esc); Portrait/Landscape for Settings only
+    keynav.c/.h           pure: arrow-key navigation between rectangles (page widgets, Settings buttons) (host-tested)
     sk_client.c/.h        WebSocket: announce, subscribe, deltas -> model, PUT events and page, server (screen/NVS > menuconfig > mDNS), access request + NVS token
     sk_access.c/.h        pure: Signal K device access request body and reply parsing (host-tested)
     sk_url.c/.h           pure: Signal K server address typed on the Settings screen (host:port, ws://...) (host-tested)
@@ -107,6 +109,7 @@ host-test/
   test_access.c           Signal K access request replies
   test_url.c              Signal K server address parser (sk_url.c)
   test_hid_boot.c         USB keyboard keys, mouse descriptors (real Rapoo receiver), cursor rotation (hid_boot.c)
+  test_keynav.c           arrow-key navigation (keynav.c)
   example_layout.json     compiled examples/default.mdl, used by test_layout.c
   sim/run.sh, sim.c       LVGL host simulator: `test` (scripted) and `preview <file.mdl>` (PNGs)
   sim/figures.sh          regenerates the docs/ display figures (contact_sheet.py tiles the pages)
@@ -158,7 +161,7 @@ Reserved display ids (would clash with paths): `announce, list, scene, scenes, a
 
 * Display id regex `^[a-z0-9_]{1,15}$`: Kconfig help, `index.js`, `app.js`, `remote.js`.
 * Rotation rule: `index.js rotOf()` (portrait = 90, flip adds 180) and `layout.c` default (`h>w ? 90 : 0`).
-* `ui.c apply_rotation()` applies `MAST_ROTATION_OFFSET`.
+* `ui.c apply_rotation()` applies `MAST_ROTATION_OFFSET`; so does `settings_ui.c rot_cb()`, which pairs landscape/portrait as `rotOf()` does (0 ↔ 90, 180 ↔ 270) and restores the pages' rotation on close.
 
 ---
 
@@ -173,6 +176,7 @@ cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out
 gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out
 gcc -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c && ./a.out
+gcc -I../firmware/main test_keynav.c ../firmware/main/keynav.c && ./a.out
 cd sim && ./run.sh test            # first run: clones LVGL v9.6.0 + cJSON into .build/, builds once (~1 min)
 cd .. && gcc -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm && ./a.out
 cd sim && ./run.sh preview ../../signalk-plugin/examples/landscape.mdl   # PNG per page, day and night

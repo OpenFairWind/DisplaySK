@@ -11,6 +11,8 @@
 #include <string.h>
 
 #include "esp_timer.h"
+#include "hid_boot.h"
+#include "keynav.h"
 #include "settings_ui.h"
 #include "sk_client.h"
 
@@ -47,6 +49,17 @@ static int64_t s_press_ms; /* when the current press on the page began */
    warning), holding an empty spot of the page this long does it instead, so
    settings are always reachable. */
 #define SETTINGS_HOLD_MS 3000
+
+/* Keyboard focus mode (Enter or Space on a page): the arrows move a frame
+   between the page's active widgets, Enter/Space clicks the framed one, Esc
+   leaves. On a slider, Enter starts sliding: the arrows move it, Enter keeps
+   the value (and sends it), Esc puts it back. */
+static bool s_focus_mode;
+static int s_focus = -1;     /* widget index in g_layout->wd, -1 = none */
+static bool s_edit;          /* sliding the framed slider */
+static int32_t s_edit_v0;    /* its value before, for Esc */
+#define FOCUS_W 6            /* frame width, drawn inside the widget */
+#define SLIDER_STEP 50       /* of 1000: 20 steps over the range */
 
 #ifndef UI_ROTATION_OFFSET
 #ifdef CONFIG_MAST_ROTATION_OFFSET
@@ -88,6 +101,8 @@ static bool numeric_text(const char *s)
 
 /* --------------------------------------------------------------- pages -- */
 
+static void focus_page_changed(void);
+
 static void update_indicator(void)
 {
     lock();
@@ -127,6 +142,7 @@ static void show_page(int idx, int dir, bool vertical)
     s_shown = idx;
     for (int i = 0; i < L_MAX_WIDGETS; i++) s_w[i].last[0] = 0x7F, s_w[i].last_on = -1, s_w[i].last_int = INT32_MIN;
     update_indicator();
+    focus_page_changed();
 }
 
 /* Local page change (swipe, goto, tap): show it and tell Signal K. */
@@ -152,6 +168,8 @@ static void step_page(int delta)
 
 /* ----------------------------------------------------------- settings -- */
 
+static void focus_leave(void);
+
 static void settings_closed(void)
 {
     /* back to the page that was shown; a new layout or palette that arrived
@@ -174,6 +192,7 @@ static void open_settings(void)
         .bad = layout_slot(L, C_PORT), .good = layout_slot(L, C_STBD),
     };
     unlock();
+    focus_leave();
     lv_obj_set_hidden(s_ind, true);
     settings_ui_open(&c, settings_closed);
 }
@@ -512,6 +531,7 @@ static void refresh_widget(const layout_t *L, wui_t *u, const lwidget_t *w, int6
     case WT_BAR:
     case WT_SLIDER: {
         if (w->type == WT_SLIDER && lv_obj_has_state(u->main, LV_STATE_PRESSED)) break;   /* user is dragging */
+        if (w->type == WT_SLIDER && s_edit && u == &s_w[s_focus]) break;              /* or sliding it with keys */
         bool ok = layout_widget_num(L, w, now, &si);
         int32_t v = 0;
         if (ok) {
@@ -588,6 +608,11 @@ static void build(const layout_t *L)
     int32_t sh = lv_display_get_vertical_resolution(lv_display_get_default());
     lv_obj_t *content[L_MAX_PAGES];
 
+    /* s_w[] is rebuilt below: the frame goes with the old objects */
+    s_focus_mode = false;
+    s_focus = -1;
+    s_edit = false;
+
     s_npages = L->npages;
     for (int p = 0; p < L->npages; p++) {
         lv_obj_t *scr = lv_obj_create(NULL);
@@ -621,6 +646,13 @@ static void refresh(lv_timer_t *t)
 {
     (void)t;
     if (settings_ui_is_open()) return;   /* pages wait; settings_closed() brings them back */
+    /* Two page changes during one slide (two keys in one batch, a quick swipe
+       back): LVGL ignores a load of the screen it is sliding away from, so the
+       slide ends on the wrong page. Once it ends, show the right one. */
+    if (s_shown >= 0 && s_shown < s_npages && !lv_display_get_screen_loading(lv_display_get_default())
+        && lv_screen_active() != s_scr[s_shown]) {
+        lv_screen_load(s_scr[s_shown]);
+    }
     int64_t now = now_ms();
     if (xSemaphoreTake(g_layout_mtx, pdMS_TO_TICKS(5)) != pdTRUE) return;
     const layout_t *L = g_layout;
@@ -658,6 +690,202 @@ static void refresh(lv_timer_t *t)
         last_ind = now;
         update_indicator();
     }
+}
+
+/* ------------------------------------------------------------ keyboard -- */
+
+/* The object that takes a widget's clicks (make_active) and the one framed. */
+static lv_obj_t *focus_target(const lwidget_t *w, wui_t *u)
+{
+    return w->type == WT_SLIDER || w->type == WT_BUTTON ? u->main : u->root;
+}
+
+static bool focusable(const lwidget_t *w)
+{
+    return !w->hidden && (w->events || w->goto_page != GOTO_NONE);
+}
+
+static void frame(int idx, bool on)
+{
+    if (idx < 0 || idx >= L_MAX_WIDGETS || !s_w[idx].root) return;
+    lock();
+    const layout_t *L = g_layout;
+    lv_color_t c = slot(L, s_edit ? C_STBD : C_ACCENT);
+    unlock();
+    lv_obj_t *o = s_w[idx].root;
+    lv_obj_set_style_outline_width(o, on ? (s_edit ? FOCUS_W + 4 : FOCUS_W) : 0, 0);
+    lv_obj_set_style_outline_pad(o, on ? -(s_edit ? FOCUS_W + 4 : FOCUS_W) : 0, 0);   /* inside: never clipped */
+    lv_obj_set_style_outline_color(o, c, 0);
+    lv_obj_set_style_outline_opa(o, LV_OPA_COVER, 0);
+}
+
+static void focus_set(int idx)
+{
+    if (s_focus == idx) return;
+    frame(s_focus, false);
+    s_focus = idx;
+    frame(s_focus, true);
+}
+
+static void focus_leave(void)
+{
+    if (s_edit && s_focus >= 0) {   /* abandoned: the slider goes back */
+        lv_slider_set_value(s_w[s_focus].main, s_edit_v0, LV_ANIM_OFF);
+        lv_obj_send_event(s_w[s_focus].main, LV_EVENT_VALUE_CHANGED, NULL);
+    }
+    s_edit = false;
+    focus_set(-1);
+    s_focus_mode = false;
+}
+
+/* Rectangles of the shown page's focusable widgets; idx[] maps them back.
+   False when the layout changed under us (s_w[] belongs to the old one). */
+static bool page_rects(kn_rect_t *r, int *idx, int *n)
+{
+    *n = 0;
+    lock();
+    const layout_t *L = g_layout;
+    bool ok = L->gen == s_gen && (int)L->night_mode == s_night && s_shown >= 0 && s_shown < L->npages;
+    if (ok) {
+        const lpage_t *P = &L->pages[s_shown];
+        for (int i = P->first; i < P->first + P->count; i++) {
+            const lwidget_t *w = &L->wd[i];
+            if (!focusable(w)) continue;
+            r[*n] = (kn_rect_t){ w->x, w->y, w->x + w->w - 1, w->y + w->h - 1 };
+            idx[(*n)++] = i;
+        }
+    }
+    unlock();
+    return ok;
+}
+
+/* Enter focus mode on the top-left active widget; false if the page has none. */
+static bool focus_enter(void)
+{
+    static kn_rect_t r[L_MAX_WIDGETS];
+    static int idx[L_MAX_WIDGETS];
+    int n;
+    if (!page_rects(r, idx, &n) || n == 0) return false;
+    s_focus_mode = true;
+    s_edit = false;
+    focus_set(idx[keynav_first(r, n)]);
+    return true;
+}
+
+static void focus_page_changed(void)
+{
+    if (!s_focus_mode) return;
+    s_edit = false;   /* the old page's slider keeps what it showed */
+    focus_set(-1);    /* s_focus is this layout's (build() resets it) */
+    if (!focus_enter()) s_focus_mode = false;
+}
+
+static void focus_move(kn_dir_t dir)
+{
+    static kn_rect_t r[L_MAX_WIDGETS];
+    static int idx[L_MAX_WIDGETS];
+    int n, cur = -1;
+    if (!page_rects(r, idx, &n)) { focus_leave(); return; }
+    for (int k = 0; k < n; k++) if (idx[k] == s_focus) cur = k;
+    int k = keynav_move(r, n, cur, dir);
+    if (k >= 0) focus_set(idx[k]);
+}
+
+static void focus_tab(int d)
+{
+    static kn_rect_t r[L_MAX_WIDGETS];
+    static int idx[L_MAX_WIDGETS];
+    int n, cur = -1;
+    if (!page_rects(r, idx, &n)) { focus_leave(); return; }
+    if (n == 0) return;
+    for (int k = 0; k < n; k++) if (idx[k] == s_focus) cur = k;
+    focus_set(idx[cur < 0 ? 0 : ((cur + d) % n + n) % n]);
+}
+
+/* Enter or Space on the framed widget: what a tap does. */
+static void focus_activate(void)
+{
+    if (s_focus < 0) return;
+    lock();
+    bool ok = s_focus < g_layout->nwidgets && g_layout->gen == s_gen;
+    lwidget_t w = ok ? g_layout->wd[s_focus] : (lwidget_t){ 0 };
+    unlock();
+    if (!ok) { focus_leave(); return; }
+    wui_t *u = &s_w[s_focus];
+    if (w.type == WT_SLIDER) {
+        if (!s_edit) {   /* start sliding */
+            s_edit = true;
+            s_edit_v0 = lv_slider_get_value(u->main);
+        } else {         /* keep it: a press and a release, as a finger would send */
+            s_edit = false;
+            lv_obj_send_event(u->main, LV_EVENT_PRESSED, NULL);
+            lv_obj_send_event(u->main, LV_EVENT_RELEASED, NULL);
+        }
+        frame(s_focus, true);
+        return;
+    }
+    lv_obj_t *o = focus_target(&w, u);
+    lv_obj_send_event(o, LV_EVENT_PRESSED, NULL);
+    lv_obj_send_event(o, LV_EVENT_RELEASED, NULL);
+    lv_obj_send_event(o, LV_EVENT_CLICKED, NULL);   /* may change the page (goto) */
+}
+
+static void slide(int d)
+{
+    lv_obj_t *sl = s_w[s_focus].main;
+    int32_t v = lv_slider_get_value(sl) + d * SLIDER_STEP;
+    lv_slider_set_value(sl, v < 0 ? 0 : v > 1000 ? 1000 : v, LV_ANIM_OFF);
+    lv_obj_send_event(sl, LV_EVENT_VALUE_CHANGED, NULL);   /* the value label follows */
+}
+
+bool ui_key(uint32_t key)
+{
+    if (settings_ui_key(key)) return true;
+    lv_display_trigger_activity(NULL);
+    if (key == HK_F2) {
+        open_settings();
+        return true;
+    }
+    if (key == HK_PGDN || key == HK_PGUP) {   /* pages, in every mode */
+        if (s_edit) focus_leave();
+        step_page(key == HK_PGDN ? 1 : -1);
+        return true;
+    }
+    if (!s_focus_mode) {
+        switch (key) {
+        case HK_RIGHT: case HK_DOWN: step_page(1); return true;
+        case HK_LEFT: case HK_UP:    step_page(-1); return true;
+        case HK_ENTER: case ' ':     focus_enter(); return true;
+        default:                     return false;
+        }
+    }
+    if (s_edit) {
+        switch (key) {
+        case HK_RIGHT: case HK_UP:  slide(1); break;
+        case HK_LEFT: case HK_DOWN: slide(-1); break;
+        case HK_ENTER: case ' ':    focus_activate(); break;
+        case HK_ESC:                /* back to the old value, still framed */
+            lv_slider_set_value(s_w[s_focus].main, s_edit_v0, LV_ANIM_OFF);
+            lv_obj_send_event(s_w[s_focus].main, LV_EVENT_VALUE_CHANGED, NULL);
+            s_edit = false;
+            frame(s_focus, true);
+            break;
+        default: return false;
+        }
+        return true;
+    }
+    switch (key) {
+    case HK_RIGHT: focus_move(KN_RIGHT); break;
+    case HK_LEFT:  focus_move(KN_LEFT); break;
+    case HK_UP:    focus_move(KN_UP); break;
+    case HK_DOWN:  focus_move(KN_DOWN); break;
+    case HK_NEXT:  focus_tab(1); break;
+    case HK_PREV:  focus_tab(-1); break;
+    case HK_ENTER: case ' ': focus_activate(); break;
+    case HK_ESC:   focus_leave(); break;
+    default:       return false;
+    }
+    return true;
 }
 
 void ui_create(void)

@@ -30,7 +30,7 @@ if [ ! -f "$WORK/liblvgl.a" ]; then
 fi
 M=$ROOT/firmware/main
 gcc -O1 -Wno-cpp $DEFS -DLV_LVGL_H_INCLUDE_SIMPLE -I"$WORK/lvgl" -I"$HERE/stub" -I"$WORK/cJSON" -I"$M" \
-  "$HERE/sim.c" "$M/ui.c" "$M/settings_ui.c" "$M/sk_access.c" "$M/sk_url.c" "$M/layout.c" "$WORK/cJSON/cJSON.c" "$M"/fonts/*.c "$WORK/liblvgl.a" -lm -o "$WORK/sim"
+  "$HERE/sim.c" "$M/ui.c" "$M/settings_ui.c" "$M/keynav.c" "$M/sk_access.c" "$M/sk_url.c" "$M/layout.c" "$WORK/cJSON/cJSON.c" "$M"/fonts/*.c "$WORK/liblvgl.a" -lm -o "$WORK/sim"
 
 MDL=${2:-$ROOT/signalk-plugin/examples/default.mdl}
 node -e "const m=require('$ROOT/signalk-plugin/public/mdl.js');const fs=require('fs');

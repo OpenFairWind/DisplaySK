@@ -39,6 +39,7 @@ cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_acce
    ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o a && ./a     # Signal K access request
 cd host-test && cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o u && ./u   # server address
 cd host-test && cc -Wall -Wextra -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c -o k && ./k   # USB keyboard + mouse
+cd host-test && cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o n && ./n   # arrow-key navigation
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/
 ```

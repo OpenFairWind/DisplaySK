@@ -8,6 +8,7 @@ idf_component_register(
         "net.c"
         "ui.c"
         "settings_ui.c"
+        "keynav.c"
         "touch.c"
         "hid_touch_desc.c"
         "hid_boot.c"
