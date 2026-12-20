@@ -1241,7 +1241,7 @@
 
     box.replaceChildren(
       h('div', { class: 'row' }, h('h2', {}, 'Displays'), h('span', { class: 'spacer' }), h('button', { onclick: refreshStatus }, '⟳ Refresh')),
-      h('p', { class: 'muted' }, 'Every display has its own id: set in the firmware (menuconfig → Mast display → Display id), on the display (Settings → Server), or here with Rename while it is online. A display turns itself portrait or landscape to match its layout (▯ / ▭); choose "upside down" if the screen is mounted the other way round. New displays appear here automatically when they connect. Changes to names, layouts and auto-cycle are applied when you press Save; page, night and commands act immediately.'),
+      h('p', { class: 'muted' }, 'Every display has its own id: set in the firmware (menuconfig → Mast display → Display id), on the display (Settings → Display id), or here with Rename while it is online. A display turns itself portrait or landscape to match its layout (▯ / ▭); choose "upside down" if the screen is mounted the other way round. New displays appear here automatically when they connect. Changes to names, layouts and auto-cycle are applied when you press Save; page, night and commands act immediately.'),
       h('table', { class: 'grid' },
         h('thead', {}, h('tr', {}, ['', 'Id', 'Name', 'Layout', 'Mounted', 'Page (live)', 'Auto-cycle s', 'Firmware', ''].map(t => h('th', {}, t)))),
         h('tbody', {}, rows.length ? rows : [h('tr', {}, h('td', { colspan: 9, class: 'muted' }, 'No displays yet.'))])),

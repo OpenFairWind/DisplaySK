@@ -93,6 +93,7 @@ static void lock(void) { xSemaphoreTake(g_layout_mtx, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(g_layout_mtx); }
 
 bool sk_client_connected(void) { return s_connected; }
+const char *sk_client_fw_version(void) { return FW_VERSION; }
 sk_auth_t sk_client_auth(void) { return s_auth; }
 void sk_client_request_access(void) { s_ask_again = true; }
 
