@@ -1,6 +1,6 @@
 #!/bin/sh
 # Package a built player for a release (after its build.sh):
-#   package.sh <target> <arch> <out dir>      (arch: x86_64, arm64; ignored for macOS)
+#   package.sh <target> <arch> <out dir>      (arch: x86_64, arm64, armhf; ignored for macOS)
 #   target: linux | raspberry-pi-lite | raspberry-pi | windows | macos-arm64 | macos-intel
 # Linux targets -> displaysk-player-<target>-<arch>.tar.gz with <target>/ (binary in
 #   build/, install.sh, configs, README) and common/ (install-linux.sh, service, polkit
@@ -17,7 +17,9 @@ STAGE=$(mktemp -d)/$NAME
 mkdir -p "$STAGE"
 case "$TARGET" in
   linux|raspberry-pi-lite|raspberry-pi)
-    [ -x "$PLAYERS/$TARGET/build/displaysk-player" ] || { echo "no build: $PLAYERS/$TARGET/build/displaysk-player"; exit 1; }
+    BIN=$PLAYERS/$TARGET/build-$ARCH/displaysk-player        # cross or Docker build (build.sh --cross/--docker)
+    [ -x "$BIN" ] || BIN=$PLAYERS/$TARGET/build/displaysk-player
+    [ -x "$BIN" ] || { echo "no build: $BIN"; exit 1; }
     mkdir -p "$STAGE/common" "$STAGE/$TARGET/build"
     for f in install-linux.sh displaysk-player.service 50-displaysk-networkmanager.rules; do
       cp "$PLAYERS/common/$f" "$STAGE/common/"
@@ -25,7 +27,7 @@ case "$TARGET" in
     (cd "$PLAYERS/$TARGET" && for f in *; do
        case "$f" in build|build-*|build.sh) ;; *) cp -R "$f" "$STAGE/$TARGET/" ;; esac
      done)
-    cp "$PLAYERS/$TARGET/build/displaysk-player" "$STAGE/$TARGET/build/"
+    cp "$BIN" "$STAGE/$TARGET/build/"
     (cd "$(dirname "$STAGE")" && tar -czf "$OUT/$NAME.tar.gz" "$NAME")
     echo "$OUT/$NAME.tar.gz" ;;
   windows)
