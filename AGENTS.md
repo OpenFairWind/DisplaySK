@@ -94,6 +94,14 @@ Pass `SK_PORT` if port 3000 is busy.
     A change that adds or alters a path, a JSON field, a setting or something on screen regenerates the
     figures and screenshots that show it and updates the schema that describes it; never leave an image
     showing a screen that no longer exists.
+13. **The DisplaySK Visual Editor stays aligned with the firmware.** The Signal K web app plugin
+    (`signalk-plugin/`: `index.js`, `public/`) and its documentation, schemas, figures and screenshots
+    (README.md, MDL.md, `docs/schemas/`, `docs/screenshots/` from `test-e2e/e2e.py`) must match the firmware's
+    features: a firmware feature that the editor configures or shows is done only when the editor offers it,
+    its e2e test covers it and its screenshots are regenerated.
+14. **The DisplaySK Remote stays aligned with the firmware.** The Signal K web app `signalk-remote/` and its
+    documentation, schemas, figures and screenshots (`signalk-remote/README.md`, `docs/schemas/signalk-paths.schema.json`,
+    `docs/screenshots/` from `test-e2e/e2e_remote.py`) must match the firmware's features in the same way.
 
 ## Verification status (short)
 
