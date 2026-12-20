@@ -98,11 +98,12 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
     { path: 'displays.mast.page', kind: 'number' },
     { path: 'notifications.mob', kind: 'object' },
     { path: 'design.length', kind: 'object' },
+    { path: 'providers.nmea.deltaRate', units: 'Hz', kind: 'number' },
     'navigation.speedOverGround'                       // duplicate, as a plain string
   ]
   const sug = mdl.suggest(entries)
   const by = Object.fromEntries(sug.map(w => [w.path, w]))
-  assert.ok(!by['navigation.position'] && !by['navigation.datetime'] && !by['displays.mast.page'] && !by['notifications.mob'] && !by['design.length'])
+  assert.ok(!by['navigation.position'] && !by['navigation.datetime'] && !by['displays.mast.page'] && !by['notifications.mob'] && !by['design.length'] && !by['providers.nmea.deltaRate'])
   assert.strictEqual(sug.filter(w => w.path === 'navigation.speedOverGround').length, 1)
   assert.deepStrictEqual(sug.slice(0, 2).map(w => w.path), ['navigation.speedOverGround', 'navigation.courseOverGroundTrue'], 'well-known paths first, in a fixed order')
   assert.deepStrictEqual([by['navigation.speedOverGround'].label, by['navigation.speedOverGround'].unit, by['navigation.speedOverGround'].dec], ['SOG', 'kn', 1])
@@ -110,37 +111,39 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.strictEqual(by['environment.current.setTrue'].unit, 'bearing')
   assert.strictEqual(by['steering.rudderAngle'].unit, 'angle')
   assert.deepStrictEqual([by['environment.water.temperature'].unit, by['propulsion.port.temperature'].unit, by['propulsion.port.temperature'].label], ['C', 'C', 'PORT TEMP'])
+  assert.deepStrictEqual([by['propulsion.port.revolutions'].label, by['propulsion.port.revolutions'].unit], ['PORT REV Hz', 'raw'], 'raw values name their unit')
   assert.deepStrictEqual([by['electrical.batteries.house.voltage'].label, by['electrical.batteries.house.voltage'].unit], ['HOUSE VOLTS', 'V'])
-  assert.deepStrictEqual(by['electrical.batteries.house.stateOfCharge'], { group: 'elec', path: 'electrical.batteries.house.stateOfCharge', type: 'bar', label: 'HOUSE SOC', unit: '%', dec: 0, min: 0, max: 100 })
-  assert.strictEqual(by['tanks.fuel.0.currentLevel'].label, 'FUEL 0 LEVEL')
+  assert.deepStrictEqual(by['electrical.batteries.house.stateOfCharge'], { group: 'batteries', inst: 'house', path: 'electrical.batteries.house.stateOfCharge', type: 'bar', label: 'HOUSE SOC', bare: 'SOC', unit: '%', dec: 0, min: 0, max: 100 })
+  assert.strictEqual(by['tanks.fuel.0.currentLevel'].label, 'FUEL', 'one fuel tank: no number')
   assert.strictEqual(by['electrical.switches.deck.state'].type, 'led')
-  assert.deepStrictEqual(mdl.groupsOf(sug).map(g => g.id), ['nav', 'wind', 'depth', 'steering', 'env', 'engine', 'elec', 'tanks'])
+  assert.deepStrictEqual(mdl.groupsOf(sug).map(g => g.id), ['nav', 'wind', 'depth', 'steering', 'batteries', 'tanks', 'engine', 'outside', 'elec'])
   for (const w of sug) assert.ok(w.label.length <= mdl.LIMITS.label, w.label)
 
   // portrait grid, 4 per page: compiles, one page per group, ids unique
   const g = mdl.generate(entries, { orientation: 'portrait', perPage: 4 })
   const c = mdl.compile(g.doc)
-  assert.deepStrictEqual(c.layout.pages.map(p => p.id), ['nav', 'wind', 'depth', 'steering', 'env', 'engine', 'elec', 'tanks'])
+  assert.deepStrictEqual(c.layout.pages.map(p => p.id), ['nav', 'wind', 'depth', 'steering', 'batteries', 'tanks', 'engine', 'outside', 'elec'])
   assert.deepStrictEqual(c.layout.pages.map(p => p.title).slice(0, 2), ['Navigation', 'Wind'])
-  assert.strictEqual(g.pages, 8); assert.strictEqual(g.widgets, 14); assert.deepStrictEqual(g.skipped, [])
-  assert.deepStrictEqual(g.doc.pages.map(p => p.layout.size), ['1x2', '1x2', '1x1', '1x1', '1x2', '1x2', '1x3', '1x1'], 'grid sized to the page')
+  assert.strictEqual(g.pages, 9); assert.strictEqual(g.widgets, 14); assert.deepStrictEqual(g.skipped, [])
+  assert.deepStrictEqual(g.doc.pages.map(p => p.layout.size), ['1x2', '1x2', '1x1', '1x1', '1x2', '1x1', '1x2', '1x2', '1x1'], 'grid sized to the page')
   const five = [1, 2, 3, 4, 5].map(i => ({ path: `electrical.batteries.b${i}.voltage`, units: 'V', kind: 'number' }))
   assert.deepStrictEqual(mdl.generate(five, { perPage: 8 }).doc.pages.map(p => p.layout.size), ['2x3'])
-  assert.deepStrictEqual(mdl.generate(five, { perPage: 4 }).doc.pages.map(p => p.layout.size), ['2x2', '1x1'])
+  assert.deepStrictEqual(mdl.generate(five, { perPage: 4 }).doc.pages.map(p => p.layout.size), ['2x3'], 'a single value left over joins the page before')
+  const six = [1, 2, 3, 4, 5, 6].map(i => ({ path: `electrical.batteries.b${i}.voltage`, units: 'V', kind: 'number' }))
+  assert.deepStrictEqual(mdl.generate(six, { perPage: 4 }).doc.pages.map(p => p.layout.size), ['2x2', '1x2'])
   assert.deepStrictEqual(mdl.generate(five, { perPage: 8, orientation: 'landscape' }).doc.pages.map(p => p.layout.size), ['3x2'])
   assert.deepStrictEqual(c.layout.pages[0].widgets.map(w => [w.id, w.unit]), [['sog', 'kn'], ['cog', 'bearing']])
   assert.deepStrictEqual(c.warnings, [])
   // round trip through MDL text
   assert.deepStrictEqual(mdl.compile(mdl.print(g.doc)).layout, c.layout)
-  // landscape stack, groups filter, 1 per page -> more pages per group
+  // landscape stack, groups filter, 1 per page -> more pages per group (a single value never joins a page of 1)
   const l = mdl.generate(entries, { orientation: 'landscape', style: 'stack', perPage: 1, groups: ['nav', 'wind'] })
   const lc = mdl.compile(l.doc).layout
   assert.deepStrictEqual([lc.w, lc.h], [1280, 720])
   assert.deepStrictEqual(lc.pages.map(p => [p.id, p.title]), [['nav', 'Navigation'], ['nav2', 'Navigation 2'], ['wind', 'Wind'], ['wind2', 'Wind 2']])
-  const six = mdl.generate(entries, { orientation: 'landscape', perPage: 6, groups: ['nav', 'wind', 'elec'] }).doc.pages
-  assert.deepStrictEqual(six.map(p => p.layout.size), ['2x1', '2x1', '3x1'])
+  const ls = mdl.generate(entries, { orientation: 'landscape', perPage: 6, groups: ['nav', 'wind', 'batteries'] }).doc.pages
+  assert.deepStrictEqual(ls.map(p => p.layout.size), ['2x1', '2x1', '2x1'])
   assert.deepStrictEqual(mdl.generate([{ path: 'navigation.headingTrue', units: 'rad', kind: 'null' }, { path: 'x.y', kind: 'null' }]).doc.pages[0].widgets.map(w => w.id), ['hdg'], 'null with a unit counts')
-  assert.strictEqual(mdl.suggest([{ path: 'providers.nmea.deltaRate', units: 'Hz', kind: 'number' }]).length, 0)
   // add pages to an existing layout: its pages and ids are kept, new ids do not clash
   const base = mdl.parse(EXAMPLE)
   const before = mdl.compile(base).layout
@@ -152,7 +155,7 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.strictEqual(base.pages.length, before.pages.length, 'the doc given as into is not changed')
   // limits: many paths -> at most 16 pages, 160 widgets, 128 paths; the rest is reported
   const many = []
-  for (let i = 0; i < 300; i++) many.push({ path: `electrical.batteries.b${i}.voltage`, units: 'V', kind: 'number' })
+  for (let i = 0; i < 300; i++) many.push({ path: `tanks.fuel.${i}.currentLevel`, units: 'ratio', kind: 'number' })
   const m = mdl.generate(many, { perPage: 8 })
   const mc = mdl.compile(m.doc)
   assert.strictEqual(mc.layout.pages.length, 16)
@@ -160,6 +163,76 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.strictEqual(m.skipped.length, 300 - 128)
   assert.strictEqual(mdl.generate([], {}).pages, 0)
   assert.strictEqual(mdl.generate(entries, { groups: [] }).pages, 0)
+}
+
+/* a boat with many sensors: housekeeping left out, instances on their own pages, the page budget */
+{
+  const v = (path, units, kind = 'number') => ({ path, units, kind })
+  const boat = [
+    v('navigation.speedOverGround', 'm/s'), v('navigation.headingTrue', 'rad'),
+    v('navigation.course.calcValues.distance', 'm'), v('navigation.course.calcValues.bearingTrue', 'rad'),
+    v('navigation.course.calcValues.timeToGo', 's', 'null'), v('navigation.course.calcValues.calcMethod', undefined, 'string'),
+    v('navigation.course.calcValues.previousPoint.distance'), v('navigation.distanceToShore'), v('navigation.shore.bearingTrue'),
+    v('environment.inside.saloon.temperature', 'K'), v('environment.inside.saloon.relativeHumidity', 'ratio'),
+    v('environment.inside.freezer.temperature', 'K'), v('environment.inside.freezer.battery', 'ratio'), v('environment.inside.freezer.linkQuality', 'ratio'),
+    v('environment.inside.refrigerator.temperature', 'K'), v('environment.inside.engineRoom.temperature', 'K'),
+    v('environment.outside.pressure', 'Pa'), v('environment.outside.battery', 'ratio'),
+    v('environment.rpi.cpu.temperature'), v('environment.rpi.uptime'),
+    v('environment.tide.heightNow', 'm'), v('environment.tide.timeHigh', 'RFC 3339 (UTC)', 'string'),
+    v('electrical.batteries.house.voltage', 'V'), v('electrical.batteries.house.current', 'A'), v('electrical.batteries.house.temperature', 'K'),
+    v('electrical.batteries.house.capacity.stateOfCharge', 'ratio'), v('electrical.batteries.house.capacity.remaining', 'J'),
+    v('electrical.batteries.house.capacity.timeRemaining', 's'),
+    v('electrical.batteries.bowThruster.voltage', 'V'), v('electrical.batteries.bowThruster.current', 'A'),
+    v('electrical.batteries.bowThruster.capacity.stateOfCharge', 'ratio'),
+    v('electrical.solar.deckStarboard.voltage', 'V'), v('electrical.solar.deckStarboard.current', 'A'), v('electrical.solar.deckStarboard.panelPower', 'W'),
+    v('electrical.solar.deckStarboard.yieldToday', 'J'), v('electrical.chargers.orion.inputVoltage'), v('electrical.chargers.orion.voltage', 'V'),
+    v('tanks.freshWater.0.currentLevel', 'ratio'), v('tanks.freshWater.1.currentLevel', 'ratio'), v('tanks.blackWater.0.currentLevel', 'ratio'),
+    v('steering.autopilot.engaged', undefined, 'boolean'), v('steering.autopilot.target')
+  ]
+  const sug = mdl.suggest(boat)
+  const by = Object.fromEntries(sug.map(w => [w.path, w]))
+  for (const p of ['environment.inside.freezer.battery', 'environment.inside.freezer.linkQuality', 'environment.outside.battery',
+    'environment.rpi.cpu.temperature', 'environment.rpi.uptime', 'electrical.batteries.house.capacity.remaining',
+    'electrical.solar.deckStarboard.yieldToday', 'electrical.chargers.orion.inputVoltage',
+    'navigation.course.calcValues.previousPoint.distance', 'navigation.course.calcValues.calcMethod', 'environment.tide.timeHigh']) {
+    assert.ok(!by[p], p + ' is left out')
+  }
+  const label = p => by[p].label
+  assert.strictEqual(label('environment.inside.refrigerator.temperature'), 'FRIDGE TEMP')
+  assert.strictEqual(label('environment.inside.engineRoom.temperature'), 'ENG ROOM TEMP', 'ENGINE ROOM TEMP is 16: shortened one word at a time')
+  assert.strictEqual(label('electrical.batteries.house.capacity.stateOfCharge'), 'HOUSE SOC', '"capacity" is structure, not a name')
+  assert.strictEqual(label('electrical.batteries.bowThruster.voltage'), 'BOW THR VOLTS')
+  assert.strictEqual(label('electrical.solar.deckStarboard.panelPower'), 'STBD POWER W', 'raw unit named, words shortened, then the first dropped')
+  assert.strictEqual(label('environment.outside.pressure'), 'BARO Pa')
+  assert.strictEqual(label('navigation.course.calcValues.distance'), 'DIST WPT')
+  assert.strictEqual(by['navigation.course.calcValues.timeToGo'].label, 'TTG s', 'no value yet, unit known: kept')
+  assert.deepStrictEqual([label('navigation.distanceToShore'), by['navigation.shore.bearingTrue'].unit], ['TO SHORE', 'bearing'], 'no meta: units from the path')
+  assert.deepStrictEqual(['tanks.freshWater.0.currentLevel', 'tanks.freshWater.1.currentLevel', 'tanks.blackWater.0.currentLevel'].map(label), ['FRESH WATER 1', 'FRESH WATER 2', 'BLACK WATER'])
+  assert.deepStrictEqual([label('steering.autopilot.engaged'), by['steering.autopilot.engaged'].type], ['AUTOPILOT', 'led'])
+  const labels = sug.map(w => w.label)
+  assert.strictEqual(new Set(labels).size, labels.length, 'no two widgets share a label: ' + labels)
+
+  const g = mdl.generate(boat, { perPage: 4 })
+  const titles = g.doc.pages.map(p => p.title)
+  assert.deepStrictEqual(titles, ['Navigation', 'Steering', 'Course', 'Bow thruster battery', 'House battery', 'Tanks',
+    'Outside', 'Tide', 'Under keel', 'Deck starboard solar', 'Charging', 'Cabin', 'Cabin 2'])
+  const house = g.doc.pages.find(p => p.title === 'House battery').widgets
+  assert.deepStrictEqual(house.map(w => w.attrs.label), ['SOC', 'VOLTS', 'AMPS', 'TEMP', 'TIME LEFT s'], 'one battery on one page (up to 8), ordered, without its name')
+  assert.strictEqual(g.doc.pages.find(p => p.title === 'Charging').widgets[0].attrs.label, 'ORION VOLTS', 'a small instance shares a page and keeps its name')
+  mdl.compile(g.doc)
+
+  // default groups: the most useful ones that fit in the 16 pages, Other never
+  const big = []
+  for (const b of ['house', 'starter', 'bow', 'stern', 'aux', 'spare', 'gen', 'lights', 'pumps', 'fridge', 'radio', 'nav', 'winch', 'davit', 'tender', 'spare2'])
+    for (const q of ['voltage', 'current', 'temperature']) big.push(v(`electrical.batteries.${b}.${q}`, q === 'voltage' ? 'V' : q === 'current' ? 'A' : 'K'))
+  const all = [...boat, ...big, v('sails.area.total', 'm2')]
+  const sa = mdl.suggest(all)
+  assert.ok(mdl.groupsOf(sa).some(g => g.id === 'other'))
+  const dg = mdl.defaultGroups(sa, { perPage: 4 })
+  assert.ok(!dg.includes('other') && dg.includes('nav') && !dg.includes('batteries'), dg)
+  const gd = mdl.generate(all, { perPage: 4, groups: dg })
+  assert.ok(gd.pages <= 16 && gd.skipped.length === 0, `${gd.pages} pages, ${gd.skipped.length} skipped`)
+  assert.deepStrictEqual(mdl.defaultGroups(sa, { perPage: 4, into: { pages: new Array(16).fill({}) } }), [], 'a full layout has no room')
 }
 
 /* --------------------------------------------------------------- plugin -- */

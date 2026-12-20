@@ -413,7 +413,8 @@
   }
 
   /* Generate from Signal K: pages and widgets from the paths the server has */
-  const genLast = { orientation: 'portrait', style: 'grid', per: 4, off: ['other'] }   // last choices
+  // last choices; on: the groups ticked at the last Generate (null: the ones that fit, see MDL.defaultGroups)
+  const genLast = { orientation: 'portrait', style: 'grid', per: 4, on: null }
   async function openGenerate () {
     await loadPaths()
     const box = $('generate')
@@ -429,7 +430,9 @@
       box.classList.remove('hidden')
       return
     }
-    const checks = groups.map(g => h('input', { type: 'checkbox', checked: !genLast.off.includes(g.id), 'data-group': g.id }))
+    const checks = groups.map(g => h('input', { type: 'checkbox', 'data-group': g.id }))
+    let touched = !!genLast.on                 // the user's own ticks are kept; defaults follow the settings
+    const tick = ids => checks.forEach((c, i) => { c.checked = ids.includes(groups[i].id) })
     const target = h('select', { id: 'generate-target' },
       h('option', { value: 'new' }, 'a new layout'),
       h('option', { value: 'add' }, `"${cur.name}" (add pages)`))
@@ -448,6 +451,7 @@
       into: target.value === 'add' ? cur.doc : null
     })
     const update = () => {
+      if (!touched) tick(MDL.defaultGroups(sug, { perPage: +per.value, into: target.value === 'add' ? cur.doc : null }))
       const adding = target.value === 'add'
       name.disabled = adding
       orient.disabled = adding
@@ -466,7 +470,7 @@
         const o = opts()
         const r = MDL.generate(S.pathInfo, o)
         if (!r.pages) return
-        Object.assign(genLast, { style: o.style, per: o.perPage, off: groups.filter((g, i) => !checks[i].checked).map(g => g.id) })
+        Object.assign(genLast, { style: o.style, per: o.perPage, on: touched ? o.groups : null })
         if (!o.into) genLast.orientation = o.orientation
         try { MDL.compile(r.doc) } catch (e) { return toast('Cannot generate: ' + e.message, 6000) }
         pushUndo()
@@ -487,10 +491,12 @@
         changed(true)
       }
     }, 'Generate')
-    for (const el of [target, orient, style, per, ...checks]) el.onchange = update
+    for (const el of [target, orient, style, per]) el.onchange = update
+    for (const c of checks) c.onchange = () => { touched = true; update() }
+    if (genLast.on) tick(genLast.on)
     box.replaceChildren(h('div', { class: 'dialog generate' },
       h('h2', {}, 'Generate from Signal K'),
-      h('p', { class: 'muted' }, `${sug.length} values on this server. One page per group, with a widget per value: units, decimals and labels chosen from the Signal K path and its units.`),
+      h('p', { class: 'muted' }, `${sug.length} values on this server. One page per group (a battery, solar panel, charger, engine or cabin gets a page of its own), with a widget per value: units, decimals and labels chosen from the Signal K path and its units. Ticked at first: the groups that fit on the display (16 pages), most useful first.`),
       h('div', { class: 'groups' }, groups.map((g, i) => h('label', { class: 'toggle' }, checks[i], ` ${g.title} `, h('span', { class: 'muted' }, `(${g.count})`)))),
       h('div', { class: 'form' },
         h('label', {}, 'Into'), target,
