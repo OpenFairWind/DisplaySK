@@ -200,7 +200,7 @@ Because scenes and pages are plain Signal K paths, Node-RED, KIP buttons or Wilh
 
 ### Multiple displays
 
-Every display runs the same firmware with its own **display id**, set in menuconfig (`mast`, `helm`, `cockpit`…). Each display:
+Every display runs the same firmware with its own **display id** (`mast`, `helm`, `cockpit`…). It comes from menuconfig, unless one was saved on the display: typed on its **Settings → Display id** screen, or given by **Rename** in the editor's Displays tab (see *Renaming a display* below). Each display:
 
 * uses its own `displays.<id>.*` paths,
 * keeps its own current page,
@@ -214,6 +214,14 @@ Every display runs the same firmware with its own **display id**, set in menucon
 | `displays.<id>.night` | ↔ (PUT) | Night palette (applies to all displays) |
 | `displays.<id>.command` | → display (PUT) | Nextion-style commands: `bsp.text="hi"; dpt.visible=0; page wind` |
 | `displays.<id>.event` | display → | Touch events `{display, page, id, event, value, time}`, re-published as deltas for Node-RED and others |
+| `displays.<id>.rename` | → display (PUT) | PUT a new id. The plugin sends `{to, seq}`; the display saves the id and reconnects under it. Cleared (`null`) once it announces itself with the new id. |
+
+#### Renaming a display
+
+* **On the display**: Settings → **Display id** (the button next to **Server**; the line beside it shows the id in use and where it comes from), type the id and press Save. **Firmware's** (or an empty field) goes back to the firmware's id. The id is saved in NVS (`disp_id`) and used instead of menuconfig's, also after a restart.
+* **From the editor**: Displays tab → **Rename** on an online display, or a PUT to `displays.<id>.rename`. The plugin moves the display's settings (layout, name, mounting, auto-cycle), its current page and its scene pages to the new id, and tells the display, which saves the id and reconnects. Only for displays that are online and whose firmware announces that it follows renames (`rename: true` in the announce); older firmware shows the button greyed out. The new id must not be used by another display.
+* Ids: `a-z`, `0-9` and `_`, up to 15 characters (capitals typed on the display become lower case); `announce`, `list`, `scene`, `scenes`, `activescene` and `all` are reserved.
+* The Signal K token stays valid: it does not depend on the id. Only the access request's name in the admin (`mast-display-<id>-…`) keeps the old id.
 
 ### REST API (used by the editor)
 
@@ -222,7 +230,7 @@ These routes are admin-only when security is on:
 * `GET /plugins/displaysk-editor/api/state`
 * `PUT …/api/config`
 * `POST …/api/compile`
-* `POST …/api/displays/<id>/page|night|command`
+* `POST …/api/displays/<id>/page|night|command|rename`
 
 Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on display `mast`.
 
@@ -308,8 +316,8 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
   * Mice are read with their report descriptor (many ignore the boot protocol); keyboards use the boot protocol, US layout. Tested with a Rapoo `24ae:1006` keyboard + mouse receiver, including keyboard-only use of the pages and Settings (Olimex + C6).
 * **Olimex ESP32-P4-PC USB**: its FE1.1s hub runs at high speed and ESP-IDF 5.5 has no transaction translator, so full- and low-speed devices behind it (touch controllers, keyboards, mice) are refused. The firmware runs the USB host at full speed on this board ("Touch: USB host at full speed", on by default for the Olimex boards). `CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100` (the default 30 ms was too short for the receiver above).
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
-* **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`). Give each display on the boat its own id.
-* **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*). **Landscape / Portrait** turns the Settings screen only, for a display whose pages are the other way round; the pages keep their own orientation, and the next opening starts in it again. The screen closes after 2 minutes without a touch or a key. Screenshots: `docs/settings/`.
+* **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`), or later on the display (Settings → Display id) or from the editor (Rename). Give each display on the boat its own id.
+* **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*); **Display id** sets the display id (see *Renaming a display*). Under the title, the firmware version and the board. **Landscape / Portrait** turns the Settings screen only, for a display whose pages are the other way round; the pages keep their own orientation, and the next opening starts in it again. The screen closes after 2 minutes without a touch or a key. Screenshots: `docs/settings/`.
 * **Signal K**: one WebSocket handles everything. The display announces itself (`displays.announce`), values come in as deltas, and events and page changes go out as PUTs.
   * **Security on**: the display asks for access itself (a Signal K device access request) and shows "APPROVE THIS DISPLAY IN SIGNAL K ADMIN". In the admin, go to **Security → Access Requests** and approve "Mast display …" with **Read/Write**. The display keeps the token in NVS. If the token is later removed or expires, it asks again. If access is denied or read-only, Settings offers **Request Signal K access again**.
   * A token set in menuconfig (`MAST_SK_TOKEN`) is used instead, and then the display never asks.

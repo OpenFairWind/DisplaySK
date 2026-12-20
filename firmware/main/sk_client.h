@@ -14,6 +14,7 @@ void sk_client_init(void);    /* allocate g_layout (PSRAM) + mutex, load the def
 void sk_client_start(void);   /* connect to Signal K */
 void sk_client_set_panel(int w, int h);   /* native panel size, sent in the announce */
 bool sk_client_connected(void);
+const char *sk_client_fw_version(void);   /* the version sent in the announce */
 
 /* Page changed on the display (swipe, goto, button): tell Signal K. */
 void sk_client_set_page(int index);
@@ -53,3 +54,14 @@ void sk_client_server(sk_server_t *out);
    reconnects in the background: safe from the LVGL task. SKU_EMPTY is a success
    here; any other error leaves everything as it was. */
 sku_err_t sk_client_set_server(const char *text);
+
+/* The display id: one saved on the display (NVS "disp_id", set on the Settings
+   screen or by a rename from the editor) overrides the menuconfig
+   MAST_DISPLAY_ID. *saved tells which one is in use. */
+void sk_client_display_id(char *out, size_t n, bool *saved);
+/* Set the id (checked as sk_url_display_id); an empty text goes back to the
+   firmware's id. Saved, then the client reconnects under the new
+   displays.<id>.* paths in the background: safe from any task. The stored
+   Signal K token is kept: it is not tied to the id. SKI_EMPTY is a success
+   here; any other error leaves everything as it was. */
+ski_err_t sk_client_set_display_id(const char *text);

@@ -81,7 +81,7 @@ Use `--config FILE` to read a different file.
 
 | Setting | Board equivalent | Meaning |
 |---|---|---|
-| `id` | `MAST_DISPLAY_ID` | display id, `^[a-z0-9_]{1,15}$`; default: from the host name |
+| `id` | `MAST_DISPLAY_ID` | display id, `^[a-z0-9_]{1,15}$`; default: from the host name. It also names the data folder. An id set later on the Settings screen or by Rename in the editor is saved in that folder and used instead (the start-up line still shows this one) |
 | `server` (`host[:port]`), `token` | `MAST_SK_HOST/PORT`, `MAST_SK_TOKEN` | a fixed server and token; default: the Settings screen, then mDNS, then the device access request |
 | `rotation-offset` | `MAST_ROTATION_OFFSET` | for panels whose native orientation is portrait |
 | `touch-swap-xy`, `touch-invert-x`, `touch-invert-y` | the same | touchscreen mapping (`/dev/input`) |

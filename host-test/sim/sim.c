@@ -39,6 +39,22 @@ sku_err_t sk_client_set_server(const char *text)
     else { sim_srv.src = SK_SRC_SEARCHING; sim_srv.host[0] = 0; sim_srv.port = 0; }
     return e;
 }
+/* Display id: the firmware's ("sim") until one is saved on the Settings screen. */
+static char sim_id[SKU_ID_MAX] = "sim";
+static bool sim_id_saved;
+static int nid;
+void sk_client_display_id(char *out, size_t n, bool *saved) { snprintf(out, n, "%s", sim_id); if (saved) *saved = sim_id_saved; }
+ski_err_t sk_client_set_display_id(const char *text)
+{
+    char id[SKU_ID_MAX];
+    ski_err_t e = sk_url_display_id(text, id, sizeof id);
+    if (e != SKI_OK && e != SKI_EMPTY) return e;
+    nid++;
+    sim_id_saved = e == SKI_OK;
+    snprintf(sim_id, sizeof sim_id, "%s", sim_id_saved ? id : "sim");
+    return e;
+}
+const char *sk_client_fw_version(void) { return "9.9.9"; }
 static int last_page_sent = -1;
 void sk_client_set_page(int i) { g_layout->current = i; last_page_sent = i; }
 void sk_client_page_step(int d) { (void)d; }
@@ -186,6 +202,17 @@ static void tap_text(const char *txt)
     lv_area_t a;
     lv_obj_get_coords(o, &a);
     tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80);
+}
+/* the visible text field whose placeholder contains txt */
+static lv_obj_t *find_ta(lv_obj_t *o, const char *txt)
+{
+    if (lv_obj_is_hidden(o)) return NULL;
+    if (lv_obj_check_type(o, &lv_textarea_class) && strstr(lv_textarea_get_placeholder_text(o), txt)) return o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *r = find_ta(lv_obj_get_child(o, i), txt);
+        if (r) return r;
+    }
+    return NULL;
 }
 static lv_obj_t *find_type(lv_obj_t *o, const lv_obj_class_t *cls)
 {
@@ -561,6 +588,47 @@ int main(int argc, char **argv)
         run(600);
     }
 
+    printf("settings: display id on its own row: bad and reserved ids refused, one saved, then the firmware's again\n");
+    assert(find_text(lv_screen_active(), "Display id: sim (firmware setting)"));
+    assert(find_text(lv_screen_active(), "Firmware 9.9.9 - simulator"));
+    assert(!find_text(lv_screen_active(), "Server: 192.168.1.113:3000 (found by mDNS)\nDisplay"));   /* not in the Signal K lines */
+    tap_text(LV_SYMBOL_EDIT " Server");
+    assert(!find_ta(lv_screen_active(), "Display id"));   /* the server view has no id field */
+    tap_text(LV_SYMBOL_LEFT " Back");
+    tap_text(LV_SYMBOL_EDIT " Display id");
+    {
+        lv_obj_t *ita = find_ta(lv_screen_active(), "Display id");
+        lv_obj_t *skb = NULL;
+        lv_obj_t *scr = lv_screen_active();
+        for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) {
+            lv_obj_t *v = lv_obj_get_child(scr, i);
+            if (!lv_obj_is_hidden(v)) skb = find_type(v, &lv_keyboard_class);
+        }
+        assert(ita && skb && lv_keyboard_get_textarea(skb) == ita);
+        assert(!strcmp(lv_textarea_get_text(ita), "sim"));   /* the id in use, to edit */
+        int i0 = nid, n0 = nserver;
+        lv_textarea_set_text(ita, "my helm");
+        tap_text("Save");
+        assert(nid == i0 && find_text(lv_screen_active(), "Use only a-z"));
+        lv_textarea_set_text(ita, "announce");
+        run(100);
+        assert(!find_text(lv_screen_active(), "Use only a-z"));   /* typing clears the message */
+        lv_obj_send_event(skb, LV_EVENT_READY, NULL);             /* Enter saves */
+        assert(nid == i0 && find_text(lv_screen_active(), "Reserved id"));
+        lv_textarea_set_text(ita, "Helm_2");
+        tap_text("Save");
+        assert(nid == i0 + 1 && sim_id_saved && !strcmp(sim_id, "helm_2") && nserver == n0);
+        run(600);
+        assert(find_text(lv_screen_active(), "Display id: helm_2 (set here)"));
+        tap_text(LV_SYMBOL_EDIT " Display id");
+        assert(!strcmp(lv_textarea_get_text(ita), "helm_2"));
+        run(100); save("settings_display_id.ppm");
+        tap_text(LV_SYMBOL_REFRESH " Firmware's");
+        assert(nid == i0 + 2 && !sim_id_saved && !strcmp(sim_id, "sim"));
+        run(600);
+        assert(find_text(lv_screen_active(), "Display id: sim (firmware setting)"));
+    }
+
     printf("settings: a new layout arrives while they are open, then Close\n");
     g_layout->gen++;
     run(300);
@@ -744,9 +812,9 @@ int main(int argc, char **argv)
         {   /* the whole view fits in landscape */
             lv_area_t a;
             lv_obj_get_coords(find_text(lv_screen_active(), "Other network"), &a);
+            save("settings_turned.ppm");
             assert(a.y2 < LH && a.x2 < LW);
         }
-        save("settings_turned.ppm");
         assert(ui_key(' ') && LW == 720 && LH == 1280); /* and back */
         assert(ui_key(' ') && LW == 1280);
         assert(lv_display_get_rotation(disp) == LV_DISPLAY_ROTATION_0);
@@ -827,6 +895,22 @@ int main(int argc, char **argv)
         tap_title(80);
         assert(settings_ui_is_open());
         run(1800); save("settings_land.ppm");
+        tap_text(LV_SYMBOL_EDIT " Display id");   /* the id view fits above the keyboard */
+        {
+            lv_obj_t *ita = find_ta(lv_screen_active(), "Display id");
+            lv_obj_t *kb = NULL;
+            lv_obj_t *scr = lv_screen_active();
+            for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++)
+                if (!lv_obj_is_hidden(lv_obj_get_child(scr, i))) kb = find_type(lv_obj_get_child(scr, i), &lv_keyboard_class);
+            assert(ita && kb);
+            lv_obj_update_layout(scr);
+            lv_area_t a, k;
+            lv_obj_get_coords(ita, &a);
+            lv_obj_get_coords(kb, &k);
+            assert(a.y2 < k.y1 && k.y2 <= LH && k.y2 - k.y1 > 250);
+            run(100); save("settings_land_id.ppm");
+            tap_text(LV_SYMBOL_LEFT " Back");
+        }
         tap_text("Other network");
         assert(find_text(lv_screen_active(), "Other network"));
         lv_obj_t *kb2 = find_type(lv_screen_active(), &lv_keyboard_class);

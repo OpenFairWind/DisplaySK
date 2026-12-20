@@ -8,6 +8,8 @@
  *  server view   the Signal K server typed by hand (host:port or ws://...),
  *                for networks where mDNS does not find it; "Automatic" goes
  *                back to mDNS
+ *  id view       the display id (displays.<id>.*) typed by hand; "Firmware's"
+ *                goes back to the one built in (menuconfig)
  *
  * Keyboard (no touch needed): the arrows move a frame between the buttons and
  * text fields (Left/Right move the cursor inside a text field), Enter or Space
@@ -36,12 +38,15 @@
 #include "sdkconfig.h"
 #endif
 #endif
-#ifndef CONFIG_MAST_DISPLAY_ID
-#define CONFIG_MAST_DISPLAY_ID "sim"
-#endif
 /* where a fixed server (MAST_SK_HOST) comes from; the players read it from their config */
 #ifndef MAST_FIXED_SERVER_TEXT
 #define MAST_FIXED_SERVER_TEXT "firmware setting"
+#endif
+/* the board, next to the firmware version */
+#ifdef CONFIG_MAST_BOARD_NAME
+#define MAST_BOARD_TEXT CONFIG_MAST_BOARD_NAME
+#else
+#define MAST_BOARD_TEXT "simulator"
 #endif
 /* as in ui.c apply_rotation(): panels whose native orientation is portrait */
 #ifndef CONFIG_MAST_ROTATION_OFFSET
@@ -64,6 +69,7 @@ static lv_obj_t *s_nets_row;   /* "Networks" + Scan; hidden with the list when t
 static lv_obj_t *s_srv_btn;    /* where the frame starts when there is no Wi-Fi list */
 static lv_obj_t *s_conn_title, *s_ssid_ta, *s_pass_ta, *s_show, *s_msg, *s_kb;
 static lv_obj_t *s_srv_view, *s_srv_ta, *s_srv_msg, *s_srv_kb;
+static lv_obj_t *s_id_view, *s_id_ta, *s_id_msg, *s_id_kb, *s_id_lbl, *s_fw_lbl;
 static lv_timer_t *s_timer;
 static net_ap_t s_aps[MAX_APS];
 static bool s_scanning;
@@ -120,6 +126,18 @@ static lv_obj_t *mk_row(lv_obj_t *parent)
     return r;
 }
 
+/* a column of labels that takes the free width of its row */
+static lv_obj_t *mk_col(lv_obj_t *parent)
+{
+    lv_obj_t *col = lv_obj_create(parent);
+    lv_obj_remove_style_all(col);
+    lv_obj_set_height(col, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollable(col, false);
+    return col;
+}
+
 static lv_obj_t *mk_view(lv_obj_t *parent, int pad)
 {
     lv_obj_t *v = lv_obj_create(parent);
@@ -172,7 +190,8 @@ static void focus_set(lv_obj_t *o)
     lv_obj_set_style_outline_opa(o, LV_OPA_COVER, 0);
     if (lv_obj_check_type(o, &lv_textarea_class)) {
         /* the on-screen keyboard and the typed keys go to it */
-        lv_obj_t *kb = lv_obj_get_parent(o) == s_srv_view ? s_srv_kb : s_kb;
+        lv_obj_t *p = lv_obj_get_parent(o);
+        lv_obj_t *kb = p == s_srv_view ? s_srv_kb : p == s_id_view ? s_id_kb : s_kb;
         lv_obj_t *old = lv_keyboard_get_textarea(kb);
         if (old && old != o) lv_obj_remove_state(old, LV_STATE_FOCUSED);
         lv_obj_add_state(o, LV_STATE_FOCUSED);
@@ -200,7 +219,8 @@ static int collect(lv_obj_t *o, lv_obj_t **out, int n)
 
 static lv_obj_t *cur_view(void)
 {
-    return !lv_obj_is_hidden(s_conn_view) ? s_conn_view : !lv_obj_is_hidden(s_srv_view) ? s_srv_view : s_list_view;
+    return !lv_obj_is_hidden(s_conn_view) ? s_conn_view : !lv_obj_is_hidden(s_srv_view) ? s_srv_view
+         : !lv_obj_is_hidden(s_id_view) ? s_id_view : s_list_view;
 }
 
 /* Where the frame starts in a view: the text field to type in, else the first
@@ -211,6 +231,7 @@ static lv_obj_t *focus_default(void)
     lv_obj_t *v = cur_view();
     if (v == s_conn_view) return !lv_obj_is_hidden(s_ssid_ta) ? s_ssid_ta : s_pass_ta;
     if (v == s_srv_view) return s_srv_ta;
+    if (v == s_id_view) return s_id_ta;
     for (uint32_t i = 0; !lv_obj_is_hidden(s_list) && i < lv_obj_get_child_count(s_list); i++) {
         lv_obj_t *ch = lv_obj_get_child(s_list, i);
         if (lv_obj_check_type(ch, &lv_button_class)) return ch;
@@ -334,10 +355,15 @@ static void update_status(void)
     case SK_SRC_MANUAL:     snprintf(where, sizeof where, "%s:%d (set here)", srv.host, srv.port); break;
     case SK_SRC_MENUCONFIG: snprintf(where, sizeof where, "%s:%d (%s)", srv.host, srv.port, MAST_FIXED_SERVER_TEXT); break;
     }
-    snprintf(t, sizeof t, "Signal K: %s%s%s\nServer: %s\nDisplay id: %s",
-             sk_client_connected() ? "connected" : "not connected", at[0] ? " - " : "", at, where,
-             CONFIG_MAST_DISPLAY_ID);
+    char id[SKU_ID_MAX];
+    bool id_saved;
+    sk_client_display_id(id, sizeof id, &id_saved);
+    snprintf(t, sizeof t, "Signal K: %s%s%s\nServer: %s",
+             sk_client_connected() ? "connected" : "not connected", at[0] ? " - " : "", at, where);
     set_text_if(s_sk_lbl, t);
+    snprintf(t, sizeof t, "Display id: %s (%s)", id, id_saved ? "set here" : MAST_FIXED_SERVER_TEXT);
+    set_text_if(s_id_lbl, t);
+    lv_obj_set_style_text_color(s_id_lbl, lv_obj_get_style_text_color(s_sk_lbl, 0), 0);
     bool sk_bad = auth == SK_AUTH_PENDING || auth == SK_AUTH_DENIED || auth == SK_AUTH_READONLY || auth == SK_AUTH_REFUSED;
     lv_obj_set_style_text_color(s_sk_lbl, c(sk_bad ? C.bad : auth == SK_AUTH_GRANTED ? C.good : C.dim), 0);
     lv_obj_set_hidden(s_access_btn, !(auth == SK_AUTH_DENIED || auth == SK_AUTH_READONLY));
@@ -421,6 +447,7 @@ static void show_list(void)
 {
     lv_obj_set_hidden(s_conn_view, true);
     lv_obj_set_hidden(s_srv_view, true);
+    lv_obj_set_hidden(s_id_view, true);
     lv_obj_set_hidden(s_list_view, false);
     lv_textarea_set_text(s_pass_ta, "");   /* do not keep the password around */
     update_status();
@@ -503,6 +530,33 @@ static void save_server(const char *text)
     show_list();
 }
 
+/* ----------------------------------------------------------- id view -- */
+
+static void open_id(void)
+{
+    char id[SKU_ID_MAX];
+    bool saved;
+    sk_client_display_id(id, sizeof id, &saved);
+    lv_textarea_set_text(s_id_ta, id);   /* the one in use, to edit */
+    lv_label_set_text(s_id_msg, "");
+    lv_keyboard_set_textarea(s_id_kb, s_id_ta);
+    lv_obj_add_state(s_id_ta, LV_STATE_FOCUSED);
+    lv_obj_set_hidden(s_list_view, true);
+    lv_obj_set_hidden(s_id_view, false);
+    focus_view_changed();
+}
+
+/* Saves it and reconnects under the new id; empty goes back to the firmware's. */
+static void save_id(const char *text)
+{
+    ski_err_t e = sk_client_set_display_id(text);
+    if (e != SKI_OK && e != SKI_EMPTY) {
+        lv_label_set_text(s_id_msg, sk_url_id_error_text(e));
+        return;
+    }
+    show_list();
+}
+
 /* ------------------------------------------------------------- events -- */
 
 static void close_settings(void)
@@ -539,6 +593,18 @@ static void srv_kb_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_READY) save_server(lv_textarea_get_text(s_srv_ta));
+    else if (code == LV_EVENT_CANCEL) show_list();
+}
+
+static void id_cb(lv_event_t *e) { (void)e; open_id(); }
+static void id_save_cb(lv_event_t *e) { (void)e; save_id(lv_textarea_get_text(s_id_ta)); }
+static void id_fw_cb(lv_event_t *e) { (void)e; save_id(""); }
+static void id_ta_cb(lv_event_t *e) { (void)e; lv_label_set_text(s_id_msg, ""); }
+
+static void id_kb_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_READY) save_id(lv_textarea_get_text(s_id_ta));
     else if (code == LV_EVENT_CANCEL) show_list();
 }
 
@@ -644,9 +710,17 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_obj_t *r = mk_row(s_list_view);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW_WRAP);   /* portrait: the buttons go under the title */
     lv_obj_set_style_pad_row(r, 12, 0);
-    lv_obj_t *title = mk_label(r, &lv_font_montserrat_40, C.fg, "Settings");
-    lv_obj_set_flex_grow(title, 1);
+    lv_obj_t *title = mk_col(r);                     /* "Settings" and the firmware version under it */
     lv_obj_set_style_min_width(title, 200, 0);        /* a growing item gets no width of its own */
+    mk_label(title, &lv_font_montserrat_40, C.fg, "Settings");
+    s_fw_lbl = mk_label(title, &lv_font_montserrat_20, C.dim, "");
+    lv_obj_set_width(s_fw_lbl, lv_pct(100));
+    lv_label_set_long_mode(s_fw_lbl, LV_LABEL_LONG_MODE_WRAP);   /* portrait: under the title, on two lines */
+    {
+        char fw[64];
+        snprintf(fw, sizeof fw, "Firmware %s - %s", sk_client_fw_version(), MAST_BOARD_TEXT);
+        lv_label_set_text(s_fw_lbl, fw);
+    }
     /* in the header, so that they never take height from the list */
     lv_obj_t *btns = mk_row(r);
     lv_obj_set_width(btns, LV_SIZE_CONTENT);
@@ -658,10 +732,17 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_label_set_long_mode(s_wifi_lbl, LV_LABEL_LONG_MODE_WRAP);
     s_eth_lbl = mk_label(s_list_view, &lv_font_montserrat_20, C.dim, "");
     r = mk_row(s_list_view);
-    s_sk_lbl = mk_label(r, &lv_font_montserrat_20, C.dim, "");
-    lv_obj_set_flex_grow(s_sk_lbl, 1);
-    lv_label_set_long_mode(s_sk_lbl, LV_LABEL_LONG_MODE_WRAP);
+    {   /* Signal K and display id lines, with their buttons beside them */
+        lv_obj_t *col = mk_col(r);
+        s_sk_lbl = mk_label(col, &lv_font_montserrat_20, C.dim, "");
+        lv_obj_set_width(s_sk_lbl, lv_pct(100));
+        lv_label_set_long_mode(s_sk_lbl, LV_LABEL_LONG_MODE_WRAP);
+        s_id_lbl = mk_label(col, &lv_font_montserrat_20, C.dim, "");
+        lv_obj_set_width(s_id_lbl, lv_pct(100));
+        lv_label_set_long_mode(s_id_lbl, LV_LABEL_LONG_MODE_WRAP);
+    }
     s_srv_btn = mk_btn(r, LV_SYMBOL_EDIT " Server", server_cb, NULL);
+    mk_btn(r, LV_SYMBOL_EDIT " Display id", id_cb, NULL);
     s_access_btn = mk_btn(s_list_view, LV_SYMBOL_REFRESH " Request Signal K access again", access_cb, NULL);
     lv_obj_set_hidden(s_access_btn, true);
     s_nets_row = r = mk_row(s_list_view);
@@ -741,6 +822,33 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_obj_add_event_cb(s_srv_kb, srv_kb_cb, LV_EVENT_ALL, NULL);
     lv_obj_set_hidden(s_srv_view, true);
 
+    /* display id view */
+    s_id_view = mk_view(s_scr, 16);
+    r = mk_row(s_id_view);
+    mk_btn(r, LV_SYMBOL_LEFT " Back", back_cb, NULL);
+    st = mk_label(r, &lv_font_montserrat_28, C.fg, "Display id");
+    lv_obj_set_flex_grow(st, 1);
+    lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_DOTS);
+    mk_btn(r, LV_SYMBOL_OK " Save", id_save_cb, NULL);
+    s_id_ta = mk_textarea(s_id_view, "Display id, e.g. helm", SKU_ID_MAX - 1);
+    lv_obj_add_event_cb(s_id_ta, id_ta_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    r = mk_row(s_id_view);
+    hint = mk_label(r, &lv_font_montserrat_20, C.dim,
+                    "a-z, 0-9 and _, up to 15. The editor assigns layouts by this id. Firmware's: back to the " MAST_FIXED_SERVER_TEXT ".");
+    lv_obj_set_flex_grow(hint, 1);
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+    mk_btn(r, LV_SYMBOL_REFRESH " Firmware's", id_fw_cb, NULL);
+    s_id_msg = mk_label(s_id_view, &lv_font_montserrat_20, C.bad, "");
+    s_id_kb = lv_keyboard_create(s_id_view);
+    lv_obj_set_width(s_id_kb, lv_pct(100));
+    lv_obj_set_flex_grow(s_id_kb, 1);
+    lv_obj_set_style_text_font(s_id_kb, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_bg_color(s_id_kb, c(C.bg), 0);
+    lv_obj_set_style_bg_color(s_id_kb, c(C.panel), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(s_id_kb, c(C.fg), LV_PART_ITEMS);
+    lv_obj_add_event_cb(s_id_kb, id_kb_cb, LV_EVENT_ALL, NULL);
+    lv_obj_set_hidden(s_id_view, true);
+
     s_timer = lv_timer_create(tick_cb, 500, NULL);
     lv_screen_load(s_scr);
     update_rot_btn();
@@ -771,7 +879,8 @@ bool settings_ui_key(uint32_t key)
     }
     if (s_focus && !shown(s_focus)) focus_set(NULL);   /* hidden meanwhile (Scan while scanning ...) */
     lv_obj_t *kb = !lv_obj_is_hidden(s_conn_view) ? s_kb
-                 : !lv_obj_is_hidden(s_srv_view) ? s_srv_kb : NULL;
+                 : !lv_obj_is_hidden(s_srv_view) ? s_srv_kb
+                 : !lv_obj_is_hidden(s_id_view) ? s_id_kb : NULL;
     if (key == HK_ESC) {
         if (kb) lv_obj_send_event(kb, LV_EVENT_CANCEL, NULL);   /* back to the list */
         else close_settings();

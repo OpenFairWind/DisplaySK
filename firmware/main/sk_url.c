@@ -1,4 +1,4 @@
-/* Signal K server address typed by the user: see sk_url.h. */
+/* Signal K server address and display id typed by the user: see sk_url.h. */
 #include "sk_url.h"
 
 #include <ctype.h>
@@ -84,6 +84,42 @@ const char *sk_url_error_text(sku_err_t e)
     case SKU_HOST:     return "Not a valid host name or IP address";
     case SKU_PORT:     return "The port is a number from 1 to 65535";
     case SKU_TOO_LONG: return "Too long";
+    }
+    return "";
+}
+
+ski_err_t sk_url_display_id(const char *in, char *out, size_t n)
+{
+    static const char *const reserved[] = { "announce", "list", "scene", "scenes", "activescene", "all" };
+    if (n) out[0] = 0;
+    if (!in) return SKI_EMPTY;
+    while (isspace((unsigned char)*in)) in++;
+    size_t l = strlen(in);
+    while (l && isspace((unsigned char)in[l - 1])) l--;
+    if (l == 0) return SKI_EMPTY;
+    if (l >= SKU_ID_MAX || l >= n) return SKI_TOO_LONG;
+    char id[SKU_ID_MAX];
+    for (size_t i = 0; i < l; i++) {
+        unsigned char ch = (unsigned char)tolower((unsigned char)in[i]);
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_')) return SKI_CHARS;
+        id[i] = (char)ch;
+    }
+    id[l] = 0;
+    for (size_t i = 0; i < sizeof reserved / sizeof reserved[0]; i++) {
+        if (!strcmp(id, reserved[i])) return SKI_RESERVED;
+    }
+    memcpy(out, id, l + 1);
+    return SKI_OK;
+}
+
+const char *sk_url_id_error_text(ski_err_t e)
+{
+    switch (e) {
+    case SKI_OK:       return "";
+    case SKI_EMPTY:    return "No id: the firmware's own id is used";
+    case SKI_CHARS:    return "Use only a-z, 0-9 and _";
+    case SKI_TOO_LONG: return "At most 15 characters";
+    case SKI_RESERVED: return "Reserved id: choose another one";
     }
     return "";
 }
