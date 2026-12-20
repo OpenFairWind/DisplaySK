@@ -3,7 +3,7 @@
 This player turns a Pi into a DisplaySK display that works like the ESP32-P4 board:
 
 * the same pages, swipes and touch events
-* the same Settings screen, opened by a tap on the page title, a 3 s hold or F2: Wi-Fi scan and join, the Signal K server, access status
+* the same Settings screen, opened by a tap on the page title, a 3 s hold or F2: firmware version, Wi-Fi scan and join, the Signal K server, the display id (also renamable from the editor), access status
 * the same keyboard use
 
 The player draws straight on the HDMI output (DRM/KMS). It reads touchscreens,

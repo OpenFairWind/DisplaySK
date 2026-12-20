@@ -132,6 +132,7 @@ off, sample NMEA data, this repository's plugin):
 * **macOS Intel**: the x86_64 build (bundled SDL) runs under Rosetta. Same announce, layout and snapshot.
 * **Linux arm64** (Debian bookworm container, the Pi build): the same through SDL. With the fake `nmcli`, the Settings screen goes through the whole Wi-Fi flow: scan list (duplicates merged, hidden networks left out, escaped `:`), password typed on the keyboard, a wrong password shown as "wrong password?", the right one joins and Forget appears. The exact `nmcli` calls were checked.
 * **Windows x86_64** (MinGW build, run under Wine 8 in an amd64 container): announce, layout, Settings, data folder.
+* **Display id** (2026-12-20, signalk-server 2.38.0 with this repository's plugin, SDL dummy driver): on macOS arm64, macOS Intel (Rosetta), Windows (Wine), Linux x86_64 and the Raspberry Pi build (arm64, Docker), the same scripted run: Rename from the editor's REST route while the player runs (`display id: x -> x_2 (saved on this display)`, reconnected), the saved id used at the next start, Settings → Display id → **Firmware's** back to `--id`; the Settings header shows `Firmware 0.4.0 - <target>`. The Raspberry Pi Lite builds (arm64, and armhf under `qemu-arm`) have no SDL back-end and start Signal K only with a screen: they were checked to read a saved id at start.
 
 Not tested, because no hardware is available here and Docker has no vkms,
 framebuffer or uinput:

@@ -10,7 +10,7 @@ brew install cmake ninja      # with the Xcode command line tools
 
 * The app has SDL linked in and runs on macOS 11 or later without Homebrew. It has an ad-hoc signature only, so on another Mac you need to remove the quarantine flag first: `xattr -dr com.apple.quarantine "DisplaySK Player.app"`.
 * On the first run, macOS asks for access to the local network (Signal K, mDNS): allow it.
-* Settings live in `~/Library/Application Support/DisplaySK/player.conf`. The token and the server chosen on the Settings screen are kept per display id in the same folder.
+* Settings live in `~/Library/Application Support/DisplaySK/player.conf`. The token, the server chosen on the Settings screen and a display id set there (or by Rename in the editor) are kept per display id in the same folder: a saved id is used instead of `--id` until **Firmware's** on Settings → Display id.
 * To start it at login, add the app in System Settings → General → Login Items. To have it restarted if it stops, use the LaunchAgent instead: `cp ../common/org.openfairwind.displaysk.player.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/org.openfairwind.displaysk.player.plist` (edit the path in it first).
 * `turn-window = yes` (the default) opens a portrait window for a portrait layout. F11 toggles full screen, ⌘Q quits.
 * macOS manages Wi-Fi, so the Settings screen shows the address only.
