@@ -13,6 +13,10 @@ Pi 4 and Pi 5 have two micro-HDMI outputs, and you can run the player in one of 
 
 ## Install
 
+**Ready-built (64-bit Raspberry Pi OS):** download `displaysk-player-raspberry-pi-arm64.tar.gz` from the [releases](https://github.com/OpenFairWind/DisplaySK/releases), unpack it, `cd displaysk-player-raspberry-pi-arm64/raspberry-pi` and run `install.sh` as below (skip `./build.sh`). You still need `libsdl2-2.0-0` (`sudo apt install libsdl2-2.0-0`; the desktop image has it).
+
+**From source:**
+
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config libdrm-dev libsdl2-dev git
 git clone https://github.com/OpenFairWind/DisplaySK.git && cd DisplaySK/players/raspberry-pi

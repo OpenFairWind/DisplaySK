@@ -80,7 +80,7 @@ Assumptions made from documentation or source reading that still need checking o
 ```
 CLAUDE.md                 this brief
 AGENTS.md                 short tool-neutral guide for coding agents (keep in sync with this file)
-.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, players (Linux x86_64/arm64, Windows, macOS arm64/Intel), releases
+.github/workflows/ci.yml  CI: unit, host, simulator, schema, figures, e2e, firmware builds, players (Linux x86_64/arm64, Windows, macOS arm64/Intel), releases (plugin, remote, firmware and player packages from `players/common/package.sh`)
 README.md                 user documentation (install, wiring, PoE+, editor, remote, profiles)
 MDL.md                    MDL language reference
 docs/                     architecture.md, data-flow.md, examples.md, reproducibility.md, schemas/ (JSON Schema + validate.py)

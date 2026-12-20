@@ -1,5 +1,7 @@
 # DisplaySK player: macOS (Intel)
 
+Ready-built: `displaysk-player-macos-intel.zip` in the [releases](https://github.com/OpenFairWind/DisplaySK/releases). Or build it:
+
 ```sh
 brew install cmake ninja      # with the Xcode command line tools
 ./build.sh                    # -> build/displaysk-player and build/DisplaySK Player.app

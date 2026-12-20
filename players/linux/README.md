@@ -6,6 +6,8 @@ A DisplaySK display on any Linux machine, in one of three forms:
 * full screen from a text console, through DRM/KMS
 * full screen through the framebuffer (`backend = fbdev`)
 
+Ready-built: `displaysk-player-linux-x86_64.tar.gz` and `-arm64.tar.gz` in the [releases](https://github.com/OpenFairWind/DisplaySK/releases) (built on Debian bookworm: they run on Debian 12, Raspberry Pi OS bookworm, Ubuntu 23.04 and newer; they need SDL2 and libdrm). Or build it:
+
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config libsdl2-dev libdrm-dev   # Debian/Ubuntu
 ./build.sh                                  # -> build/displaysk-player

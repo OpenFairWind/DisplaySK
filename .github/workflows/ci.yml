@@ -184,6 +184,8 @@ jobs:
   players-linux:
     name: Players, Linux (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
+    # Debian bookworm = Raspberry Pi OS bookworm: the release binaries need glibc 2.36, not the runner's 2.39
+    container: debian:bookworm
     strategy:
       fail-fast: false
       matrix:
@@ -198,15 +200,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build tools
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q cmake ninja-build pkg-config libsdl2-dev libdrm-dev
+          apt-get update -q
+          apt-get install -y -q build-essential cmake ninja-build pkg-config libsdl2-dev libdrm-dev git curl procps ca-certificates
       - name: Player unit tests (config, keys, nmcli parsing)
         run: sh players/common/test/run.sh
-      - name: Build linux (SDL, DRM, fbdev) and raspberry-pi-lite (DRM, fbdev)
+      - name: Build linux (SDL, DRM, fbdev), raspberry-pi-lite (DRM, fbdev), raspberry-pi on arm64
         shell: bash
         run: |
           sh players/linux/build.sh 2>&1 | tee build.log
           sh players/raspberry-pi-lite/build.sh 2>&1 | tee -a build.log
+          if [ "${{ matrix.arch }}" = arm64 ]; then sh players/raspberry-pi/build.sh 2>&1 | tee -a build.log; fi
           if grep 'warning:' build.log | grep -v -e /_deps/ -e /lvgl/ | grep -e players/ -e firmware/; then
             echo "warnings in players/ or firmware/"; exit 1
           fi
@@ -228,6 +231,17 @@ jobs:
           sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
       - name: Smoke test (headless)
         run: sh players/common/test/smoke.sh players/linux/build/displaysk-player smoke ${{ matrix.server && 'localhost:3000' || '' }}
+      - name: Release packages
+        run: |
+          sh players/common/package.sh linux ${{ matrix.arch }} dist
+          if [ "${{ matrix.arch }}" = arm64 ]; then   # Raspberry Pi OS 64-bit
+            sh players/common/package.sh raspberry-pi-lite arm64 dist
+            sh players/common/package.sh raspberry-pi arm64 dist
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-player-linux-${{ matrix.arch }}
+          path: dist/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -249,7 +263,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          install: git zip mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
       - name: Build (the commands in players/windows/README.md)
         run: |
           set -o pipefail
@@ -261,6 +275,12 @@ jobs:
           fi
       - name: Smoke test (headless)
         run: sh players/common/test/smoke.sh players/windows/build/displaysk-player.exe smoke
+      - name: Release package
+        run: sh players/common/package.sh windows x86_64 dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-player-windows-x86_64
+          path: dist/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -291,22 +311,24 @@ jobs:
           fi
       - name: Smoke test (headless)
         run: sh players/common/test/smoke.sh players/${{ matrix.target }}/build/displaysk-player smoke
-      - name: Zip the app
-        run: cd players/${{ matrix.target }}/build && ditto -c -k --keepParent "DisplaySK Player.app" ../../../displaysk-player-${{ matrix.target }}.zip
+      - name: Release package
+        run: sh players/common/package.sh ${{ matrix.target }} - dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-player-${{ matrix.target }}
+          path: dist/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: player-${{ matrix.target }}
-          path: |
-            displaysk-player-${{ matrix.target }}.zip
-            smoke/
+          path: smoke/
 
-  # Delivery: on a tag v*, publish the plugin and remote packages and any firmware that built.
+  # Delivery: on a tag v*, publish the plugin and remote packages, the firmware and the players.
   release:
     name: Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    needs: [unit, host, e2e, firmware]
+    needs: [unit, host, e2e, firmware, players-linux, players-windows, players-macos]
     permissions:
       contents: write
     steps:
@@ -323,6 +345,11 @@ jobs:
         with:
           pattern: firmware-*
           path: dist/firmware
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-player-*
+          path: dist
+          merge-multiple: true
       - name: Zip firmware per profile
         run: |
           cd dist/firmware 2>/dev/null || exit 0
@@ -332,5 +359,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(dist/*.tgz dist/*.zip)
+          files=(dist/*.tgz dist/*.tar.gz dist/*.zip)
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${files[@]}"
