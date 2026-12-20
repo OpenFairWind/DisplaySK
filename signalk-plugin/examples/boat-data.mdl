@@ -1,0 +1,140 @@
+# A real boat's data, portrait (720x1280): 16 pages, 80 values, the firmware's page limit.
+# Made with the editor's "From Signal K" (defaults: portrait, grid, 4 per page) on a
+# boat's own server (signalk-server 2.31.1), then edited by hand so more groups fit:
+#  - Navigation and Course hold 6 values a page; Performance (VMG WPT) went to Course
+#  - Solar shows each panel's power only; Cabin holds 8 values
+#  - Engine & charging: the two Orion DC-DC chargers and the engine
+#  - Under keel added after Depth; a few labels shortened to fit on one line
+# Shown on a Waveshare ESP32-P4 kit with a 10.1" HDMI panel (firmware 0.4.1).
+# The paths name this boat's own devices (orionStarter, bimini, deckPort...):
+# change them to yours, or generate your own layout with From Signal K.
+
+display orientation=portrait
+
+page nav "Navigation"
+  layout grid 2x3
+  value sog label=SOG path=navigation.speedOverGround unit=kn dec=1
+  value stw label=STW path=navigation.speedThroughWater unit=kn dec=1
+  value cog label=COG path=navigation.courseOverGroundTrue unit=bearing dec=0
+  value hdg label=HDG path=navigation.headingTrue unit=bearing dec=0
+  value hdgm label="HDG MAG" path=navigation.headingMagnetic unit=bearing dec=0
+  value var label=VAR path=navigation.magneticVariation unit=angle dec=1
+
+page wind "Wind"
+  layout grid 2x3
+  value aws label=AWS path=environment.wind.speedApparent unit=kn dec=1
+  value awa label=AWA path=environment.wind.angleApparent unit=angle dec=0
+  value tws label=TWS path=environment.wind.speedTrue unit=kn dec=1
+  value twa label=TWA path=environment.wind.angleTrueWater unit=angle dec=0
+  value twd label=TWD path=environment.wind.directionTrue unit=bearing dec=0
+
+page depth "Depth"
+  layout grid 1x3
+  value depth label=DEPTH path=environment.depth.belowTransducer unit=m dec=1
+  value dbs label="DEPTH SURF" path=environment.depth.belowSurface unit=m dec=1
+  value dbcd label="DEPTH DATUM" path=environment.depth.belowChartDatum unit=m dec=1
+
+page keel "Under keel"
+  layout grid 2x4
+  value ukc label=CLEARANCE path=navigation.underKeel.clearance unit=m dec=1
+  value wlevel label="WATER LEVEL" path=navigation.underKeel.waterLevel unit=m dec=1
+  value ukrisk label="GROUND RISK" path=navigation.underKeel.risk unit=% dec=0
+  value shoal label="SHOAL IN s" path=navigation.underKeel.timeToShoal unit=raw dec=0
+  value shore label="TO SHORE" path=navigation.distanceToShore unit=m dec=0
+  value shorebrg label="SHORE BRG" path=navigation.shore.bearingTrue unit=bearing dec=0
+  value escape label="ESCAPE HDG" path=navigation.underKeel.escapeHeading unit=bearing dec=0
+
+page steering "Steering"
+  layout grid 2x2
+  led apon label=AUTOPILOT path=steering.autopilot.engaged
+  value aptgt label="AP TARGET" path=steering.autopilot.target unit=deg dec=0
+  value aperr label="AP ERROR" path=steering.autopilot.output.error unit=angle dec=0
+  value aprate label="AP RATE" path=steering.autopilot.output.turnRate unit=deg dec=1
+
+page course "Course"
+  layout grid 2x3
+  value dtw label="DIST WPT" path=navigation.course.calcValues.distance unit=nm dec=1
+  value btw label="BRG WPT" path=navigation.course.calcValues.bearingTrue unit=bearing dec=0
+  value btwm label="BRG WPT MAG" path=navigation.course.calcValues.bearingMagnetic unit=bearing dec=0
+  value xte label=XTE path=navigation.course.calcValues.crossTrackError unit=m dec=0
+  value ttg label="TTG s" path=navigation.course.calcValues.timeToGo unit=raw dec=0
+  value vmgwp label="VMG WPT" path=performance.velocityMadeGoodToWaypoint unit=kn dec=1
+
+page course2 "Course 2"
+  layout grid 2x3
+  value vmc label=VMC path=navigation.course.calcValues.velocityMadeGood unit=kn dec=1
+  value tspeed label="TARGET SPD" path=navigation.course.calcValues.targetSpeed unit=kn dec=1
+  value btrk label="BRG TRACK" path=navigation.course.calcValues.bearingTrackTrue unit=bearing dec=0
+  value btrkm label="BRG TRK MAG" path=navigation.course.calcValues.bearingTrackMagnetic unit=bearing dec=0
+  value rdist label="ROUTE DIST" path=navigation.course.calcValues.route.distance unit=nm dec=1
+  value rttg label="ROUTE TTG s" path=navigation.course.calcValues.route.timeToGo unit=raw dec=0
+
+page batteries "Bow thruster battery"
+  layout grid 2x3
+  bar bow_thr_soc label=SOC path=electrical.batteries.bowThruster.capacity.stateOfCharge unit=% dec=0 min=0 max=100
+  value bow_thr_volts label=VOLTS path=electrical.batteries.bowThruster.voltage unit=V dec=1
+  value bow_thr_amps label=AMPS path=electrical.batteries.bowThruster.current unit=A dec=1
+  value bow_thr_temp label=TEMP path=electrical.batteries.bowThruster.temperature unit=C dec=1
+  value thr_time_left label="TIME LEFT s" path=electrical.batteries.bowThruster.capacity.timeRemaining unit=raw dec=0
+
+page batteries2 "House battery"
+  layout grid 2x3
+  bar house_soc label=SOC path=electrical.batteries.house.capacity.stateOfCharge unit=% dec=0 min=0 max=100
+  value house_volts label=VOLTS path=electrical.batteries.house.voltage unit=V dec=1
+  value house_amps label=AMPS path=electrical.batteries.house.current unit=A dec=1
+  value house_temp label=TEMP path=electrical.batteries.house.temperature unit=C dec=1
+  value hse_time_left label="TIME LEFT s" path=electrical.batteries.house.capacity.timeRemaining unit=raw dec=0
+
+page batteries3 "Starter battery"
+  layout grid 2x3
+  bar starter_soc label=SOC path=electrical.batteries.starter.capacity.stateOfCharge unit=% dec=0 min=0 max=100
+  value starter_volts label=VOLTS path=electrical.batteries.starter.voltage unit=V dec=1
+  value starter_amps label=AMPS path=electrical.batteries.starter.current unit=A dec=1
+  value starter_temp label=TEMP path=electrical.batteries.starter.temperature unit=C dec=1
+  value time_left_s label="TIME LEFT s" path=electrical.batteries.starter.capacity.timeRemaining unit=raw dec=0
+
+page solar "Solar"
+  layout grid 1x3
+  value bimini_w label="BIMINI W" path=electrical.solar.bimini.panelPower unit=raw dec=0
+  value deckport_w label="DECK PORT W" path=electrical.solar.deckPort.panelPower unit=raw dec=0
+  value deckstbd_w label="DECK STBD W" path=electrical.solar.deckStarboard.panelPower unit=raw dec=0
+
+page tanks "Tanks"
+  layout grid 2x3
+  bar black_water label="BLACK WATER" path=tanks.blackWater.0.currentLevel unit=% dec=0 min=0 max=100
+  bar fresh_water_1 label="FRESH WATER 1" path=tanks.freshWater.0.currentLevel unit=% dec=0 min=0 max=100
+  bar fresh_water_2 label="FRESH WATER 2" path=tanks.freshWater.1.currentLevel unit=% dec=0 min=0 max=100
+  bar fuel_1 label="FUEL 1" path=tanks.fuel.0.currentLevel unit=% dec=0 min=0 max=100
+  bar fuel_2 label="FUEL 2" path=tanks.fuel.1.currentLevel unit=% dec=0 min=0 max=100
+
+page engine "Engine & charging"
+  layout grid 2x3
+  value starter_v label="STARTER V" path=electrical.chargers.orionStarter.voltage unit=V dec=1
+  value starter_a label="STARTER A" path=electrical.chargers.orionStarter.current unit=A dec=1
+  value thruster_v label="THRUSTER V" path=electrical.chargers.orionThruster.voltage unit=V dec=1
+  value thruster_a label="THRUSTER A" path=electrical.chargers.orionThruster.current unit=A dec=1
+  value main_rev_hz label="MAIN REV Hz" path=propulsion.main.revolutions unit=raw dec=1
+
+page outside "Outside"
+  layout grid 1x3
+  value air label=AIR path=environment.outside.temperature unit=C dec=1
+  value humid label=HUMIDITY path=environment.outside.relativeHumidity unit=% dec=0
+  value baro label="BARO Pa" path=environment.outside.pressure unit=raw dec=0
+
+page cabin "Cabin"
+  layout grid 2x4
+  value saloon_t label="SALOON TEMP" path=environment.inside.saloon.temperature unit=C dec=1
+  value saloon_h label="SALOON HUM" path=environment.inside.saloon.relativeHumidity unit=% dec=0
+  value fwd_t label="FWD TEMP" path=environment.inside.forwardCabin.temperature unit=C dec=1
+  value fwd_h label="FWD HUM" path=environment.inside.forwardCabin.relativeHumidity unit=% dec=0
+  value engroom_t label="ENG RM TEMP" path=environment.inside.engineRoom.temperature unit=C dec=1
+  value freezer_t label="FREEZER TEMP" path=environment.inside.freezer.temperature unit=C dec=1
+  value freezer_h label="FREEZER HUM" path=environment.inside.freezer.relativeHumidity unit=% dec=0
+  value fridge_t label="FRIDGE TEMP" path=environment.inside.refrigerator.temperature unit=C dec=1
+
+page tide "Tide"
+  layout grid 2x2
+  value tide label=TIDE path=environment.tide.heightNow unit=m dec=2
+  value tidehi label="TIDE HIGH" path=environment.tide.heightHigh unit=m dec=2
+  value tidelo label="TIDE LOW" path=environment.tide.heightLow unit=m dec=2
+  value tidenext label="NEXT TIDE s" path=environment.tide.timeToNextExtreme unit=raw dec=0

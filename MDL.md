@@ -162,6 +162,8 @@ See `signalk-plugin/examples/default.mdl`. It has four pages:
 * Nav
 * Boat: light switches with toggle, a horn with press/release, a battery bar, a dimmer slider, a bilge LED and a goto button
 
+`signalk-plugin/examples/boat-data.mdl` is a full-size one: 16 grid pages and 80 values from a real boat, made with the editor's **⚡ From Signal K** and edited by hand ([docs/examples.md §8](docs/examples.md#8-a-real-boats-data-made-with-from-signal-k)).
+
 ## Limits
 
 * 16 pages, 160 widgets (32 per page) and 128 different Signal K paths
