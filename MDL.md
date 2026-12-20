@@ -13,6 +13,10 @@ You can edit a layout in two ways:
 * **Visually**, in the **DisplaySK Editor** web app (Signal K → Webapps). It reads and writes MDL for you.
 * **As text**, in the editor's **MDL source** tab. The text can also be edited in Admin → Plugin Config.
 
+To start from your boat's data, use **⚡ From Signal K** in the editor: it writes the pages and
+widgets (plain MDL, `layout grid` or `stack`) for the Signal K paths your server has. In code,
+`MDL.generate(paths, { orientation, style, perPage, groups, into })` in `public/mdl.js` does the same.
+
 Displays update as soon as you save, without reflashing.
 
 In the paths below, `<id>` is the display's id (for example `mast`), set in its firmware.

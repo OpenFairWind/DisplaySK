@@ -181,6 +181,50 @@ with sync_playwright() as p:
     pg.click('#sidebar .list >> nth=1 >> li >> nth=3')
     time.sleep(0.5)
     pg.screenshot(path='07_night_boat.png')
+    pg.uncheck('#preview-night')
+    time.sleep(2.6)                         # the source-apply toast goes away
+
+    # Generate from Signal K: a new layout from the server's paths (sample NMEA data)
+    pg.click('#generate-open')
+    pg.wait_for_selector('#generate-go')
+    groups = pg.locator('#generate .groups label').all_inner_texts()
+    print('generate groups', groups)
+    assert any(g.startswith(' Navigation') or 'Navigation' in g for g in groups)
+    pg.fill('#generate-name', 'Instruments')
+    pg.select_option('#generate-per', '6')
+    summary = pg.inner_text('#generate-summary')
+    print('generate summary', summary)
+    assert 'page' in summary and 'widget' in summary
+    pg.screenshot(path='10_generate_dialog.png')
+    pg.click('#generate-go')
+    pg.wait_for_selector('#generate', state='hidden')
+    gl = pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "instruments")')
+    assert gl, 'generated layout created'
+    L = pg.evaluate('MDL.compile(window.__editor.cfg.layouts.find(l => l.id === "instruments").doc).layout')
+    print('generated pages', [(p['id'], len(p['widgets'])) for p in L['pages']])
+    assert L['pages'][0]['id'] == 'nav' and L['pages'][0]['title'] == 'Navigation'
+    assert any(w.get('path') == 'navigation.speedOverGround' and w['unit'] == 'kn' for w in L['pages'][0]['widgets'])
+    assert all(len(p['widgets']) <= 6 for p in L['pages'])
+    pg.wait_for_selector('.w[data-id="sog"]')
+    time.sleep(4.2)                         # live values; the toast goes away
+    pg.screenshot(path='11_generated_layout.png')
+    # add pages to the same layout: ids stay unique, undo takes them away
+    n = len(L['pages'])
+    pg.click('#generate-open')
+    pg.select_option('#generate-target', 'add')
+    assert pg.is_disabled('#generate-orientation')
+    assert pg.input_value('#generate-per') == '6', 'the dialog keeps the last choices'
+    pg.click('#generate-go')
+    L2 = pg.evaluate('MDL.compile(window.__editor.cfg.layouts.find(l => l.id === "instruments").doc).layout')
+    assert len(L2['pages']) == 2 * n and L2['pages'][n]['id'] == 'nav2', [p['id'] for p in L2['pages']]
+    pg.click('#undo')
+    assert len(pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "instruments").doc.pages')) == n
+    # save: the server stores it, and a display that is given it receives it
+    pg.click('button[data-view=displays]')
+    pg.locator('tr:has(td b:text-is("mast")) select').first.select_option('instruments')
+    pg.click('#save'); time.sleep(3)
+    disp = {d['id']: d for d in state()['displays']}
+    assert disp['mast']['layout'] == 'instruments' and disp['mast']['pages'][0]['id'] == 'nav', disp['mast']
     b.close()
 
 print('JS errors:', errors)

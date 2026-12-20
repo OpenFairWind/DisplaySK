@@ -116,6 +116,19 @@ widgets that send touch events; the inspector's Touch section sets the action.*
 `cockpit` (landscape, mounted upside down, Wi-Fi −58 dBm) and a newly detected `helm`
 waiting to be added. The page column controls each display live.*
 
+![Editor: Generate from Signal K dialog](screenshots/editor-generate-dialog.png)
+
+*Figure 10. **⚡ From Signal K** reads the values the server has (here the sample NMEA
+data) and offers one page per group: Navigation, Wind, Depth, Performance… The group
+boxes, the target (a new layout, or more pages in the current one), the orientation, grid
+or stack, and the number of widgets per page decide what is generated.*
+
+![Editor: a generated layout](screenshots/editor-generated-layout.png)
+
+*Figure 11. The generated Navigation page: SOG and STW in knots, COG and heading as
+bearings, labels from the path. HDG shows `--` because the sample data has no heading
+yet. The pages are ordinary MDL: edit them like any other, then Save.*
+
 ## 4. Controlling displays from a phone
 
 <p>
@@ -123,7 +136,7 @@ waiting to be added. The page column controls each display live.*
   <img src="screenshots/remote-scene-applied.png" width="260" alt="DisplaySK Remote: Anchoring scene applied">
 </p>
 
-*Figure 10. DisplaySK Remote on a 390×844 phone viewport. Left: every display with its
+*Figure 12. DisplaySK Remote on a 390×844 phone viewport. Left: every display with its
 pages; the highlighted button is the page shown now. Right: after applying the
 ⚓ Anchoring scene, the mast display shows Boat and the cockpit display shows Wind.*
 
@@ -132,7 +145,7 @@ pages; the highlighted button is the page shown now. Right: after applying the
   <img src="screenshots/remote-night.png" width="260" alt="DisplaySK Remote: night palette">
 </p>
 
-*Figure 11. Left: creating a scene, with a name preset, an icon and the page for
+*Figure 13. Left: creating a scene, with a name preset, an icon and the page for
 each display ("don't change" leaves a display alone; "Use pages shown now" fills
 the form from the current state). Right: the night palette switched from the remote,
 which applies to all displays. The dashed Windward card shows a scene that no longer
