@@ -65,6 +65,7 @@ There are two board profiles (see `firmware/profiles/`):
 | Release **v0.4.0** (tag on `eb221ee`, 2026-12-20) | ✅ Every CI job passed on the tag run (run 50669298314), and the release job published 13 assets: `displaysk-editor-0.4.0.tgz`, `displaysk-remote-0.2.0.tgz`, `firmware-olimex_p4_pc.zip`, `firmware-olimex_p4_pc_c6.zip`, `firmware-waveshare_p4_module_devkit.zip`, and the players `linux-x86_64`, `linux-arm64`, `raspberry-pi-arm64`, `raspberry-pi-lite-arm64`, `raspberry-pi-lite-armhf` (tar.gz), `windows-x86_64`, `macos-arm64`, `macos-intel` (zip). Downloaded and checked: the armhf package unpacks to `raspberry-pi-lite/` + `common/` and its binary is ARM EABI5 and starts under `qemu-arm` as `raspberry-pi-lite`; the macOS arm64 app's signature verifies and `smoke.sh` passes on it; the C6 firmware zip has the app, bootloader, partition table and `flasher_args.json`; the editor package is version 0.4.0. Release notes written by hand (upgrade from `signalk-mast-display`, tested / not tested). Versions: plugin 0.4.0, remote 0.2.0, firmware and players 0.4.0 (`FW_VERSION`, `PLAYER_VERSION`) |
 | Release **v0.4.1** (tag on `c0e93ac`, 2026-12-20) | ✅ Every CI job passed on the tag run (run 50681655836) and the release job published the same 13 assets as v0.4.0, with `displaysk-editor-0.4.1.tgz` (remote still 0.2.0). Downloaded and checked: the editor package is 0.4.1 and has the rename; the macOS arm64 app's signature verifies and it starts (`--help`) with 0.4.1 inside; the armhf Pi Lite binary is ARM 32-bit with 0.4.1; the Waveshare firmware zip has the app (0.4.1), bootloader, partition table and `flasher_args.json`. Release notes written by hand (display id, upgrade from v0.4.0, tested / not tested). Versions: plugin 0.4.1, remote 0.2.0, firmware and players 0.4.1 |
 | Display id set on the display or renamed from the editor (`sk_url.c sk_url_display_id`, NVS `disp_id` in `sk_client.c`, Settings → Display id view, `displays.<id>.rename` in `index.js`, Rename in `app.js`) | ✅ 2026-12-20: `host-test/test_url.c` (regex, reserved ids, case, length), simulator scenario (its own row and view on the Settings home, next to Server; bad and reserved ids refused, saved, Firmware's; fits in landscape and portrait; firmware version and board under the title), `test.js` (offline / old firmware / taken / reserved refused, settings and scene pages moved, no ghost under the old id, order cleared on the new announce), editor e2e (Rename on a fake display that follows it) and remote e2e against signalk-server 2.38.0. The real `sk_client.c` in the macOS arm64 player against signalk-server 2.38.0: renamed over REST, reconnected as the new id and re-subscribed in ~25 ms, the saved id used after a restart. Every player target (2026-12-20, `main` after the merge): built with 0 warnings in our sources; macOS arm64 and Intel, Windows (Wine), Linux x86_64 and the Raspberry Pi build pass a scripted run (REST Rename, saved id at the next start, Firmware's); the Pi Lite builds (arm64, armhf) read a saved id at start (no screen in Docker, so no Signal K). Both firmware profiles build with ESP-IDF v5.5.6 locally, 0 warnings. ✅ Waveshare kit (2026-12-20, branch at 65609ba, Wi-Fi only, plugin 0.3.0 in Docker): Settings → Display id, `deck` typed at the panel: `display id: mast -> deck (saved on this display)`, reconnected 23 ms later and re-subscribed 16 paths, no errors; after a restart `display id "deck" (saved on this display)` at 1.8 s, Signal K with the stored token at 12.2 s. ✅ Rename from the editor on the same kit: plugin 0.4.0 (this branch, `npm pack`) installed in the Docker signalk-server 2.31.1, security on; after the server restart the display reconnected in ~3 s; Rename `deck` → `helm2` in the Displays tab: `display id: deck -> helm2 (saved on this display)`, reconnected 22 ms later, 16 paths. ✅ Firmware's on the same kit: `display id: helm2 -> mast (firmware's own)`, reconnected 16 ms later; NVS `disp_id` erased |
+| Splash screen (`splash.c`, `splash_img.c`, `splash_store.c`, `splash_logo.c`; `splash` partition; `splash` in the layout JSON; editor Displays tab, `index.js` `/splash/<hash>` and `/api/splash`) | ✅ 2026-12-20: `host-test/test_splash.c` (parse, header, hash, format sniffing, hostile values), simulator scenarios (logo centred, closed by the first value / the timeout / a tap / a key, a BMP shrunk to fit, an animated GIF, a damaged image → the logo, timeout 0), `test.js` (config value, upload/download, limits, the device-token route), editor e2e (BMP upload downloaded by a fake display, JPEG → PNG, non-image refused, timeout and background saved, back to the logo) and remote e2e against signalk-server 2.38.0; `validate.py`. All three firmware profiles build with ESP-IDF v5.5 locally, 0 warnings (app 0x1fb600 Waveshare, 0x1f4490 Olimex + C6, 0x1b7b40 Olimex; 50–57 % free). Players: macOS arm64 (smoke with and without a server; a GIF downloaded from signalk-server 2.38.0 and shown at the next start), Linux arm64 in Docker and Windows under Wine (smoke, splash snapshot), 0 warnings in our sources. ✅ Waveshare kit (branch `splash-screen`, Wi-Fi, plugin from this branch in the Docker signalk-server 2.31.1, **security on**): built-in logo at 2.0 s `up to 15000 ms`, closed 50 ms after the first values (12.2 s); a PNG 800×300 and a BMP 640×240 (460 KB, saved 4.6 s after the layout) downloaded with the device token and shown at the next start (`splash: png 800x300`, `bmp 640x240`); with Signal K late the 15 s timeout closed it (15059 ms); image removed on the server → `splash screen saved for the next start: built-in logo`. Rebased on v0.4.1 and flashed again: logo, closed with the first values at 12.4 s. Only the serial log was checked, not the panel. Not tested: the Olimex boards, a GIF on hardware |
 | Editor and remote with **security enabled** (admin login for the editor) | ❌ Not tested. Every e2e test ran with security off. |
 | Other Signal K server versions | ❌ Only 2.38.0 was tested |
 
@@ -113,6 +114,10 @@ firmware/
     hid_touch_desc.c/.h   pure HID report descriptor parser (digitizer + mouse, feature reports) + gesture logic + release debounce (host-tested)
     Kconfig.projbuild     all MAST_* options (board, network, Signal K, touch, Ethernet pins)
     idf_component.yml     websocket client, usb_host_hid, mdns, esp_wifi_remote, esp_hosted
+    splash.c/.h           splash screen on lv_layer_top at start: image from the splash partition (PNG/BMP/GIF) or the built-in logo; closes on the first Signal K value, the timeout, a tap or a key
+    splash_img.c/.h       pure: splash config from the layout JSON, partition header, FNV-1a hash, PNG/BMP/GIF sniffing (host-tested)
+    splash_store.c/.h     the `splash` partition (partitions.csv): 4 KB header + image, header written last
+    splash_logo.c         GENERATED from splash/displaysk.png by splash/png2c.py (the built-in logo). Do not edit by hand.
     fonts/font_value_*.c  GENERATED digit fonts (lv_font_conv, DejaVu Sans Condensed Bold). Do not edit by hand.
 
 host-test/
@@ -122,6 +127,7 @@ host-test/
   test_url.c              Signal K server address parser (sk_url.c)
   test_hid_boot.c         USB keyboard keys, mouse descriptors (real Rapoo receiver), cursor rotation (hid_boot.c)
   test_keynav.c           arrow-key navigation (keynav.c)
+  test_splash.c           splash screen config, partition header, hash and image checks (splash_img.c)
   example_layout.json     compiled examples/default.mdl, used by test_layout.c
   sim/run.sh, sim.c       LVGL host simulator: `test` (scripted) and `preview <file.mdl>` (PNGs)
   sim/figures.sh          regenerates the docs/ display figures (contact_sheet.py tiles the pages)
@@ -132,6 +138,7 @@ signalk-plugin/
   public/index.html, app.js, style.css   visual layout editor (Signal K web app)
   examples/default.mdl, landscape.mdl
   test.js                 unit tests (no dependencies)
+  public/splash-default.png   the built-in splash logo (the editor's preview)
   test-e2e/               reset.sh, fake_display.js, e2e.py (editor), e2e_remote.py (remote)
 
 signalk-remote/
@@ -155,7 +162,7 @@ These are the places where a change on one side silently breaks the other. **Che
 
 ### 4.1 Layout JSON v2: `mdl.js compile()` → `layout.c layout_parse()`
 
-* **Top level**: `v:2, w, h, orientation, swipe, tapnext, indicator, stale, themes{day,night}{bg,fg,dim,accent,panel,port,stbd,line}, pages[{id,title,widgets[]}]`. The plugin adds `rot` per display.
+* **Top level**: `v:2, w, h, orientation, swipe, tapnext, indicator, stale, themes{day,night}{bg,fg,dim,accent,panel,port,stbd,line}, pages[{id,title,widgets[]}]`. The plugin adds `rot` per display, and `splash: {ms, bg, hash, fmt, size}` (`hash` "" = the built-in logo; absent = the display keeps what it has).
 * **Widget**: `id, t (value|text|button|bar|dial|slider|led), x, y, w, h, label, text, path, state, unit, dec, min, max, font, align, color, bg, oncolor, offcolor, radius, sep, ev[], goto, sweep, rot (dial start angle), ticks, major, labels`.
 * **Note**: `rot` means the screen rotation at the top level, but the dial start angle inside a widget. In C they are `layout_t.screen_rot` and `lwidget_t.rot`.
 * **Firmware limits** (`layout.h`): 16 pages, 160 widgets, 128 paths, id 15 chars, text 31 chars, label 15 chars, path 95 chars. They must match `LIMITS` in `mdl.js`.
@@ -169,7 +176,7 @@ These are the places where a change on one side silently breaks the other. **Che
 | Path | Producer → consumer |
 |---|---|
 | `displays.announce` (PUT) | firmware → plugin: `{id, fw, w, h, touch, board, net, rssi, rename}` (`rename: true`: follows `displays.<id>.rename`) |
-| `displays.<id>.config` | plugin → firmware: layout + `rot` |
+| `displays.<id>.config` | plugin → firmware: layout + `rot` + `splash`; the image itself is a plugin route, `GET /plugins/displaysk-editor/splash/<hash>` (device token, read-only) |
 | `displays.<id>.page` | both ways. PUT accepts an index, a page id, `next` or `prev`. |
 | `displays.<id>.night` | both ways (global night palette) |
 | `displays.<id>.command` | plugin → firmware: `{seq, cmds[{id,prop,value}]}`. `seq` deduplicates cached deltas. |
@@ -183,6 +190,7 @@ Reserved display ids (would clash with paths): `announce, list, scene, scenes, a
 
 * Display id regex `^[a-z0-9_]{1,15}$` and the reserved ids: Kconfig help, `sk_url.c sk_url_display_id()` (Settings screen and rename), `index.js`, `app.js`, `remote.js`.
 * Rotation rule: `index.js rotOf()` (portrait = 90, flip adds 180) and `layout.c` default (`h>w ? 90 : 0`).
+* Splash screen: `mdl.js SPLASH` (max size 1 MB − 4 KB, 1920 px, timeout 0–60000, default 15000 ms, background) and `splash_img.h`; `mdl.js splashHash()` and `splash_img.c splash_hash()` (FNV-1a 32, 8 hex digits); `mdl.js splashSniff()` and `splash_sniff()` (PNG, GIF, BMP 16/24/32-bit uncompressed). The LVGL decoder options (`LV_USE_LODEPNG/BMP/GIF`, `LV_USE_FS_MEMFS`) in `sdkconfig.defaults`, `host-test/sim/run.sh` and `players/common/CMakeLists.txt`.
 * `ui.c apply_rotation()` applies `MAST_ROTATION_OFFSET`; so does `settings_ui.c rot_cb()`, which pairs landscape/portrait as `rotOf()` does (0 ↔ 90, 180 ↔ 270) and restores the pages' rotation on close.
 
 ---
@@ -199,6 +207,7 @@ gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out
 gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out
 gcc -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c && ./a.out
 gcc -I../firmware/main test_keynav.c ../firmware/main/keynav.c && ./a.out
+gcc -I../firmware/main -Isim/.build/cJSON test_splash.c ../firmware/main/splash_img.c ../firmware/main/splash_logo.c sim/.build/cJSON/cJSON.c && ./a.out   # after run.sh fetched cJSON
 cd sim && ./run.sh test            # first run: clones LVGL v9.6.0 + cJSON into .build/, builds once (~1 min)
 cd .. && gcc -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm && ./a.out
 cd sim && ./run.sh preview ../../signalk-plugin/examples/landscape.mdl   # PNG per page, day and night
@@ -335,6 +344,7 @@ What remains:
 | Waveshare: `Unrecoverable host sdio state`, then a restart (`rst:0xc SW_CPU_RESET`) | The C6 restarted on its own (glitch, crash). Over SDIO ESP-Hosted cannot re-open the link and restarts the P4 by design (`CONFIG_ESP_HOSTED_TRANSPORT_RESTART_ON_FAILURE`); the display is back in ~7 s. Repeated restarts: check the C6 supply |
 | Wi-Fi "co-processor not answering" | C6 ESP-Hosted slave version ≠ host version; SDIO pins (profile uses the P4 Function EV board defaults). Olimex + C6 on UEXT: is the C6 running the **SPI** slave (its log says "Transport used :: SPI only")? "Waiting for esp_hosted slave to be ready" then "Not able to connect": the C6 did not restart after the P4 started. Its log should show `host_reset_pin: host reset on GPIO4` (slave built with `prepare_c6_slave.sh`?) and UEXT pin 4 must be connected |
 | Editor shows the login overlay | Security is on, so the editor needs an **admin** login (plugin routes are admin-only) |
+| The splash screen stays the old image after a new one in the editor | It shows from the **next start**. `sk` log: `splash image <hash>: download failed (HTTP 401/403/404…)`; with security on the route needs read-only device access (signalk-server ≥ 2.31). `no "splash" partition: the built-in logo only` or `splash screen: cannot write the flash partition`: the board was flashed app-only from v0.4.x: run a full `idf.py flash` (new partition table) |
 | Scene "skipped" entries | `displays.activeScene.skipped`: the display is unknown or the page id no longer exists |
 
 ---

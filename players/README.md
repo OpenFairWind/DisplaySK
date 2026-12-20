@@ -95,7 +95,7 @@ Use `--config FILE` to read a different file.
 | `fullscreen`, `turn-window`, `window-frame`, `hide-cursor` | | SDL window. With `turn-window = yes`, a portrait layout turns the window instead of the picture. F11 toggles full screen |
 | `network` | | `auto`, `networkmanager` or `system` (the Settings screen shows the OS's address, with no Wi-Fi list) |
 | `card`, `fbdev` | | DRM device (default: the first with a connected output), framebuffer device |
-| `data-dir` | NVS | the stored token, the server chosen on the screen and a pending access request, kept in `<data-dir>/<id>/nvs.json` |
+| `data-dir` | NVS | the stored token, the server chosen on the screen and a pending access request, kept in `<data-dir>/<id>/nvs.json`; the splash screen image from the editor in `<data-dir>/<id>/splash.bin` (the board's `splash` partition) |
 | `verbose`, `test-stdin` | | debug log; scripted tests (see below) |
 
 ## Two HDMI outputs (Raspberry Pi 4/5, PCs)

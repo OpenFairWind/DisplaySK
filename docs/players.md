@@ -200,6 +200,9 @@ flowchart LR
 * **`nvs.json`** replaces the board's NVS: the server set on the Settings screen
   (`sk_server`), the device token (`sk_token`) and a pending access request (`sk_href`).
   It is written atomically (temporary file, then rename), so a power cut never leaves half a file.
+* **`splash.bin`**, next to it, replaces the board's 1 MB `splash` flash partition
+  (`shim_partition.c`): the splash screen image the editor sent, with its header. Like flash,
+  bytes never written read as 0xFF; a damaged file only brings back the built-in logo.
 * The server is chosen in the same order as on the board: one set on the Settings screen,
   then a fixed one from the config, then mDNS.
 
