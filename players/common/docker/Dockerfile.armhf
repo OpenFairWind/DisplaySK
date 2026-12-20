@@ -1,0 +1,8 @@
+# Cross-build environment for 32-bit Raspberry Pi OS (armhf), native on any host:
+#   docker build -t displaysk-build:armhf-cross -f Dockerfile.armhf .
+# (players/raspberry-pi-lite/build.sh --docker armhf uses it)
+FROM debian:bookworm
+RUN dpkg --add-architecture armhf && apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build pkg-config git ca-certificates \
+      crossbuild-essential-armhf libdrm-dev:armhf qemu-user file \
+    && rm -rf /var/lib/apt/lists/*

@@ -6,7 +6,8 @@
 Compiles every MDL file in signalk-plugin/examples/ with public/mdl.js (Node),
 adds the per-display "rot" the plugin adds, and validates the result against
 layout-v2.schema.json. Also validates host-test/example_layout.json, the copy the
-firmware tests use. Needs Node and the Python package jsonschema.
+firmware tests use, and every player config file (players/**/*.conf) against
+player-config.schema.json. Needs Node and the Python package jsonschema.
 """
 import glob
 import json
@@ -43,4 +44,24 @@ for f in sorted(glob.glob(os.path.join(ROOT, 'signalk-plugin', 'examples', '*.md
     out = subprocess.run(['node', '-e', COMPILE, mdl_js, f], capture_output=True, text=True, check=True).stdout
     ok &= check(os.path.relpath(f, ROOT), json.loads(out))
 ok &= check('host-test/example_layout.json', json.load(open(os.path.join(ROOT, 'host-test', 'example_layout.json'))))
+
+# player configs: 'name = value' lines, as players/common/src/player_config.c reads them
+PSCHEMA = json.load(open(os.path.join(ROOT, 'docs', 'schemas', 'player-config.schema.json')))
+Draft202012Validator.check_schema(PSCHEMA)
+pvalidator = Draft202012Validator(PSCHEMA)
+for f in sorted(glob.glob(os.path.join(ROOT, 'players', '**', '*.conf*'), recursive=True)):
+    if '/build' in f:
+        continue
+    conf = {}
+    for line in open(f):
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        k, _, v = line.partition('=')
+        conf[k.strip()] = v.strip().strip('"\'')
+    errors = list(pvalidator.iter_errors(conf))
+    for e in errors:
+        print(f'{os.path.relpath(f, ROOT)}: {"/".join(map(str, e.path))}: {e.message}')
+    print(f'{os.path.relpath(f, ROOT)}: {"OK" if not errors else "INVALID"}')
+    ok &= not errors
 sys.exit(0 if ok else 1)

@@ -23,7 +23,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `signalk-plugin/public/mdl.js` | MDL compiler, **UMD**: loaded by Node, the browser and the simulator build |
 | `signalk-plugin/public/` | Layout editor web app |
 | `signalk-remote/public/` | DisplaySK Remote web app |
-| `players/` | DisplaySK players for Raspberry Pi, Linux, Windows and macOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); SDL, DRM/KMS and fbdev back ends (`players/README.md`) |
+| `players/` | DisplaySK players for Raspberry Pi (64- and 32-bit), Linux, Windows and macOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); SDL, DRM/KMS and fbdev back ends (`players/README.md`, design in `docs/players.md`) |
 | `host-test/` | Host C tests and the LVGL simulator (`sim/`) |
 | `docs/` | Architecture, data flow, examples, reproducibility, JSON Schemas, generated figures |
 | `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases |
@@ -71,7 +71,7 @@ Pass `SK_PORT` if port 3000 is busy.
 6. **Write a failing test first** for a bug: a host test, a simulator scenario (`host-test/sim/sim.c`;
    the stub mutex has a `sim_on_give` hook for forcing interleavings), a `test.js` case or an e2e step.
 7. **Generated files**: never hand-edit `firmware/main/fonts/*.c` (lv_font_conv), `docs/display-*.png`,
-   `docs/pages/` (`figures.sh`) or `docs/screenshots/` (e2e tests).
+   `docs/pages/` (`figures.sh`), `docs/screenshots/` (e2e tests) or `docs/players/` (`players/common/test/screenshots.sh`).
 8. **No secrets in git.** `sdkconfig` holds the Wi-Fi password and the Signal K token and is ignored;
    commit only `sdkconfig.defaults` and `profiles/*.defaults`.
 9. **Documentation follows behaviour**: README.md, MDL.md, `signalk-remote/README.md`, `docs/` and the
@@ -90,7 +90,9 @@ to Wi-Fi and back when the cable is pulled and plugged in again, and Wi-Fi comin
 restarts.
 The Waveshare kit also moves Signal K to Ethernet when the cable is plugged in.
 Players (2026-12-20): macOS arm64 run against signalk-server 2.38.2 (pages, swipes, Settings by tap and keys);
-macOS Intel under Rosetta, Windows under Wine, Linux arm64 in Docker (SDL dummy, NetworkManager Wi-Fi with a fake `nmcli`).
-**Not verified**: the editor and remote with security on; any player on a real Raspberry Pi, Windows PC or Intel Mac;
+macOS Intel under Rosetta, Windows under Wine, Linux arm64 in Docker (SDL dummy, NetworkManager Wi-Fi with a fake `nmcli`);
+in CI on every push, headless smoke tests on Linux x86_64/arm64, Windows and macOS arm64/Intel runners, and the 32-bit Pi
+build started under `qemu-arm`.
+**Not verified**: the editor and remote with security on; any player on a real Raspberry Pi, or with a real screen and input;
 the DRM, fbdev, evdev and dual-output (DRM lease) code at run time.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

@@ -7,6 +7,10 @@ machine-readable form is in [`schemas/`](schemas/):
 
 * [`layout-v2.schema.json`](schemas/layout-v2.schema.json) is the layout document a display receives.
 * [`signalk-paths.schema.json`](schemas/signalk-paths.schema.json) covers every other value under `displays.*`.
+* [`player-config.schema.json`](schemas/player-config.schema.json) is the configuration of a player (not on the wire).
+
+A "display" here is an ESP32-P4 board or a **player** ([players.md](players.md)). Both run
+the same `sk_client.c`, so everything below applies to both.
 
 `python3 docs/schemas/validate.py` checks that the compiler's output conforms to
 the layout schema, and the CI workflow runs it on every push.
@@ -26,6 +30,11 @@ the layout schema, and the CI workflow runs it on every push.
 | `displays.scenes` | both ways | delta and PUT | Named display→page sets |
 | `displays.scene` | anyone → plugin | PUT | Scene id or name to apply |
 | `displays.activeScene` | plugin → anyone | delta | Last scene applied, with skipped entries |
+
+In the announce, `board` names the hardware: `olimex-esp32-p4-pc`, `waveshare-esp32-p4-module-devkit`,
+or a player's target (`raspberry-pi-lite`, `raspberry-pi`, `linux`, `windows`, `macos-arm64`,
+`macos-intel`). `net` is the interface that carries the traffic now (`ethernet`, `wifi`, `none`).
+`rssi` (dBm) is sent when Wi-Fi carries the traffic and its signal is known: on the boards, and on players that manage Wi-Fi through NetworkManager.
 
 Display ids match `^[a-z0-9_]{1,15}$`. The ids `announce`, `list`, `scene`,
 `scenes`, `activescene` and `all` are reserved because they would collide with

@@ -179,3 +179,45 @@ the layout (`rot` 270 for portrait, 180 for landscape). LVGL rotates both the im
 the touch coordinates, so no touch recalibration is needed. The simulator checks this:
 in `run.sh test`, a tap on the NAV button of a portrait layout at `rot 270` still produces
 the event `boat/navl/click`.
+
+## 7. Two displays from one Raspberry Pi 5
+
+A Pi 4 or 5 behind the helm drives two HDMI screens, each a DisplaySK of its own.
+Install the player ([`players/raspberry-pi`](../players/raspberry-pi/)) with this
+configuration (`conf/console-independent.conf`):
+
+```ini
+backend = drm
+dual = independent
+output = HDMI-A-1
+id = cockpit
+output2 = HDMI-A-2
+id2 = helm
+input = usb-0:1.1
+input2 = usb-0:1.2
+```
+
+`input` and `input2` pick each screen's touchscreen and keyboard by a part of their path
+in `/dev/input/by-path` (here, the USB ports they are plugged into).
+
+On start, the supervisor leases one HDMI output to each of two player processes
+([players.md §2](players.md#2-process-and-thread-model)). Each announces itself, so the
+plugin sees two new displays, with the board name the player was built for:
+
+```json
+{ "id": "cockpit", "fw": "0.4.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet" }
+{ "id": "helm",    "fw": "0.4.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet" }
+```
+
+From here they behave like two boards: give each a layout in the editor, put them in a
+scene in the remote, or switch a page from any Signal K client:
+
+```sh
+curl -X PUT -H 'Content-Type: application/json' -d '{"value":"wind"}' \
+  http://signalk.local:3000/signalk/v1/api/vessels/self/displays/helm/page
+```
+
+If one screen's player stops, the supervisor starts it again after 2 s while the other
+keeps running. The same layout on a Mac or a PC needs no configuration at all:
+`displaysk-player --server signalk.local:3000 --id saloon` opens a window that shows the
+display in [players.md](players.md#players-displaysk-on-computers).

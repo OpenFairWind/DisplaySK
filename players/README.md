@@ -14,9 +14,19 @@ appears in DisplaySK Remote, and sends touch events back. Each player is one
 DisplaySK with one display id. A machine with two independent HDMI outputs runs
 two players.
 
+The design (shim, threads, two outputs, NetworkManager, packaging) is in
+[docs/players.md](../docs/players.md). Ready-built packages for every target are
+attached to each [release](https://github.com/OpenFairWind/DisplaySK/releases).
+
+<p>
+<img src="../docs/players/player-page2.png" width="180" alt="Wind page">
+<img src="../docs/players/player-settings-system.png" width="180" alt="Settings, network set by the OS">
+<img src="../docs/players/player-settings-wifi.png" width="180" alt="Settings, Wi-Fi through NetworkManager">
+</p>
+
 | Folder | Hardware / OS | Screen | Input | Wi-Fi on the Settings screen |
 |---|---|---|---|---|
-| [`raspberry-pi-lite/`](raspberry-pi-lite/) | Pi Zero 2 W, Pi 3; Raspberry Pi OS Lite, no window manager | HDMI through DRM/KMS (framebuffer as a fallback) | USB/HDMI touchscreens, mice, keyboards (`/dev/input`) | yes, through NetworkManager: scan, join, forget, as on the board |
+| [`raspberry-pi-lite/`](raspberry-pi-lite/) | Pi Zero 2 W, Pi 3; Raspberry Pi OS Lite 64-bit or 32-bit, no window manager | HDMI through DRM/KMS (framebuffer as a fallback) | USB/HDMI touchscreens, mice, keyboards (`/dev/input`) | yes, through NetworkManager: scan, join, forget, as on the board |
 | [`raspberry-pi/`](raspberry-pi/) | Pi 4, Pi 5 | console (DRM) or desktop (SDL); 1 or 2 HDMI outputs, mirrored or independent | `/dev/input` (console), the desktop's input (desktop) | NetworkManager when present |
 | [`linux/`](linux/) | any Linux PC (x86_64, arm64) | a window or full screen (SDL), or the console (DRM, framebuffer) | the desktop's input, or `/dev/input` | NetworkManager when present, otherwise shown only |
 | [`windows/`](windows/) | Windows 10/11 x86_64 | a window or full screen | mouse, touch, keyboard | managed by Windows (shown only) |
@@ -36,8 +46,11 @@ players/common/
               FreeRTOS (threads, mutexes, queues), esp_log, esp_timer, NVS (a JSON file),
               esp_websocket_client (ws://, ping/pong, reconnect), esp_http_client, mdns (PTR browse),
               and sdkconfig.h, which maps CONFIG_MAST_* to the run-time settings
-  docker/     build containers: Debian bookworm (= Raspberry Pi OS) and MinGW-w64 for Windows
-  test/       test_player.c (host tests), fake-nmcli (NetworkManager stand-in), run.sh
+  docker/     build containers: Debian bookworm (= Raspberry Pi OS), its armhf cross compiler
+              (32-bit Raspberry Pi OS) and MinGW-w64 for Windows; CMake toolchain files
+  test/       test_player.c (host tests), fake-nmcli (NetworkManager stand-in), run.sh,
+              smoke.sh (headless run of a build), screenshots.sh (docs/players/)
+  package.sh  release packages (tar.gz for Linux, zip for Windows and macOS)
 ```
 
 LVGL 9.6 is configured as in the host simulator (`host-test/sim/run.sh`), but
@@ -107,7 +120,12 @@ players/common/test/smoke.sh BIN OUT [host:port]   # headless run: page snapshot
 
 `SDL_VIDEODRIVER=dummy` runs the SDL back-end without a screen.
 
-What was tested (2026-12-20) against signalk-server 2.38.2 (Docker, security
+CI builds every target on every push, in Debian bookworm for Linux (x86_64,
+arm64, and armhf cross-compiled and started under `qemu-arm`), on real Windows and
+macOS (arm64 and Intel) runners, and runs `smoke.sh` on each: on Linux x86_64
+against signalk-server 2.38.0 with the plugin.
+
+What was tested by hand (2026-12-20) against signalk-server 2.38.2 (Docker, security
 off, sample NMEA data, this repository's plugin):
 
 * **macOS arm64**: announce, layout (4 pages, 19 widgets, 16 paths), live values, swipe, tap on the title → Settings, F2 → Settings, arrows → focus frame (it starts on Server, as there is no Wi-Fi list), Esc, → = next page. `turn-window` shows a portrait window. The Settings screen shows the OS network with no Wi-Fi list.
@@ -121,5 +139,4 @@ framebuffer or uinput:
 * the DRM, fbdev and `/dev/input` back-ends on a real Raspberry Pi
 * DRM leases for two independent HDMI outputs
 * NetworkManager with a real Wi-Fi chip
-* a real Windows machine
 * signalk-server with security on: the access request code is the firmware's, but the players have not been run against it

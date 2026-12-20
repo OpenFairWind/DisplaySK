@@ -1,6 +1,6 @@
 {
   "name": "displaysk-remote",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Remote control for displaysk-editor: see every display and its pages, switch pages, and apply named scenes (anchoring, sailing, racing start…)",
   "keywords": [
     "signalk-webapp",
