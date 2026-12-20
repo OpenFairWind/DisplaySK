@@ -573,7 +573,7 @@ static void client_task(void *arg)
     if (s_auth == SK_AUTH_UNKNOWN) next_access = 1;
     int64_t last_announce = 0;
     int64_t down_since = 0;
-    unsigned losses = net_route_losses();
+    unsigned routes = net_route_changes();
     for (;;) {
         /* a new server from the Settings screen: drop the old connection and go there */
         if (take_server_change()) {
@@ -592,13 +592,14 @@ static void client_task(void *arg)
             down_since = 0;
             if (s_auth == SK_AUTH_UNKNOWN) next_access = 1;
         }
-        /* the interface under the socket went away (cable pulled, Wi-Fi dropped): don't
-           wait for the pong timeout, reconnect now over whatever link is left */
-        unsigned l = net_route_losses();
-        if (l != losses) {
-            losses = l;
+        /* the interface under the socket went away (cable pulled, Wi-Fi dropped) or the
+           cable came back: don't wait for the pong timeout, reconnect now over the
+           preferred link (Ethernet when it is up) */
+        unsigned r = net_route_changes();
+        if (r != routes) {
+            routes = r;
             if (s_connected && net_up()) {
-                ESP_LOGW(TAG, "network route lost (now %s): reconnecting", net_active());
+                ESP_LOGW(TAG, "network route changed (now %s): reconnecting", net_active());
                 esp_websocket_client_stop(s_ws);
                 s_connected = false;
                 esp_websocket_client_start(s_ws);

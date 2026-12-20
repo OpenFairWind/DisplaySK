@@ -34,12 +34,12 @@
 static const char *TAG = "net";
 
 static volatile bool s_eth_ip, s_wifi_ip;
-static volatile unsigned s_route_losses;
+static volatile unsigned s_route_changes;
 static char s_eth_ip_str[16];   /* under s_mtx */
 static SemaphoreHandle_t s_mtx;
 
 bool net_up(void) { return s_eth_ip || s_wifi_ip; }
-unsigned net_route_losses(void) { return s_route_losses; }
+unsigned net_route_changes(void) { return s_route_changes; }
 
 const char *net_active(void)
 {
@@ -55,7 +55,7 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) ESP_LOGI(TAG, "ethernet link up");
     if (base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) {
         ESP_LOGW(TAG, "ethernet link down");
-        if (s_eth_ip) s_route_losses++;   /* Ethernet has the higher route priority: it carried the traffic */
+        if (s_eth_ip) s_route_changes++;   /* Ethernet has the higher route priority: it carried the traffic */
         s_eth_ip = false;
     }
     if (base == IP_EVENT && id == IP_EVENT_ETH_GOT_IP) {
@@ -64,10 +64,12 @@ static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         xSemaphoreTake(s_mtx, portMAX_DELAY);
         snprintf(s_eth_ip_str, sizeof s_eth_ip_str, IPSTR, IP2STR(&e->ip_info.ip));
         xSemaphoreGive(s_mtx);
+        /* Wi-Fi carried the traffic until now: move it back to the cable */
+        if (!s_eth_ip && s_wifi_ip) s_route_changes++;
         s_eth_ip = true;
     }
     if (base == IP_EVENT && id == IP_EVENT_ETH_LOST_IP) {
-        if (s_eth_ip) s_route_losses++;
+        if (s_eth_ip) s_route_changes++;
         s_eth_ip = false;
     }
     if (!s_eth_ip) {
@@ -217,7 +219,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (have_ssid()) esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *d = data;
-        if (s_wifi_ip && !s_eth_ip) s_route_losses++;   /* Wi-Fi carried the traffic */
+        if (s_wifi_ip && !s_eth_ip) s_route_changes++;   /* Wi-Fi carried the traffic */
         s_wifi_ip = false;
         /* ASSOC_LEAVE is our own esp_wifi_disconnect() (new settings, scan):
            whoever called it connects again, so it is neither a failure nor a retry */
@@ -241,7 +243,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_wifi_ip = true;
         s_backoff_ms = 1000;
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
-        if (s_wifi_ip && !s_eth_ip) s_route_losses++;
+        if (s_wifi_ip && !s_eth_ip) s_route_changes++;
         s_wifi_ip = false;
         mlock();
         s_wifi_ip_str[0] = 0;
