@@ -73,7 +73,8 @@ cd signalk-plugin && node test.js
 ```
 
 Expected output: `compiler + plugin tests passed`. This covers MDL parsing, the
-print/compile round trip, layout modes, validation messages, unit formatting
+print/compile round trip, layout modes, validation messages, pages generated from
+Signal K paths, unit formatting
 (including hostile values such as NaN and `1e20` rad), multiple displays, events,
 commands, scenes and the REST API (with a mocked Signal K app).
 
@@ -168,6 +169,8 @@ The tests write screenshots into `test-e2e/`; the documentation uses:
 | `e2e.py` | `04_grid_page.png` | `screenshots/editor-touch-widgets.png` |
 | `e2e.py` | `06_displays_after.png` | `screenshots/editor-displays.png` |
 | `e2e.py` | `08_landscape_layout.png` | `screenshots/editor-landscape-layout.png` |
+| `e2e.py` | `10_generate_dialog.png` | `screenshots/editor-generate-dialog.png` |
+| `e2e.py` | `11_generated_layout.png` | `screenshots/editor-generated-layout.png` |
 | `e2e.py` | `10_splash.png` | `screenshots/editor-splash.png` |
 | `e2e_remote.py` | `r1_start.png` | `screenshots/remote-displays.png` |
 | `e2e_remote.py` | `r2_edit_Anchoring.png` | `screenshots/remote-edit-scene.png` |

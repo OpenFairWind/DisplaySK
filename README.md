@@ -26,6 +26,14 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 * **Splash screen**: a display shows the DisplaySK logo at start, until its first Signal K value arrives or for at most 15 s. Choose another image (PNG, BMP or GIF, animated too), the timeout and the background colour in the editor's Displays tab. See [Splash screen](#splash-screen). The firmware has a new `splash` flash partition: the first update from v0.4.x needs a full `idf.py flash` (the saved Wi-Fi, server, token and display id are kept).
 
+## What's new in v0.4.2
+
+[Download v0.4.2](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.2): plugin, remote, firmware for the three board profiles, and ready-built players.
+
+* **Generate from Signal K** in the editor: **⚡ From Signal K** reads the values your server has and builds the pages and widgets for you, one page per group (Navigation, Wind, Depth, Performance, Steering, Environment, Engine, Electrical, Tanks), with units, decimals and labels chosen from each path and its Signal K units. Make a new layout from them or add the pages to the current one, then edit them as usual. See [the editor](#1-signal-k-plugin-and-visual-editor-signalk-plugin).
+* Only the editor plugin changed (`displaysk-editor` 0.4.2). The firmware and the players are the same as in v0.4.1 and still report 0.4.1; the remote is still 0.2.0.
+* Tested with unit tests and end-to-end against signalk-server 2.38.0 with sample data; not yet with a real boat's data.
+
 ## What's new in v0.4.1
 
 [Download v0.4.1](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.1): plugin, remote, firmware for the three board profiles, and ready-built players.
@@ -144,6 +152,12 @@ The editor has three tabs.
 **Layouts** is where you build pages:
 
 * **Layouts**: a library of layouts. Create, duplicate, rename or delete them.
+* **⚡ From Signal K** (next to **+ New**) generates pages and widgets from the Signal K paths on your server:
+  * It reads the server's current values (`/signalk/v1/api/vessels/self`) and their units, and groups them: Navigation, Wind, Depth, Performance, Steering, Environment, Engine, Electrical, Tanks and Other (unticked at first). Tick the groups you want.
+  * Each value gets a widget: well-known paths get their usual name (SOG, COG, AWA, TWS, DEPTH…), others a label from the path (`electrical.batteries.house.voltage` → HOUSE VOLTS). Units follow the Signal K unit: m/s → knots, rad → bearing for headings and courses and ±angle (port/starboard) for the rest, K → °C, ratio → %, V, A, m. Tank levels and battery charge become bars (0–100 %), on/off values LEDs.
+  * Positions, names and other text, notifications, the displays' own paths and the server's own statistics are left out. Paths with no value yet are kept when the server knows their unit: they show `--` until data arrives.
+  * **Into**: a new layout (name, portrait or landscape), or more pages at the end of the current layout. **Pages**: grid (sized to the widgets on each page, so a single value fills the screen) or stack. **Widgets per page**: 2 to 8; a larger group continues on "Wind 2", "Wind 3"…
+  * The display's limits are kept (16 pages, 160 widgets, 128 paths); the dialog says how many values were left out. Nothing is published until you press Save, and Undo removes what was generated.
 * **Pages**: add, duplicate, reorder (▲▼) and delete pages. Each page uses one layout mode:
   * **stack**: full-width rows
   * **grid**: columns × rows
@@ -161,6 +175,10 @@ The editor has three tabs.
 * **Editing**: undo/redo (Ctrl+Z / Ctrl+Y), duplicate (Ctrl+D), Delete, save (Ctrl+S).
 
 ![Grid page with touch widgets and the Touch section of the inspector](docs/screenshots/editor-touch-widgets.png)
+
+![Generate from Signal K: the dialog](docs/screenshots/editor-generate-dialog.png)
+
+![A layout generated from the sample data](docs/screenshots/editor-generated-layout.png)
 
 ![A landscape layout in the editor](docs/screenshots/editor-landscape-layout.png)
 
@@ -268,7 +286,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
 
 ### Tests
 
-* `cd signalk-plugin && node test.js` covers the compiler, the parse/print round trip, multiple displays, events, commands and the REST API.
+* `cd signalk-plugin && node test.js` covers the compiler, the parse/print round trip, generating pages from Signal K paths (`MDL.suggest` / `MDL.generate`: units, labels, groups, grid sizes, adding to a layout, the limits), multiple displays, events, commands and the REST API.
 * `test-e2e/` runs the editor against a real Signal K server, with sample data and two simulated displays, in headless Chrome. It needs Playwright for Python. See the comments in `reset.sh`. It covers:
   * dragging and resizing widgets, undo and redo
   * building a grid page with a toggle button
@@ -276,6 +294,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * saving and checking that the displays receive the new layout
   * adding a newly detected display and assigning it a layout
   * live page control and the MDL source round trip
+  * **From Signal K**: generating a layout from the server's sample data, adding its pages again to the same layout (unique ids), undo, saving it and giving it to a display
   * `e2e_remote.py` tests DisplaySK Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
   * the splash screen: a BMP uploaded and downloaded by a fake display, a large JPEG converted to PNG, a non-image refused, timeout and background saved, back to the logo

@@ -42,6 +42,7 @@
     live: true,
     values: {},          // path -> value (live)
     paths: [],
+    pathInfo: [],        // [{path, units, kind}] for Generate from Signal K
     undo: [],
     redo: []
   }
@@ -214,9 +215,15 @@
       if (!r.ok) return
       const tree = await r.json()
       const out = []
+      const info = []
       const walk = (o, pre) => {
         if (!o || typeof o !== 'object') return
-        if ('value' in o && (pre !== '')) { out.push(pre); return }
+        if ('value' in o && (pre !== '')) {
+          out.push(pre)
+          const v = o.value
+          info.push({ path: pre, units: o.meta && o.meta.units, kind: v === null ? 'null' : typeof v })
+          return
+        }
         for (const [k, v] of Object.entries(o)) {
           if (k === 'meta' || k === '$source' || k === 'timestamp' || k === 'values') continue
           walk(v, pre ? pre + '.' + k : k)
@@ -224,6 +231,7 @@
       }
       walk(tree, '')
       S.paths = out.sort()
+      S.pathInfo = info
       const dl = $('sk-paths')
       dl.replaceChildren(...S.paths.map(p => h('option', { value: p })))
     } catch (e) { /* no paths */ }
@@ -292,6 +300,7 @@
 
     // layouts
     els.push(h('div', { class: 'row' }, h('h3', {}, 'Layouts'), h('span', { class: 'spacer' }),
+      h('button', { class: 'small', id: 'generate-open', title: 'Generate pages and widgets from the Signal K paths on this server', onclick: openGenerate }, '⚡ From Signal K'),
       h('button', { class: 'small', title: 'New layout', onclick: newLayout }, '+ New')))
     if (newLayoutForm) {
       const name = h('input', { id: 'new-layout-name', placeholder: 'Layout name', style: { flex: 1, minWidth: 0 } })
@@ -402,6 +411,99 @@
     S.pageIdx = 0
     S.sel = { kind: 'layout' }
     changed(true)
+  }
+
+  /* Generate from Signal K: pages and widgets from the paths the server has */
+  const genLast = { orientation: 'portrait', style: 'grid', per: 4, off: ['other'] }   // last choices
+  async function openGenerate () {
+    await loadPaths()
+    const box = $('generate')
+    const cur = layout()
+    const sug = MDL.suggest(S.pathInfo)
+    const groups = MDL.groupsOf(sug)
+    const close = () => box.classList.add('hidden')
+    if (!sug.length) {
+      box.replaceChildren(h('div', { class: 'dialog' },
+        h('h2', {}, 'Generate from Signal K'),
+        h('p', {}, 'This server has no numeric or on/off values yet. Connect your instruments (or the sample data) and try again.'),
+        h('p', {}, h('button', { onclick: close }, 'Close'))))
+      box.classList.remove('hidden')
+      return
+    }
+    const checks = groups.map(g => h('input', { type: 'checkbox', checked: !genLast.off.includes(g.id), 'data-group': g.id }))
+    const target = h('select', { id: 'generate-target' },
+      h('option', { value: 'new' }, 'a new layout'),
+      h('option', { value: 'add' }, `"${cur.name}" (add pages)`))
+    const name = h('input', { id: 'generate-name', value: 'Boat data', style: { flex: 1, minWidth: 0 } })
+    const orient = h('select', { id: 'generate-orientation' }, h('option', { value: 'portrait' }, '▯ portrait'), h('option', { value: 'landscape' }, '▭ landscape'))
+    const style = h('select', { id: 'generate-style' }, h('option', { value: 'grid' }, 'grid'), h('option', { value: 'stack' }, 'stack (rows)'))
+    const per = h('select', { id: 'generate-per' }, [2, 3, 4, 6, 8].map(n => h('option', { value: n, selected: n === genLast.per }, String(n))))
+    orient.value = genLast.orientation
+    style.value = genLast.style
+    const summary = h('p', { class: 'muted', id: 'generate-summary' })
+    const opts = () => ({
+      orientation: orient.value,
+      style: style.value,
+      perPage: +per.value,
+      groups: groups.filter((g, i) => checks[i].checked).map(g => g.id),
+      into: target.value === 'add' ? cur.doc : null
+    })
+    const update = () => {
+      const adding = target.value === 'add'
+      name.disabled = adding
+      orient.disabled = adding
+      if (adding) orient.value = MDL.orientationOf(cur.doc)
+      const r = MDL.generate(S.pathInfo, opts())
+      summary.textContent = r.pages
+        ? `${r.pages} page${r.pages > 1 ? 's' : ''}, ${r.widgets} widget${r.widgets > 1 ? 's' : ''}` +
+          (r.skipped.length ? ` (${r.skipped.length} paths left out: the display holds ${MDL.LIMITS.pages} pages, ${MDL.LIMITS.widgets} widgets, ${MDL.LIMITS.paths} paths)` : '')
+        : 'Nothing to add: choose at least one group' + (adding ? ', or the layout is full' : '')
+      go.disabled = !r.pages
+    }
+    const go = h('button', {
+      class: 'primary',
+      id: 'generate-go',
+      onclick: () => {
+        const o = opts()
+        const r = MDL.generate(S.pathInfo, o)
+        if (!r.pages) return
+        Object.assign(genLast, { style: o.style, per: o.perPage, off: groups.filter((g, i) => !checks[i].checked).map(g => g.id) })
+        if (!o.into) genLast.orientation = o.orientation
+        try { MDL.compile(r.doc) } catch (e) { return toast('Cannot generate: ' + e.message, 6000) }
+        pushUndo()
+        if (o.into) {
+          const first = cur.doc.pages.length
+          cur.doc = r.doc
+          S.pageIdx = first
+        } else {
+          const nm = name.value.trim() || 'Boat data'
+          const l = { id: layoutId(nm), name: nm, doc: r.doc }
+          S.cfg.layouts.push(l)
+          S.layoutId = l.id
+          S.pageIdx = 0
+        }
+        S.sel = { kind: 'page' }
+        close()
+        toast(`${r.pages} pages, ${r.widgets} widgets generated - edit them, then Save`, 4000)
+        changed(true)
+      }
+    }, 'Generate')
+    for (const el of [target, orient, style, per, ...checks]) el.onchange = update
+    box.replaceChildren(h('div', { class: 'dialog generate' },
+      h('h2', {}, 'Generate from Signal K'),
+      h('p', { class: 'muted' }, `${sug.length} values on this server. One page per group, with a widget per value: units, decimals and labels chosen from the Signal K path and its units.`),
+      h('div', { class: 'groups' }, groups.map((g, i) => h('label', { class: 'toggle' }, checks[i], ` ${g.title} `, h('span', { class: 'muted' }, `(${g.count})`)))),
+      h('div', { class: 'form' },
+        h('label', {}, 'Into'), target,
+        h('label', {}, 'Name'), name,
+        h('label', {}, 'Orientation'), orient,
+        h('label', {}, 'Pages'), style,
+        h('label', {}, 'Widgets per page'), per),
+      summary,
+      h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { onclick: close }, 'Cancel'), go)))
+    box.classList.remove('hidden')
+    update()
+    name.focus()
   }
 
   function duplicateLayout (l) {

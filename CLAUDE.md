@@ -41,7 +41,8 @@ There are two board profiles (see `firmware/profiles/`):
 | Area | Status |
 |---|---|
 | Plugin logic (`index.js`, `public/mdl.js`) | ✅ Unit tests in `signalk-plugin/test.js` pass |
-| Editor and remote web apps | ✅ End-to-end tests against a **real signalk-server 2.38.0** with sample NMEA data and fake displays, in headless Chrome (`test-e2e/`). Last run 2026-12-19 (port set by `SK_PORT`); the screenshots in `docs/screenshots/` come from that run. |
+| Editor and remote web apps | ✅ End-to-end tests against a **real signalk-server 2.38.0** with sample NMEA data and fake displays, in headless Chrome (`test-e2e/`). Last run 2026-12-20 on macOS (Chrome 159, port set by `SK_PORT`); the editor screenshots in `docs/screenshots/` come from that run, the remote ones from 2026-12-19. |
+| Editor **⚡ From Signal K** (`mdl.js suggest/generate/groupsOf`, `app.js openGenerate()`): pages and widgets from the server's paths and their meta units | ✅ 2026-12-20: `test.js` (units, labels, groups, skipped paths, grid sizes, adding to a layout without id clashes, the 16/160/128 limits, MDL round trip) and `e2e.py` against signalk-server 2.38.0 with the sample NMEA data: 12 values → Navigation 6, Wind 4, Depth 1, Performance 1; added again to the same layout (`nav2`…), undo, saved and given to the fake `mast` display, which received its pages. ❌ Not tried with a real boat's data or on a hardware display |
 | Firmware UI (`ui.c`), layout model (`layout.c`), touch descriptor parser (`hid_touch_desc.c`) | ✅ Compiled on the PC with real LVGL 9.6 in a host simulator (`host-test/sim`). Covers swipes, taps, sliders, press and release, commands, all 4 rotations, and touch mapping through `lv_draw_sw_rotate`. |
 | `sk_client.c`, `net.c`, `touch.c`, `main.c` | ✅ Compiled and linked with ESP-IDF v5.5.7 in CI for both profiles, 0 warnings (2026-12-19), including the route-loss reconnect and `pingpong_timeout_sec`. Never run. ⚠️ CI builds with an empty Wi-Fi SSID, so the compiler drops the rest of `net.c wifi_start()` after the SSID check: that code is compiled but its `esp_wifi_*` calls are not linked. |
 | Hostile values (NaN, Infinity, 1e20 on an angle path) | ✅ `test_layout.c` and `test.js`: show `--` or a wrapped angle, no hang (fixed 2026-12-19) |
@@ -134,7 +135,7 @@ host-test/
 
 signalk-plugin/
   index.js                plugin: config, multi-display, PUT handlers, scenes, REST API
-  public/mdl.js           MDL parse/print/compile + unit formatting, UMD (used by Node AND the browser)
+  public/mdl.js           MDL parse/print/compile + unit formatting + generate (pages from Signal K paths), UMD (used by Node AND the browser)
   public/index.html, app.js, style.css   visual layout editor (Signal K web app)
   examples/default.mdl, landscape.mdl
   test.js                 unit tests (no dependencies)

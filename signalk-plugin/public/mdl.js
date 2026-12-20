@@ -650,9 +650,218 @@
     return r
   }
 
+  /* ------------------------------------------- generate from paths -- */
+
+  /*
+   * Pages and widgets from the Signal K paths a server has.
+   *   entries: [{ path, units?, kind? }] or path strings. units is the Signal K
+   *            meta unit (m/s, rad, K, ratio, V, A, m, Hz…), kind the value's
+   *            type (number, boolean, string, object).
+   * suggest(entries) -> [{ group, path, type, label, unit, dec, min, max, id }]
+   *   one widget per usable path, in display order; strings, objects (position…),
+   *   the displays' own paths and notifications are left out.
+   * generate(entries, opts) -> { doc, pages, widgets, skipped }
+   *   opts: orientation (portrait|landscape), style (grid|stack), perPage (1..8),
+   *         groups (group ids to keep; default all), into (a doc to add pages to)
+   *   One page per group (more when a group has more than perPage widgets), within
+   *   LIMITS; skipped lists the paths that did not fit.
+   */
+  const GROUPS = [
+    { id: 'nav', title: 'Navigation', test: p => /^navigation\./.test(p) },
+    { id: 'wind', title: 'Wind', test: p => /^environment\.wind\./.test(p) },
+    { id: 'depth', title: 'Depth', test: p => /^environment\.depth\./.test(p) },
+    { id: 'perf', title: 'Performance', test: p => /^performance\./.test(p) },
+    { id: 'steering', title: 'Steering', test: p => /^steering\./.test(p) },
+    { id: 'env', title: 'Environment', test: p => /^environment\./.test(p) },
+    { id: 'engine', title: 'Engine', test: p => /^propulsion\./.test(p) },
+    { id: 'elec', title: 'Electrical', test: p => /^electrical\./.test(p) },
+    { id: 'tanks', title: 'Tanks', test: p => /^tanks\./.test(p) },
+    { id: 'other', title: 'Other', test: () => true }
+  ]
+  /* well-known paths: short id, label, unit, decimals */
+  const KNOWN = {
+    'navigation.speedOverGround': ['sog', 'SOG', 'kn', 1],
+    'navigation.speedThroughWater': ['stw', 'STW', 'kn', 1],
+    'navigation.courseOverGroundTrue': ['cog', 'COG', 'bearing', 0],
+    'navigation.courseOverGroundMagnetic': ['cogm', 'COG MAG', 'bearing', 0],
+    'navigation.headingTrue': ['hdg', 'HDG', 'bearing', 0],
+    'navigation.headingMagnetic': ['hdgm', 'HDG MAG', 'bearing', 0],
+    'navigation.magneticVariation': ['var', 'VAR', 'angle', 1],
+    'navigation.rateOfTurn': ['rot', 'ROT', 'deg', 1],
+    'navigation.log': ['log', 'LOG', 'nm', 1],
+    'navigation.trip.log': ['trip', 'TRIP', 'nm', 1],
+    'navigation.attitude.roll': ['heel', 'HEEL', 'angle', 0],
+    'navigation.attitude.pitch': ['pitch', 'PITCH', 'angle', 0],
+    'navigation.leewayAngle': ['leeway', 'LEEWAY', 'angle', 0],
+    'environment.wind.speedApparent': ['aws', 'AWS', 'kn', 1],
+    'environment.wind.angleApparent': ['awa', 'AWA', 'angle', 0],
+    'environment.wind.speedTrue': ['tws', 'TWS', 'kn', 1],
+    'environment.wind.angleTrueWater': ['twa', 'TWA', 'angle', 0],
+    'environment.wind.angleTrueGround': ['twag', 'TWA GND', 'angle', 0],
+    'environment.wind.speedOverGround': ['wsog', 'WIND GND', 'kn', 1],
+    'environment.wind.directionTrue': ['twd', 'TWD', 'bearing', 0],
+    'environment.wind.directionMagnetic': ['twdm', 'TWD MAG', 'bearing', 0],
+    'environment.depth.belowTransducer': ['depth', 'DEPTH', 'm', 1],
+    'environment.depth.belowKeel': ['dbk', 'UNDER KEEL', 'm', 1],
+    'environment.depth.belowSurface': ['dbs', 'DEPTH SURF', 'm', 1],
+    'environment.water.temperature': ['wtemp', 'WATER', 'C', 1],
+    'environment.outside.temperature': ['air', 'AIR', 'C', 1],
+    'environment.inside.temperature': ['cabin', 'CABIN', 'C', 1],
+    'environment.current.drift': ['drift', 'DRIFT', 'kn', 1],
+    'environment.current.setTrue': ['set', 'SET', 'bearing', 0],
+    'steering.rudderAngle': ['rudder', 'RUDDER', 'angle', 0],
+    'performance.velocityMadeGood': ['vmg', 'VMG', 'kn', 1],
+    'performance.velocityMadeGoodToWaypoint': ['vmgwp', 'VMG WPT', 'kn', 1],
+    'performance.polarSpeed': ['polar', 'POLAR', 'kn', 1],
+    'performance.polarSpeedRatio': ['polarpc', 'POLAR %', '%', 0]
+  }
+  /* path segments, as words for a label */
+  const WORDS = {
+    currentlevel: 'LEVEL', stateofcharge: 'SOC', temperature: 'TEMP', voltage: 'VOLTS', current: 'AMPS',
+    revolutions: 'REV/S', oilpressure: 'OIL', oiltemperature: 'OIL TEMP', coolanttemperature: 'COOLANT',
+    currentvolume: 'VOLUME', relativehumidity: 'HUMIDITY', humidity: 'HUMIDITY', pressure: 'PRESSURE',
+    runtime: 'HOURS', fuel: 'FUEL', freshwater: 'WATER', wastewater: 'WASTE', blackwater: 'BLACK',
+    timetogo: 'TIME TO GO', distance: 'DIST', bearingtrue: 'BRG', bearingmagnetic: 'BRG MAG',
+    crosstrackerror: 'XTE', velocitymadegood: 'VMG', capacity: 'CAPACITY', power: 'WATTS'
+  }
+  const SKIP = /^(displays|notifications|providers|design|communication|sensors|registrations|uuid|mmsi|name|flag|port|url)(\.|$)/
+
+  function words (seg) {
+    const k = String(seg).toLowerCase()
+    if (WORDS[k]) return WORDS[k]
+    return String(seg).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toUpperCase()
+  }
+
+  /* a short caption: the last segment, with the instance before it (house, port, fuel 0) when it fits */
+  function labelOf (path) {
+    const parts = path.split('.')
+    const last = words(parts[parts.length - 1])
+    const containers = /^(navigation|environment|electrical|propulsion|tanks|steering|performance|batteries|inverters|chargers|solar|alternators|outside|inside|water|wind|depth|current|courseGreatCircle|courseRhumbline|nextPoint|autopilot|target|trip|attitude)$/i
+    let inst = []
+    for (let i = parts.length - 2; i >= 0 && inst.length < 2; i--) {
+      if (containers.test(parts[i])) break
+      inst.unshift(/^\d+$/.test(parts[i]) ? parts[i] : words(parts[i]))
+      if (!/^\d+$/.test(parts[i])) break
+    }
+    const full = [...inst, last].join(' ')
+    if (full.length <= LIMITS.label) return full
+    return last.slice(0, LIMITS.label)
+  }
+
+  /* unit and decimals from the Signal K meta unit, with the path as a hint */
+  function unitOf (path, units) {
+    const last = path.split('.').pop()
+    switch (units) {
+      case 'm/s': return ['kn', 1]
+      case 'rad':
+        if (/heading|course|bearing|direction|set/i.test(last)) return ['bearing', 0]
+        return ['angle', 0]
+      case 'rad/s': return ['deg', 1]
+      case 'K': return ['C', 1]
+      case 'ratio': return ['%', 0]
+      case 'V': return ['V', 1]
+      case 'A': return ['A', 1]
+      case 'm': return /log|distance/i.test(path) ? ['nm', 1] : ['m', 1]
+      case 'm3': return ['raw', 3]
+      default: return ['raw', /Pa|s|J|W|Hz/.test(units || '') ? 0 : 1]
+    }
+  }
+
+  function entryOf (e) {
+    if (typeof e === 'string') return { path: e }
+    return e && typeof e.path === 'string' ? e : null
+  }
+
+  function suggest (entries) {
+    const seen = new Set()
+    const out = []
+    for (const raw of entries || []) {
+      const e = entryOf(raw)
+      if (!e || seen.has(e.path)) continue
+      seen.add(e.path)
+      const path = e.path
+      if (!path || path.length > LIMITS.path || SKIP.test(path)) continue
+      // positions, names, states; a null value counts when the path has a unit (no data yet)
+      if (e.kind && !['number', 'boolean'].includes(e.kind) && !(e.kind === 'null' && e.units)) continue
+      const group = GROUPS.find(g => g.test(path)).id
+      const k = KNOWN[path]
+      const w = { group, path, type: 'value' }
+      if (e.kind === 'boolean') Object.assign(w, { type: 'led', label: labelOf(path) })
+      else if (k) Object.assign(w, { id: k[0], label: k[1], unit: k[2], dec: k[3] })
+      else {
+        const [unit, dec] = unitOf(path, e.units)
+        Object.assign(w, { label: labelOf(path), unit, dec })
+        if (unit === '%' && /currentLevel|stateOfCharge/.test(path)) Object.assign(w, { type: 'bar', min: 0, max: 100 })
+      }
+      out.push(w)
+    }
+    const order = GROUPS.map(g => g.id)
+    return out
+      .map((w, i) => ({ w, i, known: KNOWN[w.path] ? Object.keys(KNOWN).indexOf(w.path) : 1e6 }))
+      .sort((a, b) => order.indexOf(a.w.group) - order.indexOf(b.w.group) || a.known - b.known || a.w.path.localeCompare(b.w.path))
+      .map(x => x.w)
+  }
+
+  /* groups present in a suggestion, with their widget counts */
+  function groupsOf (suggestion) {
+    return GROUPS.map(g => ({ id: g.id, title: g.title, count: suggestion.filter(w => w.group === g.id).length })).filter(g => g.count)
+  }
+
+  function generate (entries, opts = {}) {
+    const into = opts.into ? JSON.parse(JSON.stringify(opts.into)) : null
+    const orientation = into ? orientationOf(into) : (opts.orientation === 'landscape' ? 'landscape' : 'portrait')
+    const style = opts.style === 'stack' ? 'stack' : 'grid'
+    const per = Math.max(1, Math.min(8, Math.round(+opts.perPage || 4)))
+    const keep = opts.groups ? new Set(opts.groups) : null
+    const doc = into || { display: { orientation }, themes: { day: {}, night: {} }, pages: [] }
+    const pageIds = new Set(doc.pages.map(p => p.id))
+    const ids = new Set(doc.pages.flatMap(p => p.widgets.map(w => w.id)))
+    const paths = new Set()
+    let nwidgets = ids.size
+    for (const p of doc.pages) for (const w of p.widgets) for (const k of ['path', 'state']) if (w.attrs && w.attrs[k]) paths.add(w.attrs[k])
+    // grid sized to the widgets on the page: no empty cells, a single value fills the screen
+    const layoutFor = n => {
+      if (style === 'stack') return { mode: 'stack' }
+      const across = n <= 3 ? 1 : 2
+      const along = Math.ceil(n / across)
+      return { mode: 'grid', size: orientation === 'portrait' ? `${across}x${along}` : `${along}x${across}` }
+    }
+    const list = suggest(entries).filter(w => !keep || keep.has(w.group))
+    const skipped = []
+    let pages = 0
+    let widgets = 0
+    for (const g of GROUPS) {
+      const ws = list.filter(w => w.group === g.id)
+      for (let n = 0; n * per < ws.length; n++) {
+        const chunk = ws.slice(n * per, n * per + per)
+        if (doc.pages.length >= LIMITS.pages) { skipped.push(...chunk.map(w => w.path)); continue }
+        const pg = { id: uniqueId(g.id, pageIds), title: g.title + (n ? ' ' + (n + 1) : ''), layout: null, widgets: [] }
+        for (const w of chunk) {
+          if (nwidgets >= LIMITS.widgets || (!paths.has(w.path) && paths.size >= LIMITS.paths)) { skipped.push(w.path); continue }
+          const id = uniqueId(w.id || w.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''), ids)
+          ids.add(id)
+          paths.add(w.path)
+          nwidgets++
+          const attrs = { label: w.label, path: w.path }
+          if (w.unit) attrs.unit = w.unit
+          if (w.dec !== undefined) attrs.dec = String(w.dec)
+          if (w.min !== undefined) { attrs.min = String(w.min); attrs.max = String(w.max) }
+          pg.widgets.push({ type: w.type, id, attrs, flags: [] })
+        }
+        if (!pg.widgets.length) continue
+        pg.layout = layoutFor(pg.widgets.length)
+        pageIds.add(pg.id)
+        doc.pages.push(pg)
+        pages++
+        widgets += pg.widgets.length
+      }
+    }
+    return { doc, pages, widgets, skipped }
+  }
+
   return {
     splashHash, splashSniff, SPLASH,
-    parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId,
+    parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf,
     MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
     DISPLAY_DEFAULTS, DEFAULT_THEMES, SIZES, orientationOf
   }
