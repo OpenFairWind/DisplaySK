@@ -16,10 +16,12 @@ int net_wifi_rssi(void);
 /* True when at least one interface has an IP address. */
 bool net_up(void);
 
-/* Counts how often the interface carrying the traffic went away (Ethernet
-   cable pulled, Wi-Fi dropped while it was the only link). A TCP connection
-   opened on that interface is dead even if no error shows yet. */
-unsigned net_route_losses(void);
+/* Counts how often the interface carrying the traffic changed: it went away
+   (Ethernet cable pulled, Wi-Fi dropped while it was the only link), or
+   Ethernet came back while Wi-Fi carried it. A TCP connection opened on the
+   old interface is dead, or stuck on Wi-Fi with no loss counted if Wi-Fi then
+   drops, so it should be reopened over the new route. */
+unsigned net_route_changes(void);
 
 /* ------------------------------------------------ Wi-Fi settings (UI) --
  * The network name and password live in NVS (namespace "mast"); the
