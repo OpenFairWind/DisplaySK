@@ -81,7 +81,8 @@ Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.3
 boot, HDMI, USB touch, the settings screen, Wi-Fi, the Signal K device access request, and a plugin-driven layout.
 On the Olimex ESP32-P4-PC with an ESP32-C6 on UEXT (2026-12-20): HDMI, USB touch, a USB keyboard and mouse,
 Wi-Fi join, Signal K over Wi-Fi, a cold power-up of both boards, Signal K over Ethernet, and the move
-to Wi-Fi and back when the cable is pulled and plugged in again.
+to Wi-Fi and back when the cable is pulled and plugged in again, and Wi-Fi coming back by itself after the C6
+restarts.
 **Not verified**: the Ethernet link on the Waveshare kit,
 the editor and remote with security on.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

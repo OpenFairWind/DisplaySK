@@ -214,6 +214,7 @@ degraded operation to stopping:
 |---|---|
 | No plugin answer yet | Built-in "Sail" page with the four primary values |
 | Signal K unreachable | "NO SIGNAL K" indicator; the client reconnects every 3 s; after 60 s without mDNS success it searches again. If mDNS finds nothing, the server can be typed on the Settings screen (kept in NVS) |
+| Wi-Fi co-processor (ESP32-C6) restarts on its own | `net.c` sees ESP-Hosted's `CP_INIT` event, marks Wi-Fi down and starts it again on the C6 (~2 s to an IP) |
 | Link carrying the traffic lost, or Ethernet back | The WebSocket restarts at once over the remaining link, or back over Ethernet when the cable returns (`net_route_changes()`); silent failures are caught by a 20 s pong timeout |
 | Stale or non-finite value | `--` (NaN, ±Infinity and absurd magnitudes cannot hang the formatter) |
 | Malformed or oversized layout | Rejected; the previous layout stays |
