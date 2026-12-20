@@ -218,7 +218,7 @@ cd sim && ./run.sh preview ../../signalk-plugin/examples/landscape.mdl   # PNG p
 npm i -g signalk-server  # or a local install; then:
 cd signalk-plugin/test-e2e
 SK=$(which signalk-server) CONF=/tmp/skconf WS_MODULE=/path/to/node_modules/ws SK_PORT=3000 sh reset.sh   # pick a free SK_PORT
-CHROME=/path/to/chrome python3 e2e.py            # editor (pip install playwright)
+CHROME=/path/to/chrome python3 e2e.py            # editor (pip install playwright pillow)
 sh reset.sh && CONF=/tmp/skconf CHROME=... python3 e2e_remote.py  # remote (needs a fresh reset; reads CONF)
 # Note: reset.sh stops the server that uses $CONF and every `node fake_display.js`. Pass the same SK_PORT to e2e*.py.
 

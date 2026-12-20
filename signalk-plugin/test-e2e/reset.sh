@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start a throw-away Signal K server with sample data, the plugin, the remote and three fake displays.
 #   SK=/path/to/signalk-server  CONF=/tmp/skconf  WS_MODULE=/path/to/node_modules/ws  [SK_PORT=3000]  ./reset.sh
-# then: CHROME=/path/to/chrome python3 e2e.py          editor     (pip install playwright)
+# then: CHROME=/path/to/chrome python3 e2e.py          editor     (pip install playwright pillow)
 #       CHROME=/path/to/chrome python3 e2e_remote.py   DisplaySK Remote (run after a fresh reset)
 # Pass the same SK_PORT to the e2e scripts. It stops only the server that uses this CONF
 # and the fake displays started from this folder, then starts fresh ones.

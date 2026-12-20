@@ -148,7 +148,7 @@ server with simulated displays (`fake_display.js` speaks the same protocol as
 the firmware).
 
 ```sh
-python3 -m pip install playwright && python3 -m playwright install chromium
+python3 -m pip install playwright pillow && python3 -m playwright install chromium
 mkdir -p /tmp/sk && (cd /tmp/sk && npm init -y >/dev/null && npm i signalk-server@2.38.0 ws)
 cd signalk-plugin/test-e2e
 export SK=/tmp/sk/node_modules/.bin/signalk-server CONF=/tmp/skconf \
