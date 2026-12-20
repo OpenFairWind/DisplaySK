@@ -11,6 +11,19 @@
     "h": { "type": "integer", "minimum": 100, "maximum": 4096, "description": "Logical height in px; h > w means portrait" },
     "orientation": { "enum": ["portrait", "landscape"], "description": "Informative; the firmware derives it from w and h" },
     "rot": { "enum": [0, 90, 180, 270], "description": "Added by the plugin per display: screen rotation (portrait 90, upside-down mounting adds 180). Default h > w ? 90 : 0" },
+    "splash": {
+      "description": "Added by the plugin per display: the splash screen shown at the next start (firmware/main/splash_img.c splash_parse). The display downloads a new image from GET /plugins/displaysk-editor/splash/<hash> and keeps it in its \"splash\" flash partition. Absent (an older plugin): the display keeps what it has",
+      "type": "object",
+      "required": ["ms", "bg", "hash", "fmt", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "ms": { "type": "integer", "minimum": 0, "maximum": 60000, "default": 15000, "description": "Longest time on screen; it goes earlier with the first Signal K value, a tap or a key. 0 = no splash screen" },
+        "bg": { "type": "string", "pattern": "^#[0-9a-f]{6}$", "default": "#ffffff", "description": "Background colour around the image" },
+        "hash": { "type": "string", "pattern": "^([0-9a-f]{8})?$", "description": "FNV-1a 32 of the image bytes, 8 lowercase hex digits (mdl.js splashHash); \"\" = the built-in DisplaySK logo" },
+        "fmt": { "enum": ["", "png", "bmp", "gif"], "description": "Image format; \"\" with the built-in logo" },
+        "size": { "type": "integer", "minimum": 0, "maximum": 1044480, "description": "Image size in bytes (at most 1 MB minus the 4 KB header sector); 0 with the built-in logo" }
+      }
+    },
     "swipe": { "enum": ["horizontal", "vertical", "off"], "default": "horizontal" },
     "indicator": { "enum": ["top", "bottom", "off"], "default": "top" },
     "tapnext": { "type": "boolean", "default": false },

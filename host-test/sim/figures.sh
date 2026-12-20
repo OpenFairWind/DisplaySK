@@ -3,7 +3,8 @@
 #
 #   ./figures.sh            writes docs/display-{portrait,landscape}{,-night}.png,
 #                           docs/pages/<layout>/<page>{,_night}.png (full size)
-#                           and docs/settings/*.png (the on-screen settings, from run.sh test)
+#                           docs/settings/*.png (the on-screen settings, from run.sh test)
+#                           and docs/splash/*.png (the splash screen at start, from run.sh test)
 #
 # Every image is rendered by ui.c + layout.c + LVGL 9.6 in the host simulator
 # (run.sh preview) from the example layouts in signalk-plugin/examples/, with
@@ -40,4 +41,10 @@ mkdir -p "$DOCS/settings"
 for f in settings settings_join settings_joined settings_land settings_land_other settings_denied settings_server settings_display_id settings_land_id access_pending \
          settings_turned keys_focus keys_slide; do
   cp "$HERE/$f.png" "$DOCS/settings/$f.png"
+done
+
+# the splash screen at start: the built-in logo, and a BMP from the editor (dark background, shrunk to fit)
+mkdir -p "$DOCS/splash"
+for f in splash splash_bmp; do
+  cp "$HERE/$f.png" "$DOCS/splash/$f.png"
 done

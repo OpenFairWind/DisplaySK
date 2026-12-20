@@ -22,7 +22,7 @@
       }
     },
     "config": {
-      "description": "Delta displays.<id>.config, plugin -> display: the compiled layout plus rot",
+      "description": "Delta displays.<id>.config, plugin -> display: the compiled layout plus rot and splash",
       "$ref": "layout-v2.schema.json"
     },
     "page": {

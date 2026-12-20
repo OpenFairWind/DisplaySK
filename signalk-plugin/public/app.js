@@ -47,7 +47,7 @@
     redo: []
   }
 
-  const snapshot = () => JSON.stringify({ layouts: S.cfg.layouts, displays: S.cfg.displays, nightMode: S.cfg.nightMode })
+  const snapshot = () => JSON.stringify({ layouts: S.cfg.layouts, displays: S.cfg.displays, nightMode: S.cfg.nightMode, splash: S.cfg.splash })
   function pushUndo () {
     S.undo.push(snapshot())
     if (S.undo.length > 100) S.undo.shift()
@@ -76,7 +76,8 @@
   const toConfig = () => ({
     nightMode: S.cfg.nightMode,
     layouts: S.cfg.layouts.map(l => ({ id: l.id, name: l.name, mdl: MDL.print(l.doc) })),
-    displays: S.cfg.displays
+    displays: S.cfg.displays,
+    splash: S.cfg.splash
   })
   const dirty = () => JSON.stringify(toConfig()) !== S.savedJson
 
@@ -120,7 +121,7 @@
       stripLines(d)
       return { id: l.id, name: l.name, doc: d }
     })
-    S.cfg = { nightMode: st.config.nightMode, layouts, displays: st.config.displays.map(d => Object.assign({}, d)) }
+    S.cfg = { nightMode: st.config.nightMode, layouts, displays: st.config.displays.map(d => Object.assign({}, d)), splash: Object.assign({ timeoutMs: MDL.SPLASH.defaultMs, bg: MDL.SPLASH.defaultBg }, st.config.splash) }
     S.savedJson = JSON.stringify(toConfig())
     if (!S.layoutId || !layout()) S.layoutId = layouts[0].id
     S.undo = []
@@ -1368,6 +1369,7 @@
         h('div', { class: 'row' }, 'Mode', nightSel,
           h('span', { class: 'muted' }, 'Now: ' + (S.server.night ? 'night' : 'day')),
           h('button', { class: 'small', onclick: () => remote(configured[0] ? configured[0].id : null, 'night', !S.server.night) }, 'Switch now'))),
+      splashCard(),
       h('div', { class: 'card' },
         h('h3', { style: { marginTop: 0 } }, 'Send a command'),
         h('p', { class: 'muted' }, 'Nextion-style: bsp.text="hi"; dpt.visible=0; soc.value=0.5; page wind; night on'),
@@ -1378,6 +1380,90 @@
           return h('div', { class: 'row cmd', style: { marginTop: '6px' } }, h('span', { style: { width: '120px' } }, d.name || d.id), inp, h('button', { class: 'small', onclick: send }, 'Send'))
         }))
     )
+  }
+
+  /* ----------------------------------------------------------- splash -- */
+
+  // The image every display shows at start, until its first Signal K value or
+  // the timeout. Uploading or removing it acts at once (the displays download it
+  // and keep it for their next start); the timeout and background need Save.
+  function splashCard () {
+    const sp = S.cfg.splash
+    const info = S.server.splash || { custom: false }
+    // preview on a 1280x720 panel at 1/4 scale: the image keeps its pixel size, shrunk only if larger
+    const PW = 320; const PH = 180; const k = PW / 1280
+    const iw = info.custom ? info.w : 512; const ih = info.custom ? info.h : 512
+    const fit = Math.min(1, 1280 / iw, 720 / ih)
+    const img = h('img', { id: 'splash-preview-img', alt: 'splash image', src: API + '/splash/image?h=' + (info.hash || 'logo'), style: { width: Math.round(iw * fit * k) + 'px', height: Math.round(ih * fit * k) + 'px', imageRendering: 'auto' } })
+    const preview = h('div', { id: 'splash-preview', class: 'splash-preview', style: { width: PW + 'px', height: PH + 'px', background: sp.bg } }, img)
+    const file = h('input', { type: 'file', id: 'splash-file', accept: 'image/png,image/bmp,image/gif,image/*', style: { display: 'none' }, onchange: () => { if (file.files[0]) uploadSplash(file.files[0]) } })
+    const ms = h('input', { type: 'number', id: 'splash-ms', min: 0, max: MDL.SPLASH.maxMs, step: 500, style: { width: '90px' }, value: sp.timeoutMs, onfocus: pushUndo, oninput: () => { const v = Math.round(+ms.value); sp.timeoutMs = Number.isFinite(v) ? Math.min(MDL.SPLASH.maxMs, Math.max(0, v)) : MDL.SPLASH.defaultMs; renderTop() } })
+    const bg = h('input', { type: 'color', id: 'splash-bg', value: sp.bg, onfocus: pushUndo, oninput: () => { sp.bg = bg.value; preview.style.background = bg.value; renderTop() } })
+    const what = info.custom
+      ? `${info.name || 'image'} · ${info.fmt.toUpperCase()} ${info.w}×${info.h} · ${Math.round(info.size / 1024)} KB`
+      : 'Built-in DisplaySK logo (PNG 512×512)'
+    return h('div', { class: 'card', id: 'splash-card' },
+      h('h3', { style: { marginTop: 0 } }, 'Splash screen (all displays)'),
+      h('p', { class: 'muted' }, 'Shown when a display starts, centred on the background colour, until its first Signal K value arrives or the timeout ends; a tap or a key skips it. PNG, BMP (16/24/32-bit, uncompressed) or GIF (animated too), up to 1920×1920 pixels and 1 MB; other images (JPEG, WebP, SVG…) are converted to PNG here. Images larger than the screen are shrunk to fit. A new image goes to the displays at once and is used from their next start; the timeout and background are applied when you press Save.'),
+      h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '16px' } },
+        preview,
+        h('div', {},
+          h('div', { id: 'splash-what', style: { marginBottom: '8px' } }, what),
+          h('div', { class: 'row' },
+            file,
+            h('button', { class: 'small primary', id: 'splash-choose', onclick: () => file.click() }, 'Choose image…'),
+            h('button', { class: 'small', id: 'splash-default', disabled: !info.custom, onclick: resetSplash }, 'Use the DisplaySK logo')),
+          h('div', { class: 'row', style: { marginTop: '8px' } }, 'Timeout', ms, 'ms', h('span', { class: 'muted' }, '(0 = no splash screen)')),
+          h('div', { class: 'row', style: { marginTop: '8px' } }, 'Background', bg))))
+  }
+
+  // a file the displays cannot decode becomes a PNG (canvas), fitted within 1920x1920
+  async function splashBytes (f) {
+    let bytes = new Uint8Array(await f.arrayBuffer())
+    let name = f.name
+    let s = MDL.splashSniff(bytes)
+    if (s.error || bytes.length > MDL.SPLASH.maxSize) {
+      const url = URL.createObjectURL(f)
+      try {
+        const im = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error(s.error || 'cannot read the image')); i.src = url })
+        const M = MDL.SPLASH.maxPx
+        const k = Math.min(1, M / im.naturalWidth, M / im.naturalHeight)
+        const c = document.createElement('canvas')
+        c.width = Math.max(1, Math.round(im.naturalWidth * k))
+        c.height = Math.max(1, Math.round(im.naturalHeight * k))
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height)
+        const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'))
+        bytes = new Uint8Array(await blob.arrayBuffer())
+        name = name.replace(/\.[^.]*$/, '') + '.png'
+        s = MDL.splashSniff(bytes)
+        if (s.error) throw new Error(s.error)
+        toast(`Converted to PNG ${c.width}×${c.height}`, 3000)
+      } finally { URL.revokeObjectURL(url) }
+    }
+    if (bytes.length > MDL.SPLASH.maxSize) throw new Error(`the image is ${Math.round(bytes.length / 1024)} KB: at most ${Math.floor(MDL.SPLASH.maxSize / 1024)} KB`)
+    return { bytes, name }
+  }
+
+  async function uploadSplash (f) {
+    try {
+      const { bytes, name } = await splashBytes(f)
+      const r = await fetch(API + '/splash', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(name).slice(0, 80) }, body: bytes })
+      if (r.status === 401 || r.status === 403) { $('login').classList.remove('hidden'); return }
+      const j = await r.json().catch(() => null)
+      if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || r.statusText)
+      S.server.splash = j.splash
+      toast('Splash image sent to the displays')
+      renderDisplays()
+    } catch (e) { toast('Splash image not used: ' + e.message, 6000) }
+  }
+
+  async function resetSplash () {
+    try {
+      const j = await api('DELETE', '/splash')
+      S.server.splash = j.splash
+      toast('Back to the DisplaySK logo')
+      renderDisplays()
+    } catch (e) { toast(e.message, 5000) }
   }
 
   // tell an online display to take another id; the server moves its settings and scene pages

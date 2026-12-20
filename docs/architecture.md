@@ -159,12 +159,12 @@ sequenceDiagram
   participant T as touch.c
   M->>S: sk_client_init() — g_layout in PSRAM, built-in "Sail" layout
   M->>D: bsp_display_start() — LT8912B, DSI, HDMI 1280×720
-  M->>U: ui_create() — screens from the built-in layout
+  M->>U: ui_create() — screens from the built-in layout, then the splash screen on top
   M->>T: touch_create_indev() — LVGL pointer
   M->>N: net_start() — Ethernet and/or Wi-Fi in the background
   M->>S: sk_client_start() — server set on screen, menuconfig host or mDNS; WebSocket
   M->>T: touch_start() — USB host, HID driver
-  Note over U: The display is usable (built-in page, "NO SIGNAL K")<br/>before any network exists
+  Note over U: The display is usable (built-in page, "NO SIGNAL K")<br/>before any network exists. The splash screen<br/>(image from the splash partition) covers it until<br/>the first Signal K value, the timeout, a tap or a key
 ```
 
 *Figure 4. Start-up order (`firmware/main/main.c`).*
@@ -187,6 +187,9 @@ flowchart TB
   subgraph TX["sk_tx task (8 KB)"]
     LOOP["subscribe, announce every 60 s<br/>send page and event PUTs<br/>reconnect on route loss / mDNS"]
   end
+  subgraph SPL["splash task (4 KB)"]
+    DL["new splash hash in the layout:<br/>HTTP GET the image, check it,<br/>write the splash partition"]
+  end
   subgraph USB["usb_lib + HID tasks"]
     HID["iface_cb: tip switch, X/Y"]
   end
@@ -197,6 +200,7 @@ flowchart TB
   EV -- "lock (copy widget)" --> G
   EV -- "sk_client_send_event" --> Q --> LOOP
   EV -- "sk_client_set_page" --> LOOP
+  RX -- "splash wanted (s_srv_mux)" --> DL
   HID -- "volatile x, y, down" --> LVGL
 ```
 
@@ -247,6 +251,8 @@ degraded operation to stopping:
 | Malformed or oversized layout | Rejected; the previous layout stays |
 | Unknown widget type in a newer layout | Skipped; the rest of the page renders |
 | Touch controller without X/Y | Tap = next page, long press = previous page |
+| Splash image damaged in flash, or cannot be decoded | The built-in logo; a download that fails is tried again a minute later, and the image only shows from the next start, so the display never waits for it |
+| No Signal K data at start | The splash screen closes after its timeout (15 s by default) and the built-in page shows |
 
 ## 5. Server side
 

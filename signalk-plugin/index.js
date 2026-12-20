@@ -34,6 +34,12 @@
  *   PUT  /plugins/displaysk-editor/api/config
  *   POST /plugins/displaysk-editor/api/compile
  *   POST /plugins/displaysk-editor/api/displays/:id/(page|night|command|rename)
+ *   PUT  /plugins/displaysk-editor/api/splash        splash image (PNG, BMP or GIF bytes)
+ *   DELETE /plugins/displaysk-editor/api/splash      back to the built-in DisplaySK logo
+ *
+ * Splash screen image for the displays (read access: a display's device token,
+ * signalk-server >= 2.31; any client with security off):
+ *   GET  /plugins/displaysk-editor/splash/:hash      the image named in displays.<id>.config "splash"
  */
 
 const fs = require('fs')
@@ -76,6 +82,14 @@ module.exports = function (app) {
     description: 'Use the "DisplaySK Editor" web app (Webapps menu) to edit displays, layouts, pages and widgets visually.',
     properties: {
       nightMode: { type: 'string', title: 'Night palette', enum: ['auto', 'day', 'night'], default: 'auto', description: 'auto follows environment.mode (signalk-derived-data)' },
+      splash: {
+        type: 'object',
+        title: 'Splash screen (the image: upload it in the DisplaySK Editor, Displays tab)',
+        properties: {
+          timeoutMs: { type: 'integer', title: 'Longest time on screen at start, ms (0 = none)', minimum: 0, maximum: 60000, default: 15000 },
+          bg: { type: 'string', title: 'Background colour (#rrggbb)', pattern: '^#[0-9a-fA-F]{6}$', default: '#ffffff' }
+        }
+      },
       displays: {
         type: 'array',
         title: 'Displays',
@@ -122,6 +136,63 @@ module.exports = function (app) {
   }
   plugin.uiSchema = { layouts: { items: { mdl: { 'ui:widget': 'textarea', 'ui:options': { rows: 20 } } } } }
 
+  /* ----------------------------------------------------------- splash -- */
+
+  /* The image is kept in the plugin's data directory (splash.img + splash.json);
+     its timeout and background colour are in the configuration (cfg.splash). */
+  function dataDir () {
+    const d = app.getDataDirPath ? app.getDataDirPath() : path.join(__dirname, 'data')
+    fs.mkdirSync(d, { recursive: true })
+    return d
+  }
+  let splashImage = null   // {hash, fmt, size, w, h, name} or null = the built-in logo; bytes read on demand
+
+  function loadSplash () {
+    splashImage = null
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(dataDir(), 'splash.json'), 'utf8'))
+      const bytes = fs.readFileSync(path.join(dataDir(), 'splash.img'))
+      const s = mdl.splashSniff(bytes)
+      if (!s.error && mdl.splashHash(bytes) === meta.hash && bytes.length === meta.size) splashImage = Object.assign({}, meta, s)
+    } catch (e) { /* none */ }
+  }
+
+  function saveSplash (bytes, name) {
+    if (!bytes || !bytes.length) throw new Error('empty image')
+    if (bytes.length > mdl.SPLASH.maxSize) throw Object.assign(new Error(`image is ${bytes.length} bytes: at most ${mdl.SPLASH.maxSize}`), { code: 413 })
+    const s = mdl.splashSniff(bytes)
+    if (s.error) throw new Error(s.error)
+    const meta = { hash: mdl.splashHash(bytes), fmt: s.fmt, size: bytes.length, w: s.w, h: s.h, name: String(name || '').slice(0, 80) }
+    fs.writeFileSync(path.join(dataDir(), 'splash.img'), bytes)
+    fs.writeFileSync(path.join(dataDir(), 'splash.json'), JSON.stringify(meta))
+    splashImage = meta
+    return meta
+  }
+
+  function deleteSplash () {
+    for (const f of ['splash.img', 'splash.json']) { try { fs.unlinkSync(path.join(dataDir(), f)) } catch (e) { /* gone */ } }
+    splashImage = null
+  }
+
+  /* what each display's layout carries: "hash" "" = the built-in logo */
+  function splashValue () {
+    const i = splashImage
+    return { ms: cfg.splash.timeoutMs, bg: cfg.splash.bg, hash: i ? i.hash : '', fmt: i ? i.fmt : '', size: i ? i.size : 0 }
+  }
+
+  function splashState () {
+    return Object.assign({ custom: !!splashImage }, splashImage || {}, { timeoutMs: cfg.splash.timeoutMs, bg: cfg.splash.bg })
+  }
+
+  function normaliseSplash (s) {
+    s = s && typeof s === 'object' ? s : {}
+    const ms = Number(s.timeoutMs)
+    return {
+      timeoutMs: Number.isInteger(ms) && ms >= 0 && ms <= mdl.SPLASH.maxMs ? ms : mdl.SPLASH.defaultMs,
+      bg: /^#[0-9a-f]{6}$/i.test(s.bg || '') ? s.bg.toLowerCase() : mdl.SPLASH.defaultBg
+    }
+  }
+
   /* ----------------------------------------------------------- config -- */
 
   // v0.1/v0.2 single-display settings become layout "default" on display "mast"
@@ -143,6 +214,7 @@ module.exports = function (app) {
       displays = [{ id: 'mast', name: 'Mast', layout: layouts[0].id, autoCycleSeconds: opts.autoCycleSeconds || 0 }]
     }
     return {
+      splash: normaliseSplash(opts.splash),
       scenes: normaliseScenes(opts.scenes),
       nightMode: ['auto', 'day', 'night'].includes(opts.nightMode) ? opts.nightMode : 'auto',
       layouts: layouts.map(l => ({ id: l.id, name: l.name || l.id, mdl: String(l.mdl || '') })),
@@ -207,6 +279,14 @@ module.exports = function (app) {
     }
     if (c.nightMode !== undefined && !['auto', 'day', 'night'].includes(c.nightMode)) errors.push({ where: 'nightMode', message: 'auto, day or night' })
     if (c.scenes !== undefined) errors.push(...validateScenes(c.scenes))
+    if (c.splash !== undefined) {
+      const s = c.splash
+      if (!s || typeof s !== 'object' || Array.isArray(s)) errors.push({ where: 'splash', message: 'must be {timeoutMs, bg}' })
+      else {
+        if (s.timeoutMs !== undefined && !(Number.isInteger(s.timeoutMs) && s.timeoutMs >= 0 && s.timeoutMs <= mdl.SPLASH.maxMs)) errors.push({ where: 'splash', message: `timeout: 0 to ${mdl.SPLASH.maxMs} ms (0 = no splash screen)` })
+        if (s.bg !== undefined && !/^#[0-9a-f]{6}$/i.test(s.bg)) errors.push({ where: 'splash', message: 'background: #rrggbb' })
+      }
+    }
     return errors
   }
 
@@ -365,7 +445,7 @@ module.exports = function (app) {
   function publishDisplay (id) {
     const c = compiledOf(id)
     if ((pageOf[id] || 0) >= c.layout.pages.length) pageOf[id] = 0
-    publish(`displays.${id}.config`, Object.assign({}, c.layout, { rot: rotOf(id) }))
+    publish(`displays.${id}.config`, Object.assign({}, c.layout, { rot: rotOf(id), splash: splashValue() }))
     publish(`displays.${id}.page`, pageOf[id] || 0)
     publish(`displays.${id}.night`, night)
   }
@@ -596,6 +676,7 @@ module.exports = function (app) {
       config: cfg,
       activeScene,
       layoutErrors,
+      splash: splashState(),
       displays: ids.map(id => {
         const d = displayCfg(id)
         const s = status[id] || {}
@@ -631,6 +712,49 @@ module.exports = function (app) {
   plugin.registerWithRouter = function (router) {
     const body = req => req.body || {}
     const need = res => { if (!cfg) { res.status(503).json({ error: 'plugin not started' }); return true } return false }
+
+    /* the displays download the splash image here: open to read-only tokens
+       where the server knows route permissions (signalk-server >= 2.31) */
+    const readable = typeof router.access === 'function' ? router.access('readonly') : router
+    readable.get('/splash/:hash', (req, res) => {
+      if (!splashImage || req.params.hash !== splashImage.hash) return res.status(404).json({ error: 'no such splash image' })
+      res.set('Cache-Control', 'no-cache')
+      res.type(splashImage.fmt === 'bmp' ? 'image/bmp' : `image/${splashImage.fmt}`)
+      res.send(fs.readFileSync(path.join(dataDir(), 'splash.img')))
+    })
+
+    // the editor: upload (raw bytes, any image/* or octet-stream type), remove, preview
+    router.put('/api/splash', (req, res) => {
+      if (need(res)) return
+      const chunks = []
+      let size = 0
+      let over = false
+      req.on('data', c => { size += c.length; if (size > mdl.SPLASH.maxSize) over = true; else chunks.push(c) })
+      req.on('end', () => {
+        if (over) return res.status(413).json({ ok: false, error: `image larger than ${mdl.SPLASH.maxSize} bytes` })
+        try {
+          let name = req.get('X-File-Name') || ''
+          try { name = decodeURIComponent(name) } catch (e) { /* as sent */ }
+          saveSplash(Buffer.concat(chunks), name)
+          for (const id of activeIds()) publishDisplay(id)
+          res.json({ ok: true, splash: splashState() })
+        } catch (e) {
+          res.status(e.code || 400).json({ ok: false, error: e.message })
+        }
+      })
+    })
+    router.delete('/api/splash', (req, res) => {
+      if (need(res)) return
+      deleteSplash()
+      for (const id of activeIds()) publishDisplay(id)
+      res.json({ ok: true, splash: splashState() })
+    })
+    router.get('/api/splash/image', (req, res) => {
+      if (!splashImage) return res.sendFile(path.join(__dirname, 'public', 'splash-default.png'))
+      res.set('Cache-Control', 'no-cache')
+      res.type(splashImage.fmt === 'bmp' ? 'image/bmp' : `image/${splashImage.fmt}`)
+      res.send(fs.readFileSync(path.join(dataDir(), 'splash.img')))
+    })
 
     router.get('/api/state', (req, res) => { if (!need(res)) res.json(stateJson()) })
     router.get('/api/example', (req, res) => res.type('text/plain').send(DEFAULT_MDL))
@@ -679,6 +803,7 @@ module.exports = function (app) {
   plugin.start = function (opts, restart) {
     restartPlugin = typeof restart === 'function' ? restart : null
     cfg = normalise(opts)
+    loadSplash()
     compileAll()
     handled = new Set()
     if (cfg.nightMode !== 'auto') night = cfg.nightMode === 'night'
@@ -724,5 +849,7 @@ module.exports = function (app) {
 
   // for tests
   plugin._state = () => stateJson()
+  plugin._saveSplash = (bytes, name) => { const m = saveSplash(bytes, name); for (const id of activeIds()) publishDisplay(id); return m }
+  plugin._deleteSplash = () => { deleteSplash(); for (const id of activeIds()) publishDisplay(id) }
   return plugin
 }

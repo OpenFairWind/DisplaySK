@@ -158,6 +158,63 @@ with sync_playwright() as p:
     pg.wait_for_selector('tr:has(td b:text-is("bridge")) .dot.on')
     assert pg.evaluate('window.__editor.cfg.displays.map(d => d.id)') == ['mast', 'bridge'], 'editor reloaded the renamed config'
 
+    # splash screen: the built-in logo, then a BMP from a file, then a JPEG (converted to PNG here)
+    pg.click('button[data-view=displays]')
+    pg.wait_for_selector('#splash-card')
+    assert 'Built-in DisplaySK logo' in pg.inner_text('#splash-what')
+    assert pg.evaluate("document.querySelector('#splash-preview-img').naturalWidth") == 512
+    import struct, os
+    w, h = 200, 100
+    row = (24 * w + 31) // 32 * 4
+    px = b''.join((bytes([0x30, 0x84, 0x0a]) * w).ljust(row, b'\0') for _ in range(h))   # BGR: #0a8430
+    bmp = b'BM' + struct.pack('<IHHI', 54 + len(px), 0, 0, 54) + struct.pack('<IiiHHIIiiII', 40, w, h, 1, 24, 0, len(px), 2835, 2835, 0, 0) + px
+    open('splash_test.bmp', 'wb').write(bmp)
+    pg.set_input_files('#splash-file', 'splash_test.bmp')
+    pg.wait_for_function("document.querySelector('#splash-what').textContent.includes('BMP 200×100')")
+    sp = state()['splash']
+    print('splash after upload:', sp)
+    assert sp['custom'] and sp['fmt'] == 'bmp' and sp['size'] == len(bmp) and sp['name'] == 'splash_test.bmp'
+    got = urllib.request.urlopen(BASE + '/plugins/displaysk-editor/splash/' + sp['hash']).read()
+    assert got == bmp, 'the displays download the bytes that were uploaded'
+    cfg = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
+    assert cfg['splash'] == {'ms': 15000, 'bg': '#ffffff', 'hash': sp['hash'], 'fmt': 'bmp', 'size': len(bmp)}, cfg['splash']
+    for _ in range(20):
+        if f"splash {sp['hash']}: HTTP 200, {len(bmp)} bytes" in open('mast.log').read(): break
+        time.sleep(0.5)
+    assert f"splash {sp['hash']}: HTTP 200, {len(bmp)} bytes" in open('mast.log').read(), 'the fake display downloaded it'
+    # a format the displays cannot decode: the editor converts it to PNG
+    from PIL import Image
+    Image.new('RGB', (2400, 1200), (10, 132, 255)).save('splash_test.jpg', quality=90)
+    pg.set_input_files('#splash-file', 'splash_test.jpg')
+    pg.wait_for_function("document.querySelector('#splash-what').textContent.includes('PNG 1920×960')")
+    sp = state()['splash']
+    assert sp['fmt'] == 'png' and (sp['w'], sp['h']) == (1920, 960) and sp['name'] == 'splash_test.png', sp
+    # an image that is not one: refused, the last one stays
+    open('splash_test.txt', 'w').write('not an image')
+    pg.set_input_files('#splash-file', 'splash_test.txt')
+    pg.wait_for_selector('.toast:has-text("Splash image not used")')
+    assert state()['splash']['hash'] == sp['hash']
+    # the BMP again, a 3 s timeout and a dark background: applied with Save
+    pg.set_input_files('#splash-file', 'splash_test.bmp')
+    pg.wait_for_function("document.querySelector('#splash-what').textContent.includes('BMP 200×100')")
+    pg.fill('#splash-ms', '3000')
+    pg.fill('#splash-bg', '#102030')
+    pg.click('#save'); time.sleep(3)
+    assert state()['config']['splash'] == {'timeoutMs': 3000, 'bg': '#102030'}, state()['config']['splash']
+    cfg = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
+    assert cfg['splash']['ms'] == 3000 and cfg['splash']['bg'] == '#102030' and cfg['splash']['fmt'] == 'bmp'
+    pg.click('button[data-view=displays]')
+    pg.wait_for_selector('#splash-card')
+    time.sleep(0.5)
+    pg.locator('#splash-card').screenshot(path='10_splash.png')
+    # back to the built-in logo
+    pg.click('#splash-default')
+    pg.wait_for_function("document.querySelector('#splash-what').textContent.includes('Built-in')")
+    assert not state()['splash']['custom']
+    cfg = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
+    assert cfg['splash']['hash'] == '' and cfg['splash']['ms'] == 3000
+    for f in ('splash_test.bmp', 'splash_test.jpg', 'splash_test.txt'): os.remove(f)
+
     # switch the default layout to landscape: free pages are scaled; undo restores
     pg.click('button[data-view=layouts]')
     pg.click('#sidebar .list >> nth=0 >> li >> nth=0')

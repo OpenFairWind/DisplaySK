@@ -18,12 +18,12 @@ different team can build it from the description and obtain consistent behaviour
 | Signal K plugin, MDL compiler, editor | `signalk-plugin/` | — |
 | DisplaySK Remote | `signalk-remote/` | — |
 | Unit tests (compiler, plugin) | `signalk-plugin/test.js` | `node test.js` |
-| Host C tests (layout model, HID parser) | `host-test/test_layout.c`, `host-test/test_touch.c` | gcc |
+| Host C tests (layout model, HID parser, splash image checks) | `host-test/test_layout.c`, `host-test/test_touch.c`, `host-test/test_splash.c` … | gcc |
 | UI simulator and scenarios | `host-test/sim/` | `run.sh test` |
 | End-to-end tests | `signalk-plugin/test-e2e/` | `reset.sh`, `e2e.py`, `e2e_remote.py` |
 | Interface schemas | `docs/schemas/*.schema.json` | written from `mdl.js`, `index.js` |
 | Schema conformance check | `docs/schemas/validate.py` | Python + Node |
-| Display figures | `docs/display-*.png`, `docs/pages/` | `host-test/sim/figures.sh` |
+| Display figures | `docs/display-*.png`, `docs/pages/`, `docs/settings/`, `docs/splash/` | `host-test/sim/figures.sh` |
 | Web-app screenshots | `docs/screenshots/` | the e2e tests (see §3.5) |
 | Player screenshots | `docs/players/` | `players/common/test/screenshots.sh` (see §3.8) |
 | Player config schema | `docs/schemas/player-config.schema.json` | written from `player_config.c` |
@@ -88,11 +88,12 @@ cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o test_access && ./test_access
 cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url && ./test_url
 cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o test_keynav && ./test_keynav
+cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_splash.c ../firmware/main/splash_img.c ../firmware/main/splash_logo.c sim/.build/cJSON/cJSON.c -o test_splash && ./test_splash
 ```
 
 Expected output: `touch descriptor + gesture tests passed`, `UI simulation passed`,
 `layout tests passed`, `access request tests passed`, `sk_url tests passed` and
-`test_keynav: all passed`, with no
+`test_keynav: all passed`, `test_splash: all passed`, with no
 compiler warnings.
 
 The simulator compiles the unmodified `ui.c` and `layout.c` against LVGL 9.6, with
@@ -116,6 +117,7 @@ stops the run instead of being silently ignored. The scenarios are:
 | 12 | New layout during a page change | no access to the old layout's widgets (regression test) |
 | 13 | Settings → Server: `wss://…` typed, then `host:3000x`, then a `ws://` URL, then Automatic | TLS and bad-port messages, nothing saved; the URL is saved as `host:3000` and shown as "set here"; Automatic goes back to mDNS |
 | 14 | Opening Settings: a 3 s hold on a value, a swipe that starts on the page title, a tap on the title; then `indicator=off` and a 3 s hold on the page | only the tap on the title opens them (the swipe still pages); with no title, the hold on the page does |
+| 15 | Splash screen (`splash.c`, `splash_store.c`; the `splash` partition in memory): the built-in logo at start; first Signal K value, timeout, tap and key; a BMP wider than the screen; an animated GIF; a damaged image in flash; timeout 0 | logo centred on white; each event closes it; the BMP shrunk to the width on its background; the GIF changes frames; the damaged image falls back to the logo; no splash with 0 |
 
 ### 3.3 Interface conformance
 
@@ -135,7 +137,8 @@ cd host-test/sim && ./figures.sh
 
 This regenerates `docs/display-portrait.png`, `docs/display-portrait-night.png`,
 `docs/display-landscape.png`, `docs/display-landscape-night.png` and every page
-in `docs/pages/`. The values are demo values (middle of each range, switches on), so
+in `docs/pages/`; from the scripted simulator run, the Settings screens in
+`docs/settings/` and the splash screens in `docs/splash/`. The values are demo values (middle of each range, switches on), so
 the figures are identical from run to run on the same LVGL version.
 
 ### 3.5 End-to-end tests and web-app screenshots
@@ -145,7 +148,7 @@ server with simulated displays (`fake_display.js` speaks the same protocol as
 the firmware).
 
 ```sh
-python3 -m pip install playwright && python3 -m playwright install chromium
+python3 -m pip install playwright pillow && python3 -m playwright install chromium
 mkdir -p /tmp/sk && (cd /tmp/sk && npm init -y >/dev/null && npm i signalk-server@2.38.0 ws)
 cd signalk-plugin/test-e2e
 export SK=/tmp/sk/node_modules/.bin/signalk-server CONF=/tmp/skconf \
@@ -168,6 +171,7 @@ The tests write screenshots into `test-e2e/`; the documentation uses:
 | `e2e.py` | `08_landscape_layout.png` | `screenshots/editor-landscape-layout.png` |
 | `e2e.py` | `10_generate_dialog.png` | `screenshots/editor-generate-dialog.png` |
 | `e2e.py` | `11_generated_layout.png` | `screenshots/editor-generated-layout.png` |
+| `e2e.py` | `10_splash.png` | `screenshots/editor-splash.png` |
 | `e2e_remote.py` | `r1_start.png` | `screenshots/remote-displays.png` |
 | `e2e_remote.py` | `r2_edit_Anchoring.png` | `screenshots/remote-edit-scene.png` |
 | `e2e_remote.py` | `r3_anchoring.png` | `screenshots/remote-scene-applied.png` |
@@ -286,6 +290,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Olimex ESP32-P4-PC + ESP32-C6 on UEXT (`olimex_p4_pc_c6`): HDMI, USB touch behind the hub, USB keyboard and mouse, Wi-Fi joined on screen, Signal K over Wi-Fi and over Ethernet, cable pulled and plugged back (failover both ways), C6 restarted alone | Manual tests with serial logs of both boards, 2026-12-20 (CLAUDE.md §2) | **verified on one board** |
 | Waveshare kit: Ethernet, boot on Ethernet, cable pulled and plugged back, keyboard-only use, C6 reset (the P4 restarts by design over SDIO) | Manual tests with serial logs, 2026-12-20 | **verified on one kit** |
 | A real Wi-Fi drop at the access point while Wi-Fi is the only link | — | **not verified** |
+| Splash screen: built-in logo, closed by the first Signal K value or the 15 s timeout; a PNG and a BMP downloaded from the plugin with the device token (security on) and shown at the next start; back to the logo | Waveshare kit, plugin from this branch in a signalk-server 2.31.1 in Docker, serial logs, 2026-12-20; simulator scenario 15; `test_splash.c`; e2e (§3.5) | **verified on one kit** (the image on the panel was not looked at, only logged) |
 | Players: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm` | verified, headless |
 | Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |
 | Editor and remote with security on; other server versions | — | **not verified** |

@@ -1,5 +1,7 @@
 // Pretends to be an ESP32 display: announces itself, subscribes, logs what it gets,
-// and follows displays.<id>.rename as the firmware does (new id, subscribe, announce).
+// follows displays.<id>.rename as the firmware does (new id, subscribe, announce),
+// and downloads a new splash image named in its config, as the firmware does.
+const http = require('http')
 const WebSocket = require(process.env.WS_MODULE || 'ws')
 let id = process.argv[2] || 'mast'
 const board = id === 'mast' ? 'olimex-esp32-p4-pc' : 'waveshare-esp32-p4-module-devkit'
@@ -18,6 +20,17 @@ ws.on('open', () => {
   announce()
   setInterval(announce, 20000)
 })
+let splashHave = ''
+function splash (sp) {
+  if (!sp || sp.hash === splashHave) return
+  splashHave = sp.hash
+  if (!sp.hash) return console.log('splash: built-in logo, ms', sp.ms, 'bg', sp.bg)
+  http.get(`http://localhost:${process.env.SK_PORT || 3000}/plugins/displaysk-editor/splash/${sp.hash}`, res => {
+    let n = 0
+    res.on('data', c => { n += c.length })
+    res.on('end', () => console.log(`splash ${sp.hash}: HTTP ${res.statusCode}, ${n} bytes (${sp.fmt}, ${sp.size} announced), ms ${sp.ms} bg ${sp.bg}`))
+  }).on('error', e => console.log('splash download failed:', e.message))
+}
 ws.on('message', m => {
   const j = JSON.parse(m)
   for (const u of j.updates || []) for (const v of u.values || []) {
@@ -25,6 +38,7 @@ ws.on('message', m => {
       ? `config: ${v.value.w}x${v.value.h} rot ${v.value.rot}, ${v.value.pages.length} pages [${v.value.pages.map(p => p.id).join(',')}]`
       : JSON.stringify(v.value)
     console.log(new Date().toISOString().slice(11, 19), id, v.path, s)
+    if (v.path === `displays.${id}.config`) splash(v.value.splash)
     if (v.path === `displays.${id}.rename` && v.value && typeof v.value.to === 'string' && v.value.to !== id) {
       console.log('renamed', id, '->', v.value.to)
       id = v.value.to
