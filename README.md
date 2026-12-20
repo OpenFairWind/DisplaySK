@@ -22,10 +22,11 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
-## What's new since v0.4.3 (not released yet)
+## What's new (not released yet)
 
+* **Splash screen**: a display shows the DisplaySK logo at start, until its first Signal K value arrives or for at most 15 s. Choose another image (PNG, BMP or GIF, animated too), the timeout and the background colour in the editor's Displays tab. See [Splash screen](#splash-screen). The firmware has a new `splash` flash partition: the first update from v0.4.x needs a full `idf.py flash` (the saved Wi-Fi, server, token and display id are kept).
 * **Import from KIP or SKip** in the editor: **⇪ KIP / SKip** turns the dashboards of [KIP](https://github.com/mxtommy/Kip) or [SKip](https://github.com/halos-org/skip) into DisplaySK pages, one per dashboard, keeping each widget's place, path, unit, scale and colour. It reads a file they downloaded, or a configuration they saved on the Signal K server. See [the editor](#1-signal-k-plugin-and-visual-editor-signalk-plugin) and [the examples](docs/examples.md#importing-dashboards-from-kip-or-skip).
-* Only the editor plugin changes. Tested with unit tests and end-to-end against signalk-server 2.38.0 with a sample KIP configuration; not yet with real KIP or SKip configurations from a boat, nor against a server with security on.
+* The KIP / SKip import changes only the editor plugin. Tested with unit tests and end-to-end against signalk-server 2.38.0 with a sample KIP configuration; not yet with real KIP or SKip configurations from a boat, nor against a server with security on.
 
 ## What's new in v0.4.3
 
@@ -263,7 +264,7 @@ Every display runs the same firmware with its own **display id** (`mast`, `helm`
 | Signal K path | Direction | Value |
 |---|---|---|
 | `displays.announce` | display → (PUT) | `{id, fw, w, h, touch}` on connect and every minute. Shows the display as online in the editor. |
-| `displays.<id>.config` | → display | Compiled layout for this display |
+| `displays.<id>.config` | → display | Compiled layout for this display, with its rotation and the splash screen (`splash`) |
 | `displays.<id>.page` | ↔ (PUT) | Page index. Also accepts a page id, `next` or `prev`. |
 | `displays.<id>.night` | ↔ (PUT) | Night palette (applies to all displays) |
 | `displays.<id>.command` | → display (PUT) | Nextion-style commands: `bsp.text="hi"; dpt.visible=0; page wind` |
@@ -277,6 +278,22 @@ Every display runs the same firmware with its own **display id** (`mast`, `helm`
 * Ids: `a-z`, `0-9` and `_`, up to 15 characters (capitals typed on the display become lower case); `announce`, `list`, `scene`, `scenes`, `activescene` and `all` are reserved.
 * The Signal K token stays valid: it does not depend on the id. Only the access request's name in the admin (`mast-display-<id>-…`) keeps the old id.
 
+### Splash screen
+
+![The splash screen card in the editor's Displays tab](docs/screenshots/editor-splash.png)
+
+Every display shows a splash screen when it starts. It goes away when the **first Signal K value** for its layout arrives, after the **timeout** (15 000 ms by default, at most 60 000 ms), or at a tap or a key press.
+
+| Built-in logo (default) | An image from the editor (BMP, dark background, shrunk to fit) |
+|---|---|
+| <img src="docs/splash/splash.png" width="200" alt="The built-in DisplaySK logo, centred on white"> | <img src="docs/splash/splash_bmp.png" width="200" alt="A wide BMP shrunk to the screen width on a dark background"> |
+
+* **Editor, Displays tab, Splash screen** (one splash screen for all displays): **Choose image…** takes PNG, BMP (16/24/32-bit, uncompressed) or GIF (animated too), up to 1920×1920 pixels and 1 MB. The editor converts other images (JPEG, WebP, SVG…) to PNG and shrinks larger ones. **Use the DisplaySK logo** goes back to the built-in image. **Timeout** (ms, 0 = no splash screen) and **Background** take effect when you press Save.
+* The image is centred on the background colour. An image larger than the screen is shrunk to fit; a smaller one is not enlarged.
+* **How it reaches the display**: the layout in `displays.<id>.config` carries `splash: {ms, bg, hash, fmt, size}` (`hash` "" = the built-in logo). When the hash differs from the one in its flash, the display downloads the image from `GET /plugins/displaysk-editor/splash/<hash>` with its device token, checks its size, hash (FNV-1a) and format, and saves it in its `splash` partition (players: `splash.bin` in their data directory). The new image shows from the **next start**; the display never waits for the network to show it. A failed download is tried again a minute later.
+* With security on, the download needs a server that lets read-only device tokens read plugin routes (signalk-server 2.31 or later; tested with 2.31.1). On older servers the display keeps the image it has.
+* An image that fails its checks in flash, or any decoding error, falls back to the built-in logo.
+
 ### REST API (used by the editor)
 
 These routes are admin-only when security is on:
@@ -285,6 +302,9 @@ These routes are admin-only when security is on:
 * `PUT …/api/config`
 * `POST …/api/compile`
 * `POST …/api/displays/<id>/page|night|command|rename`
+* `PUT …/api/splash` (the image bytes; `X-File-Name` header), `DELETE …/api/splash` (back to the built-in logo), `GET …/api/splash/image` (the current image)
+
+The displays download the splash image from `GET /plugins/displaysk-editor/splash/<hash>`, which read-only device tokens may read.
 
 Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on display `mast`.
 
@@ -302,6 +322,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * **KIP / SKip**: importing the sample KIP configuration as saved on the server (the applicationData answers are given by the test, as security is off), the Details list, the imported layout with live values, a downloaded file added as a grid page, undo, a file that is not KIP's refused, no applicationData requests when security is off, and saving
   * `e2e_remote.py` tests DisplaySK Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
+  * the splash screen: a BMP uploaded and downloaded by a fake display, a large JPEG converted to PNG, a non-image refused, timeout and background saved, back to the logo
 
 ## 2. Firmware (`firmware/`)
 
@@ -327,6 +348,8 @@ idf.py -B build/ws build flash monitor
 ```
 
 If the repo is somewhere else, add `-DOLIMEX_P4PC=/path/to/ESP32-P4-PC` to the build command.
+
+**Partition table**: `partitions.csv` has a 1 MB `splash` partition (the splash screen image, see [Splash screen](#splash-screen)) after the app. The first update from v0.4.x or older needs a full `idf.py flash`, which writes the new partition table; NVS stays where it was, so the saved settings are kept.
 
 ### Board profiles
 

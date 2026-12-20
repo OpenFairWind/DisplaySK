@@ -51,9 +51,14 @@ set(LV_DEFS
   LV_CONF_SKIP LV_USE_STDLIB_MALLOC=LV_STDLIB_CLIB LV_COLOR_FORMAT_DEFAULT=LV_COLOR_FORMAT_XRGB8888 LV_USE_FONT_COMPRESSED=1
   LV_FONT_MONTSERRAT_20=1 LV_FONT_MONTSERRAT_28=1 LV_FONT_MONTSERRAT_40=1 LV_FONT_MONTSERRAT_48=1
   LV_USE_CHECK_ARG=1 LV_LVGL_H_INCLUDE_SIMPLE
+  # the splash screen (firmware/main/splash.c), as in firmware/sdkconfig.defaults
+  LV_USE_LODEPNG=1 LV_USE_BMP=1 LV_USE_GIF=1 LV_GIF_MAX_WIDTH=1920 LV_USE_FS_MEMFS=1 LV_FS_MEMFS_LETTER=77
   LV_ASSERT_USE_CUSTOM_INCLUDE=1 "LV_ASSERT_CUSTOM_INCLUDE=\"player_assert.h\"")
 file(GLOB_RECURSE LV_SRC ${LVGL_DIR}/src/*.c)
 list(FILTER LV_SRC EXCLUDE REGEX "/src/drivers/|/src/libs/|/draw/(nxp|renesas|sdl|vg_lite|opengles|dave2d|espressif|eve|nema|dma2d|ppa)/|/osal/lv_(pthread|freertos|rtthread|windows|cmsis|sdl2|mqx|linux)")
+# back in: the PNG and GIF decoders the splash screen uses (the BMP one is in src/image/)
+file(GLOB LV_IMG_LIBS ${LVGL_DIR}/src/libs/lodepng/*.c ${LVGL_DIR}/src/libs/gif/*.c)
+list(APPEND LV_SRC ${LV_IMG_LIBS})
 add_library(lvgl STATIC ${LV_SRC})
 target_include_directories(lvgl PUBLIC ${LVGL_DIR} ${CMAKE_CURRENT_LIST_DIR}/src)
 target_compile_definitions(lvgl PUBLIC ${LV_DEFS})
@@ -63,9 +68,10 @@ endif()
 
 # ------------------------------------------------------------- the player --
 set(FW_SRC ${FW}/ui.c ${FW}/settings_ui.c ${FW}/keynav.c ${FW}/layout.c ${FW}/sk_client.c
-           ${FW}/sk_access.c ${FW}/sk_url.c ${FW}/hid_boot.c)
+           ${FW}/sk_access.c ${FW}/sk_url.c ${FW}/hid_boot.c
+           ${FW}/splash.c ${FW}/splash_img.c ${FW}/splash_store.c ${FW}/splash_logo.c)
 file(GLOB FONTS ${FW}/fonts/*.c)
-set(SHIM_SRC shim/plat.c shim/shim_rtos.c shim/shim_nvs.c shim/shim_ws.c shim/shim_http.c shim/shim_mdns.c)
+set(SHIM_SRC shim/plat.c shim/shim_rtos.c shim/shim_nvs.c shim/shim_ws.c shim/shim_http.c shim/shim_mdns.c shim/shim_partition.c)
 set(SRC src/main.c src/player_config.c src/net_player.c src/nm_parse.c src/blit.c src/test_hook.c)
 
 add_executable(displaysk-player ${SRC} ${SHIM_SRC} ${FW_SRC} ${FONTS} ${CJSON_DIR}/cJSON.c)

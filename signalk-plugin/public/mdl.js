@@ -611,6 +611,45 @@
     for (let i = 2; ; i++) if (!taken.has(base + i)) return base + i
   }
 
+  /* ---------------------------------------------------------- splash -- */
+
+  /* The splash screen image: the same checks and hash as the firmware
+     (splash_img.c splash_sniff / splash_hash). bytes: Uint8Array or Buffer. */
+  const SPLASH = { maxSize: 1024 * 1024 - 4096, maxPx: 1920, maxMs: 60000, defaultMs: 15000, defaultBg: '#ffffff' }
+
+  function splashHash (bytes) {
+    let h = 0x811c9dc5
+    for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 16777619) >>> 0
+    return h.toString(16).padStart(8, '0')
+  }
+
+  /* {fmt: 'png'|'bmp'|'gif', w, h} or {error} */
+  function splashSniff (d) {
+    const le32 = o => (d[o] | d[o + 1] << 8 | d[o + 2] << 16 | d[o + 3] << 24) >>> 0
+    const be32 = o => (d[o] << 24 | d[o + 1] << 16 | d[o + 2] << 8 | d[o + 3]) >>> 0
+    let r = null
+    const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    if (d.length >= 24 && png.every((v, i) => d[i] === v) && d[12] === 0x49 && d[13] === 0x48 && d[14] === 0x44 && d[15] === 0x52) {
+      r = { fmt: 'png', w: be32(16), h: be32(20) }
+    } else if (d.length >= 13 && String.fromCharCode(...d.slice(0, 6)).match(/^GIF8[79]a$/)) {
+      r = { fmt: 'gif', w: d[6] | d[7] << 8, h: d[8] | d[9] << 8 }
+    } else if (d.length >= 54 && d[0] === 0x42 && d[1] === 0x4d) {
+      const off = le32(10); const hdr = le32(14); const w = le32(18) | 0; const h = le32(22) | 0
+      const bpp = d[28] | d[29] << 8; const comp = le32(30)
+      if (hdr < 40 || off < 14 + hdr || off >= d.length) return { error: 'BMP header not supported' }
+      if (h < 0) return { error: 'top-down BMP not supported: save it bottom-up, or as PNG' }
+      if (![16, 24, 32].includes(bpp)) return { error: `BMP with ${bpp} bits per pixel: only 16, 24 or 32 (no palette)` }
+      if (!(comp === 0 || (comp === 3 && bpp !== 24))) return { error: 'compressed BMP not supported' }
+      if (w > 0 && h > 0 && off + Math.floor((bpp * w + 31) / 32) * 4 * h > d.length) return { error: 'BMP is truncated' }
+      r = { fmt: 'bmp', w, h }
+    } else {
+      return { error: 'not a PNG, BMP or GIF image' }
+    }
+    if (!(r.w >= 1 && r.h >= 1)) return { error: 'image has no size' }
+    if (r.w > SPLASH.maxPx || r.h > SPLASH.maxPx) return { error: `image is ${r.w}x${r.h}: at most ${SPLASH.maxPx} pixels on each side` }
+    return r
+  }
+
   /* ------------------------------------------- generate from paths -- */
 
   /*
@@ -1338,6 +1377,7 @@
   }
 
   return {
+    splashHash, splashSniff, SPLASH,
     parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf, defaultGroups, kipInfo, importKip,
     MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
     DISPLAY_DEFAULTS, DEFAULT_THEMES, SIZES, orientationOf

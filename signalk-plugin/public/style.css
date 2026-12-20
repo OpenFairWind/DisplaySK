@@ -138,3 +138,7 @@ table.grid tr.detected td { background: #2a2410; }
 .dialog .form { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
 .dialog .form select, .dialog .form input { width: 100%; box-sizing: border-box; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; z-index: 50; }
+
+/* splash screen preview: a 1280x720 panel at 1/4 scale */
+.splash-preview { display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; flex: none; }
+.splash-preview img { display: block; }

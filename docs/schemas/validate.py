@@ -29,6 +29,7 @@ COMPILE = """
 const m = require(process.argv[1]); const fs = require('fs');
 const L = m.compile(fs.readFileSync(process.argv[2], 'utf8')).layout;
 L.rot = L.h > L.w ? 90 : 0;
+L.splash = { ms: 15000, bg: '#ffffff', hash: '', fmt: '', size: 0 };   // what the plugin adds (built-in logo)
 process.stdout.write(JSON.stringify(L));
 """
 
@@ -64,6 +65,11 @@ process.stdout.write(JSON.stringify(L));
 for placement in ('free', 'grid'):
     out = subprocess.run(['node', '-e', IMPORT, mdl_js, kip, placement], capture_output=True, text=True, check=True).stdout
     ok &= check(f'{os.path.relpath(kip, ROOT)} imported ({placement})', json.loads(out))
+# a custom splash image, as index.js publishes it
+out = subprocess.run(['node', '-e', COMPILE, mdl_js, os.path.join(ROOT, 'signalk-plugin', 'examples', 'default.mdl')], capture_output=True, text=True, check=True).stdout
+L = json.loads(out)
+L['splash'] = {'ms': 2500, 'bg': '#0a1b2c', 'hash': '7b7647f7', 'fmt': 'png', 'size': 30271}
+ok &= check('default.mdl with a custom splash image', L)
 ok &= check('host-test/example_layout.json', json.load(open(os.path.join(ROOT, 'host-test', 'example_layout.json'))))
 
 # player configs: 'name = value' lines, as players/common/src/player_config.c reads them

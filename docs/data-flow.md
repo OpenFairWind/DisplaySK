@@ -21,7 +21,7 @@ the layout schema, and the CI workflow runs it on every push.
 | Path | Producer → consumer | Kind | Value |
 |---|---|---|---|
 | `displays.announce` | display → plugin | PUT | `{id, fw, w, h, touch, board, net, rssi, rename}` on connect and every 60 s (`rename: true`: the firmware follows `displays.<id>.rename`) |
-| `displays.<id>.config` | plugin → display | delta | Layout JSON v2 plus `rot` |
+| `displays.<id>.config` | plugin → display | delta | Layout JSON v2 plus `rot` and `splash` `{ms, bg, hash, fmt, size}` |
 | `displays.<id>.page` | both ways | delta and PUT | Page index; PUT also accepts a page id, `next` or `prev` |
 | `displays.<id>.night` | both ways | delta and PUT | Night palette (global to all displays) |
 | `displays.<id>.command` | plugin → display | delta | `{seq, cmds:[{id, prop, value}]}`; PUT accepts Nextion-style text |
@@ -93,9 +93,15 @@ sequenceDiagram
   S-->>D: config, page, night
   D->>D: hash differs → parse into s_tmp → swap under mutex → gen+1
   D->>S: re-subscribe to the new layout's paths
+  opt splash hash differs from the one in flash (splash task)
+    D->>P: HTTP GET /plugins/displaysk-editor/splash/HASH [Bearer token]
+    P-->>D: the image (PNG, BMP or GIF)
+    D->>D: check size, FNV-1a hash and format → write the splash partition (shown from the next start)
+  end
   loop every delta
     S-->>D: navigation.*, environment.* … → layout_set_path()
   end
+  Note over D: the first value for a layout path closes the splash screen
   loop every 60 s
     D->>S: PUT displays.announce (keeps the display online, ONLINE_MS = 150 s)
   end
@@ -108,6 +114,11 @@ Two invariants make this robust to repetition. First, the plugin republishes
 FNV-1a hash equals the current one, so republishing costs no rebuild. Second, the
 subscription policy is `instant`, so the server never replays stale cached
 instrument values; a value that stops arriving becomes `--` after `stale` seconds.
+
+The splash screen uses the same hash idea. `splash.hash` is the FNV-1a hash of the
+image bytes (`mdl.js splashHash()` and `splash_img.c splash_hash()` must agree;
+`""` = the built-in logo). The display downloads only when it differs from the hash
+in its flash header, so republishing `config` costs nothing either.
 
 ## 3. Touch events and actions
 

@@ -1,6 +1,8 @@
 // Tests with a fake Signal K app: `node test.js`
 const assert = require('assert')
 const fs = require('fs')
+const os = require('os')
+const path = require('path')
 const mdl = require('./public/mdl.js')
 const factory = require('./index')
 
@@ -323,9 +325,11 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
 }
 
 /* --------------------------------------------------------------- plugin -- */
-function harness (opts) {
-  const h = { deltas: [], puts: {}, putSelf: [], self: {}, routes: {}, restarted: null, errors: [] }
+function harness (opts, extra) {
+  const h = { deltas: [], puts: {}, putSelf: [], self: {}, routes: {}, access: {}, restarted: null, errors: [] }
+  h.dir = (extra && extra.dir) || fs.mkdtempSync(path.join(os.tmpdir(), 'dsk-test-'))
   h.app = {
+    getDataDirPath: () => h.dir,
     selfId: 'urn:mrn:signalk:uuid:test',
     handleMessage: (id, d) => h.deltas.push(d.updates[0].values[0]),
     registerPutHandler: (ctx, p, fn) => { h.puts[p] = fn },
@@ -338,7 +342,10 @@ function harness (opts) {
   }
   h.plugin = factory(h.app)
   const router = {}
-  for (const m of ['get', 'put', 'post']) router[m] = (p, fn) => { h.routes[m.toUpperCase() + ' ' + p] = fn }
+  for (const m of ['get', 'put', 'post', 'delete']) router[m] = (p, fn) => { h.routes[m.toUpperCase() + ' ' + p] = fn }
+  if (extra && extra.access) {   // signalk-server >= 2.31: per-route permissions
+    router.access = level => ({ get: (p, fn) => { h.access['GET ' + p] = level; router.get(p, fn) } })
+  }
   h.plugin.registerWithRouter(router)
   h.plugin.start(opts, c => { h.restarted = c })
   h.last = p => [...h.deltas].reverse().find(v => v.path === p)?.value
@@ -347,8 +354,8 @@ function harness (opts) {
     if (r.state !== 'PENDING') resolve(r)
   })
   h.call = (route, body, params) => new Promise(resolve => {
-    const res = { code: 200, status (c) { this.code = c; return this }, json (j) { resolve({ code: this.code, body: j }) }, type () { return this }, send (s) { resolve({ code: this.code, body: s }) } }
-    h.routes[route]({ body, params: params || {} }, res)
+    const res = { code: 200, headers: {}, status (c) { this.code = c; return this }, json (j) { resolve({ code: this.code, body: j }) }, type (t) { this.headers.type = t; return this }, set (k, v) { this.headers[k] = v; return this }, send (s) { resolve({ code: this.code, body: s, type: this.headers.type }) }, sendFile (f) { resolve({ code: this.code, file: f }) } }
+    h.routes[route]({ body, params: params || {}, get: () => undefined }, res)
   })
   return h
 }
@@ -576,6 +583,68 @@ function harness (opts) {
     assert.strictEqual(hr.last('displays.spare.rename').to, 'bow')
     assert.strictEqual(saved, null, 'not configured, not in a scene: nothing to save')
     hr.plugin.stop()
+  }
+
+  /* splash screen: image upload, what the displays get, the download route */
+  {
+    const logo = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'main', 'splash', 'displaysk.png'))
+    assert.strictEqual(mdl.splashHash(logo), '7b7647f7', 'same hash as host-test/test_splash.c')
+    assert.strictEqual(mdl.splashHash(Buffer.from('a')), 'e40c292c')
+    assert.deepStrictEqual(mdl.splashSniff(logo), { fmt: 'png', w: 512, h: 512 })
+    const bmp = (w, h, bpp, comp) => {
+      const row = Math.floor((bpp * w + 31) / 32) * 4
+      const b = Buffer.alloc(54 + row * Math.abs(h))
+      b.write('BM', 0); b.writeUInt32LE(b.length, 2); b.writeUInt32LE(54, 10); b.writeUInt32LE(40, 14)
+      b.writeInt32LE(w, 18); b.writeInt32LE(h, 22); b.writeUInt16LE(1, 26); b.writeUInt16LE(bpp, 28); b.writeUInt32LE(comp, 30)
+      return b
+    }
+    assert.deepStrictEqual(mdl.splashSniff(bmp(10, 4, 24, 0)), { fmt: 'bmp', w: 10, h: 4 })
+    assert.match(mdl.splashSniff(bmp(10, 4, 8, 0)).error, /bits per pixel/)
+    assert.match(mdl.splashSniff(bmp(10, -4, 24, 0)).error, /top-down/)
+    assert.match(mdl.splashSniff(bmp(10, 4, 24, 1)).error, /compressed/)
+    assert.match(mdl.splashSniff(bmp(10, 4, 24, 0).subarray(0, 60)).error, /truncated/)
+    assert.deepStrictEqual(mdl.splashSniff(Buffer.from('GIF89a\x80\x02\xe0\x01\x00\x00\x00', 'latin1')), { fmt: 'gif', w: 640, h: 480 })
+    assert.match(mdl.splashSniff(Buffer.from('GIF89a\x81\x07\x01\x00\x00\x00\x00', 'latin1')).error, /at most 1920/)
+    assert.match(mdl.splashSniff(Buffer.from([0xff, 0xd8, 0xff, 0xe0])).error, /not a PNG, BMP or GIF/)
+
+    const hs = harness({ layouts: [{ id: 'l', mdl: EXAMPLE }], displays: [{ id: 'mast', layout: 'l' }] }, { access: true })
+    // the display's token reads the image: the route is registered read-only
+    assert.strictEqual(hs.access['GET /splash/:hash'], 'readonly')
+    // nothing uploaded: the built-in logo, 5 s, white
+    assert.deepStrictEqual(hs.last('displays.mast.config').splash, { ms: 15000, bg: '#ffffff', hash: '', fmt: '', size: 0 })
+    assert.strictEqual((await hs.call('GET /splash/:hash', null, { hash: '7b7647f7' })).code, 404)
+    assert.match((await hs.call('GET /api/splash/image')).file, /splash-default\.png$/)
+    // an upload goes to every display at once (no restart) and survives a restart
+    hs.plugin._saveSplash(logo, 'logo.png')
+    assert.deepStrictEqual(hs.last('displays.mast.config').splash, { ms: 15000, bg: '#ffffff', hash: '7b7647f7', fmt: 'png', size: logo.length })
+    const got = await hs.call('GET /splash/:hash', null, { hash: '7b7647f7' })
+    assert.strictEqual(got.code, 200)
+    assert.strictEqual(got.type, 'image/png')
+    assert.ok(Buffer.compare(got.body, logo) === 0)
+    assert.strictEqual((await hs.call('GET /splash/:hash', null, { hash: '00000000' })).code, 404, 'an old hash')
+    assert.deepStrictEqual(hs.plugin._state().splash, { custom: true, hash: '7b7647f7', fmt: 'png', size: logo.length, w: 512, h: 512, name: 'logo.png', timeoutMs: 15000, bg: '#ffffff' })
+    assert.throws(() => hs.plugin._saveSplash(Buffer.from('not an image')), /not a PNG, BMP or GIF/)
+    assert.throws(() => hs.plugin._saveSplash(Buffer.alloc(mdl.SPLASH.maxSize + 1)), /at most/)
+    hs.plugin.stop()
+    // timeout and background: saved with the configuration; bad values refused
+    const cfgOf = s => ({ layouts: [{ id: 'l', mdl: EXAMPLE }], displays: [{ id: 'mast', layout: 'l' }], splash: s })
+    hs.plugin.start(cfgOf({ timeoutMs: 2500, bg: '#0A1B2C' }))
+    assert.deepStrictEqual(hs.last('displays.mast.config').splash, { ms: 2500, bg: '#0a1b2c', hash: '7b7647f7', fmt: 'png', size: logo.length })
+    for (const bad of [{ timeoutMs: -1 }, { timeoutMs: 60001 }, { timeoutMs: 1.5 }, { bg: 'red' }, 'x']) {
+      const r = await hs.call('PUT /api/config', cfgOf(bad))
+      assert.strictEqual(r.code, 400, JSON.stringify(bad))
+      assert.strictEqual(r.body.errors[0].where, 'splash')
+    }
+    assert.strictEqual((await hs.call('PUT /api/config', cfgOf({ timeoutMs: 0, bg: '#000000' }))).code, 200, '0 = no splash screen')
+    // back to the built-in logo
+    assert.strictEqual((await hs.call('DELETE /api/splash')).body.splash.custom, false)
+    assert.strictEqual(hs.last('displays.mast.config').splash.hash, '')
+    assert.strictEqual((await hs.call('GET /splash/:hash', null, { hash: '7b7647f7' })).code, 404)
+    hs.plugin.stop()
+    // an older server (no router.access): the route is still there (admin only with security on)
+    const ho = harness({}, { dir: hs.dir })
+    assert.ok(ho.routes['GET /splash/:hash'])
+    ho.plugin.stop()
   }
 
   // a broken stored layout falls back to the example and reports the error

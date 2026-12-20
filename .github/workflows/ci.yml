@@ -90,6 +90,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url
           ./test_url
+      - name: Splash screen (config, header, image checks)
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main -Isim/.build/cJSON test_splash.c ../firmware/main/splash_img.c ../firmware/main/splash_logo.c sim/.build/cJSON/cJSON.c -o test_splash
+          ./test_splash
       - name: Documentation figures
         working-directory: host-test/sim
         run: ./figures.sh
@@ -99,6 +104,7 @@ jobs:
           path: |
             docs/display-*.png
             docs/pages/
+            docs/splash/
             host-test/sim/*.png
 
   # 3.5: editor and remote against a real Signal K server in headless Chromium
@@ -122,7 +128,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sk" && cd "$RUNNER_TEMP/sk"
           npm init -y > /dev/null
           npm i --no-audit --no-fund signalk-server@2.38.0 ws
-          python -m pip install playwright
+          python -m pip install playwright pillow
           # the runner image's packages.microsoft.com source can answer 403 and fail
           # apt-get update; Playwright needs only Ubuntu's own packages
           grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f

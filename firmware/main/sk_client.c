@@ -28,6 +28,7 @@
 #include "nvs.h"
 #include "sk_access.h"
 #include "sk_url.h"
+#include "splash_store.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -50,6 +51,12 @@ static volatile bool s_resubscribe;
 static volatile int s_page_to_send = -1;
 static uint32_t s_req_id;
 static QueueHandle_t s_evq;
+static volatile uint32_t s_data_count;   /* values received for layout paths (the splash screen waits for one) */
+
+/* splash screen: what the last layout asks for, written by the websocket task
+   under s_srv_mux, taken by the splash task (download + flash) */
+static splash_cfg_t s_splash_want;
+static volatile bool s_splash_changed;
 
 typedef struct {
     char page[L_ID], id[L_ID], event[10];
@@ -93,6 +100,7 @@ static void lock(void) { xSemaphoreTake(g_layout_mtx, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(g_layout_mtx); }
 
 bool sk_client_connected(void) { return s_connected; }
+uint32_t sk_client_data_count(void) { return s_data_count; }
 const char *sk_client_fw_version(void) { return FW_VERSION; }
 sk_auth_t sk_client_auth(void) { return s_auth; }
 void sk_client_request_access(void) { s_ask_again = true; }
@@ -209,6 +217,14 @@ static void apply_layout(const cJSON *val)
     ESP_LOGI(TAG, "new layout: %d pages, %d widgets, %d paths",
              g_layout->npages, g_layout->nwidgets, g_layout->npaths);
     s_resubscribe = true;
+
+    splash_cfg_t sp;
+    if (splash_parse(val, &sp)) {   /* an older plugin sends none: keep the stored one */
+        taskENTER_CRITICAL(&s_srv_mux);
+        s_splash_want = sp;
+        s_splash_changed = true;
+        taskEXIT_CRITICAL(&s_srv_mux);
+    }
 }
 
 static void apply_commands(const cJSON *val)
@@ -356,11 +372,13 @@ static void handle_value(const char *path, const cJSON *val)
         return;
     }
     int64_t t = now_ms();
+    int k = -1;
     lock();
-    if (cJSON_IsNumber(val)) layout_set_path(g_layout, path, V_NUM, val->valuedouble, NULL, t);
-    else if (cJSON_IsBool(val)) layout_set_path(g_layout, path, V_BOOL, cJSON_IsTrue(val), NULL, t);
-    else if (cJSON_IsString(val)) layout_set_path(g_layout, path, V_STR, 0, val->valuestring, t);
+    if (cJSON_IsNumber(val)) k = layout_set_path(g_layout, path, V_NUM, val->valuedouble, NULL, t);
+    else if (cJSON_IsBool(val)) k = layout_set_path(g_layout, path, V_BOOL, cJSON_IsTrue(val), NULL, t);
+    else if (cJSON_IsString(val)) k = layout_set_path(g_layout, path, V_STR, 0, val->valuestring, t);
     unlock();
+    if (k >= 0) s_data_count++;
 }
 
 static void handle_message(const char *txt, size_t len)
@@ -512,6 +530,85 @@ static int sk_http(const char *path, const char *body, char *resp, size_t rn, si
     resp[*rlen] = 0;
     esp_http_client_cleanup(c);
     return status;
+}
+
+/* ------------------------------------------------------- splash image -- */
+
+/* GET the image the layout names from the plugin (a device token may read it:
+   signalk-server >= 2.31; with security off any server). Checked against the
+   size, hash and format the layout gave before it is kept. NULL on failure. */
+static uint8_t *splash_fetch(const splash_cfg_t *w)
+{
+    char host[SKU_HOST_MAX], url[SKU_HOST_MAX + 80];
+    taskENTER_CRITICAL(&s_srv_mux);
+    snprintf(host, sizeof(host), "%s", s_host);
+    int port = s_port;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    if (!host[0]) return NULL;
+    snprintf(url, sizeof(url), "http://%s:%d/plugins/displaysk-editor/splash/%s", host, port, w->hash);
+    esp_http_client_config_t cfg = { .url = url, .timeout_ms = 20000, .disable_auto_redirect = true };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) return NULL;
+    static char auth[SKA_TOKEN_MAX + 8];
+    if (s_token[0]) {
+        snprintf(auth, sizeof(auth), "Bearer %s", s_token);
+        esp_http_client_set_header(c, "Authorization", auth);
+    }
+    uint8_t *buf = heap_caps_malloc(w->size + 1, MALLOC_CAP_SPIRAM);
+    int status = 0;
+    size_t n = 0;
+    if (buf && esp_http_client_open(c, 0) == ESP_OK) {
+        esp_http_client_fetch_headers(c);
+        status = esp_http_client_get_status_code(c);
+        int r;
+        while (n <= w->size && (r = esp_http_client_read(c, (char *)buf + n, (int)(w->size + 1 - n))) > 0) n += r;
+    }
+    esp_http_client_cleanup(c);
+    char hash[SPLASH_HASH_LEN + 1] = "";
+    if (buf && n == w->size) splash_hash(buf, n, hash);
+    if (status != 200 || n != w->size || strcmp(hash, w->hash) || splash_sniff(buf, n, NULL, NULL) != w->fmt) {
+        ESP_LOGW(TAG, "splash image %s: download failed (HTTP %d, %u of %lu bytes)", w->hash, status, (unsigned)n,
+                 (unsigned long)w->size);
+        heap_caps_free(buf);
+        return NULL;
+    }
+    return buf;
+}
+
+/* Keeps the "splash" partition equal to what the layout asks for, for the
+   next start. Its own task: erasing up to 1 MB of flash takes seconds, and the
+   client task must keep sending touch events meanwhile. */
+static void splash_task(void *arg)
+{
+    splash_cfg_t have;
+    splash_store_read(&have);
+    int64_t retry_at = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        if (!s_splash_changed && !(retry_at && now_ms() >= retry_at)) continue;
+        splash_cfg_t want;
+        taskENTER_CRITICAL(&s_srv_mux);
+        want = s_splash_want;
+        s_splash_changed = false;
+        taskEXIT_CRITICAL(&s_srv_mux);
+        retry_at = 0;
+        if (splash_same(&have, &want)) continue;
+        uint8_t *img = NULL;
+        if (!splash_same_image(&have, &want) && want.fmt != SPL_NONE) {
+            if (!s_connected || !(img = splash_fetch(&want))) {
+                retry_at = now_ms() + 60000;   /* try again in a minute; the stored one stays */
+                continue;
+            }
+        }
+        if (splash_store_write(&want, img)) {
+            have = want;
+            ESP_LOGI(TAG, "splash screen saved for the next start: %s, %lu ms",
+                     want.fmt == SPL_NONE ? "built-in logo" : splash_fmt_name(want.fmt), (unsigned long)want.ms);
+        } else {
+            ESP_LOGW(TAG, "splash screen: cannot write the flash partition");
+        }
+        heap_caps_free(img);
+    }
 }
 
 /* Ask for a token, or poll the request already made. Returns ms until the next step. */
@@ -861,4 +958,5 @@ static void start_ws(void)
 void sk_client_start(void)
 {
     xTaskCreate(client_task, "sk_tx", 8192, NULL, 5, NULL);
+    xTaskCreate(splash_task, "splash", 4096, NULL, 2, NULL);
 }

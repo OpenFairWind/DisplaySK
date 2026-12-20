@@ -12,6 +12,10 @@ idf_component_register(
         "touch.c"
         "hid_touch_desc.c"
         "hid_boot.c"
+        "splash.c"
+        "splash_img.c"
+        "splash_store.c"
+        "splash_logo.c"
         "fonts/font_value_220.c"
         "fonts/font_value_160.c"
         "fonts/font_value_120.c"
@@ -31,5 +35,6 @@ idf_component_register(
         usb
         esp_hw_support
         esp_http_client
+        esp_partition
 )
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
