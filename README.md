@@ -26,6 +26,17 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 * **Splash screen**: a display shows the DisplaySK logo at start, until its first Signal K value arrives or for at most 15 s. Choose another image (PNG, BMP or GIF, animated too), the timeout and the background colour in the editor's Displays tab. See [Splash screen](#splash-screen). The firmware has a new `splash` flash partition: the first update from v0.4.x needs a full `idf.py flash` (the saved Wi-Fi, server, token and display id are kept).
 
+## What's new in v0.4.3
+
+[Download v0.4.3](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.3): plugin, remote, firmware for the three board profiles, and ready-built players.
+
+* **From Signal K, tuned on a real boat's data** (166 paths: batteries, solar, chargers, tanks, cabin sensors, course and under-keel data):
+  * A page for each battery, solar panel, charger, engine or cabin ("House battery": SOC, volts, amps, temperature, time left), and new groups for Course, Under keel, Tide and Outside.
+  * The groups ticked at first are the ones that fit on the display (16 pages), most useful first, so nothing is left out unless you tick more.
+  * Clearer labels: no internal names ("capacity", "calcValues"), long words shortened only as needed (BOW THR VOLTS, FRIDGE TEMP), tanks as FUEL 1, FUEL 2, and the unit after values the display shows as plain numbers (BARO Pa, TTG s).
+  * Left out: sensor housekeeping (a sensor's battery and link quality), the host computer's statistics, energy counters and charger inputs. Paths the server has no units for get them from their name.
+* Only the editor plugin changed (`displaysk-editor` 0.4.3). The firmware and the players are the same as in v0.4.1 and still report 0.4.1; the remote is still 0.2.0.
+
 ## What's new in v0.4.2
 
 [Download v0.4.2](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.2): plugin, remote, firmware for the three board profiles, and ready-built players.
@@ -153,10 +164,12 @@ The editor has three tabs.
 
 * **Layouts**: a library of layouts. Create, duplicate, rename or delete them.
 * **⚡ From Signal K** (next to **+ New**) generates pages and widgets from the Signal K paths on your server:
-  * It reads the server's current values (`/signalk/v1/api/vessels/self`) and their units, and groups them: Navigation, Wind, Depth, Performance, Steering, Environment, Engine, Electrical, Tanks and Other (unticked at first). Tick the groups you want.
-  * Each value gets a widget: well-known paths get their usual name (SOG, COG, AWA, TWS, DEPTH…), others a label from the path (`electrical.batteries.house.voltage` → HOUSE VOLTS). Units follow the Signal K unit: m/s → knots, rad → bearing for headings and courses and ±angle (port/starboard) for the rest, K → °C, ratio → %, V, A, m. Tank levels and battery charge become bars (0–100 %), on/off values LEDs.
-  * Positions, names and other text, notifications, the displays' own paths and the server's own statistics are left out. Paths with no value yet are kept when the server knows their unit: they show `--` until data arrives.
-  * **Into**: a new layout (name, portrait or landscape), or more pages at the end of the current layout. **Pages**: grid (sized to the widgets on each page, so a single value fills the screen) or stack. **Widgets per page**: 2 to 8; a larger group continues on "Wind 2", "Wind 3"…
+  * It reads the server's current values (`/signalk/v1/api/vessels/self`) and their units, and groups them, most useful first: Navigation, Wind, Depth, Performance, Steering, Course, Batteries, Tanks, Engine, Outside, Tide, Under keel, Solar, Charging, Cabin, Electrical, Environment and Other.
+  * The groups ticked at first are the ones that fit on the display (16 pages) in that order; Other is never ticked at first. Tick and untick them as you like: the summary says how many pages and widgets you get, and how many values would be left out.
+  * Each battery, solar panel, charger, engine and cabin gets a page of its own, titled "House battery", "Bimini solar", "Saloon"…, with its values in a fixed order (SOC, volts, amps, power, temperature, time left) and up to 8 on the page. Smaller ones share a page.
+  * Each value gets a widget: well-known paths get their usual name (SOG, COG, AWA, TWS, DEPTH, DIST WPT, XTE, TIDE…), others a label from the path (`electrical.batteries.bowThruster.voltage` → BOW THR VOLTS; just VOLTS on the battery's own page). Words are shortened only when the 15 characters need it. Tanks are labelled FUEL, or FUEL 1, FUEL 2 when there are several. Units follow the Signal K unit: m/s → knots, rad → bearing for headings and courses and ±angle (port/starboard) for the rest, K → °C, ratio → %, V, A, m; values the display shows as plain numbers name their unit in the label (BARO Pa, TTG s). Paths the server has no units for get them from their name. Tank levels and battery charge become bars (0–100 %), on/off values LEDs.
+  * Left out: positions, names and other text, notifications, the displays' own paths, the server's and the host computer's statistics, sensor housekeeping (a sensor's own battery and link quality), energy counters (J) and charger inputs. Paths with no value yet are kept when their unit is known: they show `--` until data arrives.
+  * **Into**: a new layout (name, portrait or landscape), or more pages at the end of the current layout. **Pages**: grid (sized to the widgets on each page, so a single value fills the screen) or stack. **Widgets per page**: 2 to 8; a larger group continues on "Course 2", "Course 3"… (with 4 or more per page, a single value left over joins the page before).
   * The display's limits are kept (16 pages, 160 widgets, 128 paths); the dialog says how many values were left out. Nothing is published until you press Save, and Undo removes what was generated.
 * **Pages**: add, duplicate, reorder (▲▼) and delete pages. Each page uses one layout mode:
   * **stack**: full-width rows
@@ -286,7 +299,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
 
 ### Tests
 
-* `cd signalk-plugin && node test.js` covers the compiler, the parse/print round trip, generating pages from Signal K paths (`MDL.suggest` / `MDL.generate`: units, labels, groups, grid sizes, adding to a layout, the limits), multiple displays, events, commands and the REST API.
+* `cd signalk-plugin && node test.js` covers the compiler, the parse/print round trip, generating pages from Signal K paths (`MDL.suggest` / `MDL.generate` / `MDL.defaultGroups`: units, labels, groups, a page per battery, what is left out, grid sizes, adding to a layout, the 16-page budget, the limits), multiple displays, events, commands and the REST API.
 * `test-e2e/` runs the editor against a real Signal K server, with sample data and two simulated displays, in headless Chrome. It needs Playwright for Python. See the comments in `reset.sh`. It covers:
   * dragging and resizing widgets, undo and redo
   * building a grid page with a toggle button

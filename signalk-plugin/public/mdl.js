@@ -656,26 +656,43 @@
    * Pages and widgets from the Signal K paths a server has.
    *   entries: [{ path, units?, kind? }] or path strings. units is the Signal K
    *            meta unit (m/s, rad, K, ratio, V, A, m, Hz…), kind the value's
-   *            type (number, boolean, string, object).
-   * suggest(entries) -> [{ group, path, type, label, unit, dec, min, max, id }]
-   *   one widget per usable path, in display order; strings, objects (position…),
-   *   the displays' own paths and notifications are left out.
+   *            type (number, boolean, string, object, null).
+   * suggest(entries) -> [{ group, inst, path, type, label, unit, dec, min, max, id }]
+   *   one widget per usable path, in display order. Left out: strings, objects
+   *   (position…), the displays' own paths, notifications, the server's and the
+   *   host computer's statistics, sensor housekeeping (battery, link quality) and
+   *   energy counters (J).
+   * groupsOf(suggestion) -> [{ id, title, count }]
+   * defaultGroups(suggestion, opts) -> group ids, in priority order, whose pages fit
+   *   in what the display has left (16 pages); Other is never chosen by default.
    * generate(entries, opts) -> { doc, pages, widgets, skipped }
    *   opts: orientation (portrait|landscape), style (grid|stack), perPage (1..8),
    *         groups (group ids to keep; default all), into (a doc to add pages to)
-   *   One page per group (more when a group has more than perPage widgets), within
-   *   LIMITS; skipped lists the paths that did not fit.
+   *   A page per group; batteries, solar panels, chargers, engines and cabins get a
+   *   page per instance when it fills one, small ones share a page. Within LIMITS;
+   *   skipped lists the paths that did not fit.
    */
+  /* page order is priority order: defaultGroups() fills the page budget in this order */
+  const COURSE = /^navigation\.(course|courseGreatCircle|courseRhumbline)\./
+  const KEEL = /^navigation\.(underKeel|shore|distanceToShore)(\.|$)/
   const GROUPS = [
-    { id: 'nav', title: 'Navigation', test: p => /^navigation\./.test(p) },
+    { id: 'nav', title: 'Navigation', test: p => /^navigation\./.test(p) && !COURSE.test(p) && !KEEL.test(p) },
     { id: 'wind', title: 'Wind', test: p => /^environment\.wind\./.test(p) },
     { id: 'depth', title: 'Depth', test: p => /^environment\.depth\./.test(p) },
     { id: 'perf', title: 'Performance', test: p => /^performance\./.test(p) },
     { id: 'steering', title: 'Steering', test: p => /^steering\./.test(p) },
-    { id: 'env', title: 'Environment', test: p => /^environment\./.test(p) },
-    { id: 'engine', title: 'Engine', test: p => /^propulsion\./.test(p) },
-    { id: 'elec', title: 'Electrical', test: p => /^electrical\./.test(p) },
+    { id: 'course', title: 'Course', test: p => COURSE.test(p) },
+    { id: 'batteries', title: 'Batteries', noun: 'battery', inst: 2, test: p => /^electrical\.batteries\./.test(p) },
     { id: 'tanks', title: 'Tanks', test: p => /^tanks\./.test(p) },
+    { id: 'engine', title: 'Engine', noun: 'engine', inst: 1, test: p => /^propulsion\./.test(p) },
+    { id: 'outside', title: 'Outside', test: p => /^environment\.(outside|water|current|sun|moon)(\.|$)/.test(p) },
+    { id: 'tide', title: 'Tide', test: p => /^environment\.tide\./.test(p) },
+    { id: 'keel', title: 'Under keel', test: p => KEEL.test(p) },
+    { id: 'solar', title: 'Solar', noun: 'solar', inst: 2, test: p => /^electrical\.solar\./.test(p) },
+    { id: 'charging', title: 'Charging', noun: 'charger', inst: 2, test: p => /^electrical\.(chargers|alternators|inverters)\./.test(p) },
+    { id: 'inside', title: 'Cabin', inst: 2, test: p => /^environment\.inside\./.test(p) },
+    { id: 'elec', title: 'Electrical', test: p => /^electrical\./.test(p) },
+    { id: 'env', title: 'Environment', test: p => /^environment\./.test(p) },
     { id: 'other', title: 'Other', test: () => true }
   ]
   /* well-known paths: short id, label, unit, decimals */
@@ -704,27 +721,79 @@
     'environment.depth.belowTransducer': ['depth', 'DEPTH', 'm', 1],
     'environment.depth.belowKeel': ['dbk', 'UNDER KEEL', 'm', 1],
     'environment.depth.belowSurface': ['dbs', 'DEPTH SURF', 'm', 1],
+    'environment.depth.belowChartDatum': ['dbcd', 'DEPTH DATUM', 'm', 1],
     'environment.water.temperature': ['wtemp', 'WATER', 'C', 1],
     'environment.outside.temperature': ['air', 'AIR', 'C', 1],
+    'environment.outside.relativeHumidity': ['humid', 'HUMIDITY', '%', 0],
+    'environment.outside.humidity': ['humid', 'HUMIDITY', '%', 0],
+    'environment.outside.pressure': ['baro', 'BARO Pa', 'raw', 0],
     'environment.inside.temperature': ['cabin', 'CABIN', 'C', 1],
     'environment.current.drift': ['drift', 'DRIFT', 'kn', 1],
     'environment.current.setTrue': ['set', 'SET', 'bearing', 0],
+    'environment.tide.heightNow': ['tide', 'TIDE', 'm', 2],
+    'environment.tide.heightHigh': ['tidehi', 'TIDE HIGH', 'm', 2],
+    'environment.tide.heightLow': ['tidelo', 'TIDE LOW', 'm', 2],
+    'environment.tide.timeToNextExtreme': ['tidenext', 'NEXT TIDE s', 'raw', 0],
     'steering.rudderAngle': ['rudder', 'RUDDER', 'angle', 0],
+    'steering.autopilot.engaged': ['apon', 'AUTOPILOT'],
+    'steering.autopilot.target': ['aptgt', 'AP TARGET', 'deg', 0],
+    'steering.autopilot.target.headingTrue': ['aphdg', 'AP HDG', 'bearing', 0],
+    'steering.autopilot.target.headingMagnetic': ['aphdgm', 'AP HDG MAG', 'bearing', 0],
+    'steering.autopilot.target.windAngleApparent': ['apawa', 'AP AWA', 'angle', 0],
+    'steering.autopilot.output.error': ['aperr', 'AP ERROR', 'angle', 0],
+    'steering.autopilot.output.turnRate': ['aprate', 'AP RATE', 'deg', 1],
     'performance.velocityMadeGood': ['vmg', 'VMG', 'kn', 1],
     'performance.velocityMadeGoodToWaypoint': ['vmgwp', 'VMG WPT', 'kn', 1],
     'performance.polarSpeed': ['polar', 'POLAR', 'kn', 1],
-    'performance.polarSpeedRatio': ['polarpc', 'POLAR %', '%', 0]
+    'performance.polarSpeedRatio': ['polarpc', 'POLAR %', '%', 0],
+    'navigation.course.calcValues.distance': ['dtw', 'DIST WPT', 'nm', 1],
+    'navigation.course.calcValues.bearingTrue': ['btw', 'BRG WPT', 'bearing', 0],
+    'navigation.course.calcValues.bearingMagnetic': ['btwm', 'BRG WPT MAG', 'bearing', 0],
+    'navigation.course.calcValues.crossTrackError': ['xte', 'XTE', 'm', 0],
+    'navigation.course.calcValues.velocityMadeGood': ['vmc', 'VMC', 'kn', 1],
+    'navigation.course.calcValues.targetSpeed': ['tspeed', 'TARGET SPD', 'kn', 1],
+    'navigation.course.calcValues.timeToGo': ['ttg', 'TTG s', 'raw', 0],
+    'navigation.course.calcValues.bearingTrackTrue': ['btrk', 'BRG TRACK', 'bearing', 0],
+    'navigation.course.calcValues.bearingTrackMagnetic': ['btrkm', 'BRG TRACK MAG', 'bearing', 0],
+    'navigation.course.calcValues.route.distance': ['rdist', 'ROUTE DIST', 'nm', 1],
+    'navigation.course.calcValues.route.timeToGo': ['rttg', 'ROUTE TTG s', 'raw', 0],
+    'navigation.distanceToShore': ['shore', 'TO SHORE', 'm', 0],
+    'navigation.shore.bearingTrue': ['shorebrg', 'SHORE BRG', 'bearing', 0],
+    'navigation.underKeel.clearance': ['ukc', 'CLEARANCE', 'm', 1],
+    'navigation.underKeel.waterLevel': ['wlevel', 'WATER LEVEL', 'm', 1],
+    'navigation.underKeel.risk': ['ukrisk', 'GROUND RISK', '%', 0],
+    'navigation.underKeel.timeToShoal': ['shoal', 'SHOAL IN s', 'raw', 0],
+    'navigation.underKeel.escapeHeading': ['escape', 'ESCAPE HDG', 'bearing', 0]
   }
-  /* path segments, as words for a label */
+  const KNOWN_ORDER = Object.keys(KNOWN)
+  /* a whole path segment as words for a label */
   const WORDS = {
     currentlevel: 'LEVEL', stateofcharge: 'SOC', temperature: 'TEMP', voltage: 'VOLTS', current: 'AMPS',
-    revolutions: 'REV/S', oilpressure: 'OIL', oiltemperature: 'OIL TEMP', coolanttemperature: 'COOLANT',
-    currentvolume: 'VOLUME', relativehumidity: 'HUMIDITY', humidity: 'HUMIDITY', pressure: 'PRESSURE',
-    runtime: 'HOURS', fuel: 'FUEL', freshwater: 'WATER', wastewater: 'WASTE', blackwater: 'BLACK',
-    timetogo: 'TIME TO GO', distance: 'DIST', bearingtrue: 'BRG', bearingmagnetic: 'BRG MAG',
-    crosstrackerror: 'XTE', velocitymadegood: 'VMG', capacity: 'CAPACITY', power: 'WATTS'
+    revolutions: 'REV', oilpressure: 'OIL', oiltemperature: 'OIL TEMP', coolanttemperature: 'COOLANT',
+    currentvolume: 'VOLUME', relativehumidity: 'HUMIDITY', runtime: 'HOURS',
+    freshwater: 'FRESH WATER', wastewater: 'GREY WATER', blackwater: 'BLACK WATER', lubrication: 'LUBE OIL',
+    timetogo: 'TIME TO GO', timeremaining: 'TIME LEFT', distance: 'DIST', bearingtrue: 'BRG', bearingmagnetic: 'BRG MAG',
+    crosstrackerror: 'XTE', velocitymadegood: 'VMG', power: 'POWER', panelpower: 'POWER', refrigerator: 'FRIDGE'
   }
-  const SKIP = /^(displays|notifications|providers|design|communication|sensors|registrations|uuid|mmsi|name|flag|port|url)(\.|$)/
+  /* single words, shortened only when a label is too long */
+  const ABBR = {
+    TEMPERATURE: 'TEMP', STARBOARD: 'STBD', FORWARD: 'FWD', THRUSTER: 'THR', ENGINE: 'ENG', HUMIDITY: 'HUM',
+    MAGNETIC: 'MAG', BATTERY: 'BATT', STARTER: 'START', GENERATOR: 'GEN', PRESSURE: 'PRESS', DISTANCE: 'DIST',
+    BEARING: 'BRG', HEADING: 'HDG', VOLTS: 'V', AMPS: 'A', LEVEL: 'LVL', CABIN: 'CAB', HOUSE: 'HSE'
+  }
+  /* segments that are containers: the instance is the segment after them */
+  const CONTAINERS = /^(navigation|environment|electrical|propulsion|tanks|steering|performance|batteries|inverters|chargers|solar|alternators|outside|inside|water|wind|depth|current|courseGreatCircle|courseRhumbline|nextPoint|autopilot|target|trip|attitude|course|underKeel|shore|tide)$/i
+  /* structure inside an instance, not part of its name */
+  const STRUCTURE = /^(capacity|calcValues|output|load|core|route|values)$/
+  const SKIP = [
+    /^(displays|notifications|providers|design|communication|sensors|registrations|sails\.inventory|uuid|mmsi|name|flag|port|url)(\.|$)/,
+    /^environment\.(rpi|cpu|system|computer|server)\./,                            // the host computer
+    /^environment\..*\.battery$/,                                                   // a sensor's own battery
+    /\.(linkQuality|rssi|signalStrength|uptime|inputVoltage|inputCurrent|stationDistance|surfaceToTransducer|envelopeRev|clearanceSigma|calcMethod)$/,
+    /\.previousPoint\./
+  ]
+  /* unit name shown after a raw value's label (the display has no unit for these) */
+  const RAW_SUFFIX = { s: 's', Pa: 'Pa', Hz: 'Hz', W: 'W', m2: 'm2', m3: 'm3', 'm3/s': 'm3/s', kg: 'kg' }
 
   function words (seg) {
     const k = String(seg).toLowerCase()
@@ -732,23 +801,61 @@
     return String(seg).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toUpperCase()
   }
 
-  /* a short caption: the last segment, with the instance before it (house, port, fuel 0) when it fits */
-  function labelOf (path) {
-    const parts = path.split('.')
-    const last = words(parts[parts.length - 1])
-    const containers = /^(navigation|environment|electrical|propulsion|tanks|steering|performance|batteries|inverters|chargers|solar|alternators|outside|inside|water|wind|depth|current|courseGreatCircle|courseRhumbline|nextPoint|autopilot|target|trip|attitude)$/i
-    let inst = []
+  /* the instance segment(s) before the last one: house, port, fuel 0; '' when there is none */
+  function instanceOf (parts) {
+    const inst = []
     for (let i = parts.length - 2; i >= 0 && inst.length < 2; i--) {
-      if (containers.test(parts[i])) break
-      inst.unshift(/^\d+$/.test(parts[i]) ? parts[i] : words(parts[i]))
+      if (CONTAINERS.test(parts[i])) break
+      if (STRUCTURE.test(parts[i])) continue
+      inst.unshift(parts[i])
       if (!/^\d+$/.test(parts[i])) break
     }
-    const full = [...inst, last].join(' ')
-    if (full.length <= LIMITS.label) return full
-    return last.slice(0, LIMITS.label)
+    return inst
   }
 
-  /* unit and decimals from the Signal K meta unit, with the path as a hint */
+  /* fit words in n characters: whole, then shortening the longest words one at a
+     time, then dropping words from the front (the quantity, last, is kept) */
+  function fit (ws, n) {
+    let w = ws.join(' ').split(' ')
+    const len = () => w.join(' ').length
+    while (len() > n) {
+      const i = w.map((x, j) => [x.length, j]).filter(([, j]) => ABBR[w[j]]).sort((a, b) => b[0] - a[0]).map(([, j]) => j)[0]
+      if (i === undefined) break
+      w[i] = ABBR[w[i]]
+    }
+    while (w.length > 1 && len() > n) w = w.slice(1)
+    return w.join(' ').slice(0, n).trim()
+  }
+
+  /* a short caption: the instance (house, port), the quantity and, for raw values, the
+     unit; bare: without the instance, for a page that shows only that instance */
+  function labelOf (path, suffix, bare) {
+    const parts = path.split('.')
+    const inst = bare ? [] : instanceOf(parts).map(s => /^\d+$/.test(s) ? s : words(s))
+    const ws = [...inst, words(parts[parts.length - 1])]
+    if (!suffix) return fit(ws, LIMITS.label)
+    return fit(ws, LIMITS.label - suffix.length - 1) + ' ' + suffix
+  }
+  /* order of the quantities of one battery, panel, tank… */
+  const QUANTITY = ['stateOfCharge', 'currentLevel', 'voltage', 'current', 'power', 'panelPower', 'revolutions',
+    'temperature', 'relativeHumidity', 'pressure', 'oilPressure', 'coolantTemperature', 'timeRemaining', 'runTime']
+  const rankOf = path => { const i = QUANTITY.indexOf(path.split('.').pop()); return i < 0 ? QUANTITY.length : i }
+
+  /* the Signal K unit, from the path when the server has no meta for it */
+  function guessUnits (path) {
+    const last = path.split('.').pop()
+    if (/(^|[a-z])(heading|course|bearing|direction|angle)/i.test(last)) return 'rad'
+    if (/speed|velocity/i.test(last)) return 'm/s'
+    if (/temperature$/i.test(last)) return 'K'
+    if (/^electrical\./.test(path) && /voltage$/i.test(last)) return 'V'
+    if (/^electrical\./.test(path) && /^current$/.test(last)) return 'A'
+    if (/stateOfCharge|currentLevel|relativeHumidity|ratio/i.test(last)) return 'ratio'
+    if (/distance|^height|Height$|depth/i.test(last)) return 'm'
+    if (/timeToGo|timeRemaining|timeTo[A-Z]/.test(last)) return 's'
+    return undefined
+  }
+
+  /* display unit, decimals and the suffix for a raw value, from the Signal K unit */
   function unitOf (path, units) {
     const last = path.split('.').pop()
     switch (units) {
@@ -762,8 +869,7 @@
       case 'V': return ['V', 1]
       case 'A': return ['A', 1]
       case 'm': return /log|distance/i.test(path) ? ['nm', 1] : ['m', 1]
-      case 'm3': return ['raw', 3]
-      default: return ['raw', /Pa|s|J|W|Hz/.test(units || '') ? 0 : 1]
+      default: return ['raw', /^(Pa|s|W|J)$/.test(units || '') ? 0 : 1, RAW_SUFFIX[units]]
     }
   }
 
@@ -780,25 +886,38 @@
       if (!e || seen.has(e.path)) continue
       seen.add(e.path)
       const path = e.path
-      if (!path || path.length > LIMITS.path || SKIP.test(path)) continue
-      // positions, names, states; a null value counts when the path has a unit (no data yet)
-      if (e.kind && !['number', 'boolean'].includes(e.kind) && !(e.kind === 'null' && e.units)) continue
-      const group = GROUPS.find(g => g.test(path)).id
+      if (!path || path.length > LIMITS.path || SKIP.some(r => r.test(path))) continue
       const k = KNOWN[path]
-      const w = { group, path, type: 'value' }
-      if (e.kind === 'boolean') Object.assign(w, { type: 'led', label: labelOf(path) })
+      const units = e.units || guessUnits(path)
+      // positions, names, states; a null value counts when its unit is known (no data yet)
+      if (e.kind && !['number', 'boolean'].includes(e.kind) && !(e.kind === 'null' && (units || k))) continue
+      if (units === 'J') continue                                         // energy counters
+      const g = GROUPS.find(g => g.test(path))
+      const parts = path.split('.')
+      const w = { group: g.id, path, type: 'value', inst: g.inst && parts.length > g.inst + 1 ? parts[g.inst] : '' }
+      if (e.kind === 'boolean') Object.assign(w, { type: 'led', label: k ? k[1] : labelOf(path) }, k ? { id: k[0] } : {})
       else if (k) Object.assign(w, { id: k[0], label: k[1], unit: k[2], dec: k[3] })
       else {
-        const [unit, dec] = unitOf(path, e.units)
-        Object.assign(w, { label: labelOf(path), unit, dec })
+        const [unit, dec, suffix] = unitOf(path, units)
+        Object.assign(w, { label: labelOf(path, suffix), unit, dec })
+        if (w.inst) w.bare = labelOf(path, suffix, true)
         if (unit === '%' && /currentLevel|stateOfCharge/.test(path)) Object.assign(w, { type: 'bar', min: 0, max: 100 })
       }
       out.push(w)
     }
+    // tank levels: FUEL, or FUEL 1, FUEL 2 when there are several (Signal K counts from 0)
+    const tanks = out.filter(w => /^tanks\.[^.]+\.[^.]+\.currentLevel$/.test(w.path))
+    for (const w of tanks) {
+      const [, type, n] = w.path.split('.')
+      const several = tanks.filter(t => t.path.split('.')[1] === type).length > 1
+      const num = /^\d+$/.test(n) ? String(+n + 1) : words(n)
+      w.label = fit([words(type), ...(several || !/^\d+$/.test(n) ? [num] : [])], LIMITS.label)
+    }
     const order = GROUPS.map(g => g.id)
     return out
-      .map((w, i) => ({ w, i, known: KNOWN[w.path] ? Object.keys(KNOWN).indexOf(w.path) : 1e6 }))
-      .sort((a, b) => order.indexOf(a.w.group) - order.indexOf(b.w.group) || a.known - b.known || a.w.path.localeCompare(b.w.path))
+      .map(w => ({ w, known: KNOWN[w.path] ? KNOWN_ORDER.indexOf(w.path) : 1e6 }))
+      .sort((a, b) => order.indexOf(a.w.group) - order.indexOf(b.w.group) || a.w.inst.localeCompare(b.w.inst) ||
+        a.known - b.known || rankOf(a.w.path) - rankOf(b.w.path) || a.w.path.localeCompare(b.w.path))
       .map(x => x.w)
   }
 
@@ -807,11 +926,74 @@
     return GROUPS.map(g => ({ id: g.id, title: g.title, count: suggestion.filter(w => w.group === g.id).length })).filter(g => g.count)
   }
 
+  function sentence (seg) {
+    const s = /^\d+$/.test(seg) ? seg : String(seg).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+    return s.charAt(0).toUpperCase() + s.slice(1)
+  }
+
+  /* a group's widgets in pages of up to per. An instance (a battery, a solar panel…)
+     with more than half a page gets a page of its own, titled "House battery", and
+     stays on it up to 8 widgets; smaller ones share pages titled by the group. With 4 or
+     more per page, a single widget left over joins the page before. */
+  function paginate (g, ws, per) {
+    const blocks = []
+    for (const w of ws) {
+      const last = blocks[blocks.length - 1]
+      if (g.inst && last && last.inst === w.inst) last.ws.push(w)
+      else if (!g.inst && last) last.ws.push(w)
+      else blocks.push({ inst: g.inst ? w.inst : '', ws: [w] })
+    }
+    const pages = []
+    let cur = null
+    const flush = () => { if (cur && cur.ws.length) pages.push(cur); cur = null }
+    for (const b of blocks) {
+      if (b.ws.length >= per || (g.inst && b.inst && b.ws.length > per / 2)) {
+        flush()
+        const size = b.inst && b.ws.length <= 8 ? b.ws.length : per
+        for (let i = 0; i < b.ws.length; i += size) pages.push({ inst: b.inst, ws: b.ws.slice(i, i + size) })
+        continue
+      }
+      if (cur && cur.ws.length + b.ws.length > per) flush()
+      if (!cur) cur = { inst: null, ws: [] }
+      cur.ws.push(...b.ws)
+    }
+    flush()
+    // with 4 or more per page, a single value left over joins the page before (up to 8)
+    const last = pages[pages.length - 1]
+    const prev = pages[pages.length - 2]
+    if (per >= 4 && pages.length > 1 && last.ws.length === 1 && prev.inst === last.inst && prev.ws.length < 8) {
+      prev.ws.push(...last.ws)
+      pages.pop()
+    }
+    let n = 0
+    for (const p of pages) {
+      if (p.inst) p.title = (sentence(p.inst) + (g.noun ? ' ' + g.noun : '')).slice(0, 23)
+      else p.title = g.title + (n++ ? ' ' + n : '')
+    }
+    return pages
+  }
+
+  function perOf (opts) { return Math.max(1, Math.min(8, Math.round(+opts.perPage || 4))) }
+
+  function defaultGroups (suggestion, opts = {}) {
+    const per = perOf(opts)
+    let left = LIMITS.pages - (opts.into ? opts.into.pages.length : 0)
+    const out = []
+    for (const g of GROUPS) {
+      if (g.id === 'other') continue
+      const ws = suggestion.filter(w => w.group === g.id)
+      if (!ws.length) continue
+      const n = paginate(g, ws, per).length
+      if (n <= left) { out.push(g.id); left -= n }
+    }
+    return out
+  }
+
   function generate (entries, opts = {}) {
     const into = opts.into ? JSON.parse(JSON.stringify(opts.into)) : null
     const orientation = into ? orientationOf(into) : (opts.orientation === 'landscape' ? 'landscape' : 'portrait')
     const style = opts.style === 'stack' ? 'stack' : 'grid'
-    const per = Math.max(1, Math.min(8, Math.round(+opts.perPage || 4)))
+    const per = perOf(opts)
     const keep = opts.groups ? new Set(opts.groups) : null
     const doc = into || { display: { orientation }, themes: { day: {}, night: {} }, pages: [] }
     const pageIds = new Set(doc.pages.map(p => p.id))
@@ -832,17 +1014,17 @@
     let widgets = 0
     for (const g of GROUPS) {
       const ws = list.filter(w => w.group === g.id)
-      for (let n = 0; n * per < ws.length; n++) {
-        const chunk = ws.slice(n * per, n * per + per)
-        if (doc.pages.length >= LIMITS.pages) { skipped.push(...chunk.map(w => w.path)); continue }
-        const pg = { id: uniqueId(g.id, pageIds), title: g.title + (n ? ' ' + (n + 1) : ''), layout: null, widgets: [] }
-        for (const w of chunk) {
+      if (!ws.length) continue
+      for (const chunk of paginate(g, ws, per)) {
+        if (doc.pages.length >= LIMITS.pages) { skipped.push(...chunk.ws.map(w => w.path)); continue }
+        const pg = { id: uniqueId(g.id, pageIds), title: chunk.title, layout: null, widgets: [] }
+        for (const w of chunk.ws) {
           if (nwidgets >= LIMITS.widgets || (!paths.has(w.path) && paths.size >= LIMITS.paths)) { skipped.push(w.path); continue }
           const id = uniqueId(w.id || w.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''), ids)
           ids.add(id)
           paths.add(w.path)
           nwidgets++
-          const attrs = { label: w.label, path: w.path }
+          const attrs = { label: chunk.inst && w.bare ? w.bare : w.label, path: w.path }
           if (w.unit) attrs.unit = w.unit
           if (w.dec !== undefined) attrs.dec = String(w.dec)
           if (w.min !== undefined) { attrs.min = String(w.min); attrs.max = String(w.max) }
@@ -861,7 +1043,7 @@
 
   return {
     splashHash, splashSniff, SPLASH,
-    parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf,
+    parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf, defaultGroups,
     MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
     DISPLAY_DEFAULTS, DEFAULT_THEMES, SIZES, orientationOf
   }
