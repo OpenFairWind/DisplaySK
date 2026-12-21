@@ -16,6 +16,8 @@ host-test/**/*.o
 
 # Node / e2e
 node_modules/
+# e2e screenshots written next to the scripts (the committed ones are in docs/screenshots/)
+signalk-plugin/test-e2e/*.png
 __pycache__/
 *.log
 
