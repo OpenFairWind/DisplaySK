@@ -1227,7 +1227,7 @@
       case 'widget-gauge-ng-radial':
       case 'widget-gauge-steel': r = one('dial', 'gaugePath'); break
       case 'widget-gauge-ng-compass':
-      case 'widget-gauge-steel-compass':   // a full circle: numbers off (0 and 360 would overlap), a major tick every 90°
+      case 'widget-gauge-steel-compass':   // a full circle: numbers off (firmware 0.4.1 and older print 360 over 0), a major tick every 90°
         r = one('dial', 'gaugePath', { min: 0, max: 360, sweep: 360, rotation: 270, ticks: 37, major: 9, labels: 'off' }); break
       case 'widget-gauge-ng-linear':
       case 'widget-simple-linear': r = one('bar', 'gaugePath'); break

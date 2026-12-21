@@ -432,6 +432,21 @@ static void build_widget(lv_obj_t *scr, const layout_t *L, int i)
         lv_scale_set_total_tick_count(s, w->ticks);
         lv_scale_set_major_tick_every(s, w->major);
         lv_scale_set_label_show(s, w->labels);
+        if (w->labels && w->sweep >= 360 && w->ticks > 1) {
+            /* full circle: the last tick lands on the first, so its label (360 over 0,
+               180 over -180) would be printed on top; hide it, as the editor does.
+               A one-value section keeps the range, so the needle is unchanged. */
+            static lv_style_t s_hidden_label;
+            static bool s_hidden_label_init;
+            if (!s_hidden_label_init) {
+                lv_style_init(&s_hidden_label);
+                lv_style_set_text_opa(&s_hidden_label, LV_OPA_TRANSP);
+                s_hidden_label_init = true;
+            }
+            lv_scale_section_t *last = lv_scale_add_section(s);
+            lv_scale_set_section_range(s, last, (int32_t)w->max, (int32_t)w->max);
+            lv_scale_set_section_style_indicator(s, last, &s_hidden_label);
+        }
         lv_obj_set_style_arc_color(s, slot(L, C_LINE), LV_PART_MAIN);
         lv_obj_set_style_arc_width(s, 4, LV_PART_MAIN);
         lv_obj_set_style_line_color(s, slot(L, C_DIM), LV_PART_ITEMS);

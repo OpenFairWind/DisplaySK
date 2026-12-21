@@ -535,6 +535,36 @@ static void swap_in_new_layout(void)
     g_layout = &s_swap;
 }
 
+/* A page with one dial, the whole frame kept in out[] */
+static layout_t s_dial;
+static void render_dial(int min, int max, int sweep, int rot, int ticks, uint8_t *out)
+{
+    char json[512], err[80];
+    snprintf(json, sizeof json, "{\"v\":2,\"w\":1280,\"h\":720,\"indicator\":\"off\",\"pages\":[{\"id\":\"d\",\"widgets\":"
+             "[{\"id\":\"d\",\"t\":\"dial\",\"x\":340,\"y\":60,\"w\":600,\"h\":600,\"min\":%d,\"max\":%d,"
+             "\"sweep\":%d,\"rot\":%d,\"ticks\":%d,\"major\":9}]}]}", min, max, sweep, rot, ticks);
+    uint32_t gen = g_layout->gen;            /* layout_parse() clears it when g_layout is s_dial */
+    cJSON *j = cJSON_Parse(json);
+    assert(layout_parse(&s_dial, j, err, sizeof err));
+    cJSON_Delete(j);
+    s_dial.gen = gen + 1;
+    g_layout = &s_dial;
+    run(300);
+    memcpy(out, fb, sizeof fb);
+}
+/* pixels that differ between two frames in the w x h box centred on (x, y) */
+static int frame_diff(const uint8_t *a, const uint8_t *b, int x, int y, int w, int h)
+{
+    int n = 0;
+    for (int j = y - h / 2; j < y + h / 2; j++)
+        for (int i = x - w / 2; i < x + w / 2; i++)
+            for (int k = 0; k < 3; k++) {
+                int d = a[(j * PW + i) * 3 + k] - b[(j * PW + i) * 3 + k];
+                if (d > 8 || d < -8) { n++; break; }
+            }
+    return n;
+}
+
 #include <signal.h>
 #include <unistd.h>
 static void hung(int sig)
@@ -1149,6 +1179,22 @@ int main(int argc, char **argv)
         run(300);
         alarm(0);
         assert(g_layout->current == 1);
+    }
+    printf("full-circle dial: the last label is not printed over the first\n");
+    {
+        /* the same dial stopped one tick short of 360 has the same ticks and the first label
+           only; compare the box around that label (the arc differs: it has a gap) */
+        static uint8_t full[PW * PH * 3], open[PW * PH * 3];
+        uint32_t gen0 = g_layout->gen;
+        render_dial(0, 360, 360, 270, 37, full);        /* compass: 360 would cover 0 */
+        render_dial(0, 350, 350, 270, 36, open);
+        int dc = frame_diff(full, open, 640, 127, 100, 40);     /* "0" at the top */
+        render_dial(-180, 180, 360, 90, 37, full);      /* wind angle: 180 would cover -180 */
+        render_dial(-180, 170, 350, 90, 36, open);
+        int dw = frame_diff(full, open, 640, 593, 100, 40);     /* "-180" at the bottom */
+        assert(g_layout->gen == gen0 + 4);
+        printf("  pixels that differ: compass %d, wind angle %d\n", dc, dw);
+        assert(dc == 0 && dw == 0);
     }
     printf("UI simulation passed (%d events)\n", nev);
     return 0;
