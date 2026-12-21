@@ -158,6 +158,7 @@ Action semantics (`index.js handleEvent()`):
 | `value=X` | the literal `X` (`true`, `false`, number or text) |
 | `value.press=true value.release=false` | one value per event (momentary, e.g. a horn) |
 | slider (`change`) | the slider position converted to SI units |
+| select (`change`) | the chosen option's value. The display sends the option's index; the plugin replaces it with the value from the layout, and refuses an index the widget doesn't have |
 | otherwise | `true` |
 
 `put=` sends a Signal K PUT, which needs a provider with a PUT handler for that path.
@@ -193,6 +194,7 @@ display applies them once (`seq` removes duplicates when a cached delta is repla
 | `color`, `bg` | slot name or `#rrggbb` | Recolours the widget |
 | `visible` | `0`/`1`, `true`/`false`, `on`/`off` | Hides or shows it |
 | `value` | number in SI units | Local value for a widget without a path |
+| `reset` | `1` | Clears `minmax` and the graph, sets a timer back to its start |
 
 ## 5. Scenes
 
@@ -237,6 +239,14 @@ happen at the edge, in two implementations that must agree exactly:
 Values that round to zero print as `0`, never `-0.0`. Both test suites cover these
 rules (`test.js`, `test_layout.c`), including hostile inputs such as `1e20` rad.
 
+### Values that are objects
+
+Signal K sends a position, the attitude and a notification as one object. The layout names
+their members (`navigation.position.latitude`, `navigation.attitude.roll`,
+`notifications.navigation.anchor.state`). The display subscribes to the member **and** to the
+object, and splits the object when it arrives; the editor does the same
+(`mdl.js objectOf()`, `layout.c layout_object_path()`).
+
 ## 7. Limits
 
 | Quantity | Limit | Where enforced |
@@ -244,6 +254,8 @@ rules (`test.js`, `test_layout.c`), including hostile inputs such as `1e20` rad.
 | Pages per layout | 16 | `mdl.js LIMITS`, `layout.h L_MAX_PAGES` |
 | Widgets per layout / per page | 160 / 32 | both |
 | Distinct Signal K paths | 128 | both |
+| Graphs / `select` widgets | 16 / 16 | both |
+| Zones per widget, options per select | 4, 6 | both |
 | Ids, labels, text, path | 15, 15, 31, 95 | `mdl.js` counts characters, `layout.c` stores bytes: keep non-ASCII text short |
 | Page title | 23 | both |
 | WebSocket message | 96 KB | `sk_client.c RX_MAX` |

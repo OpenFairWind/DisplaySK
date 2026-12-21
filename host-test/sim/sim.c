@@ -19,6 +19,7 @@ int64_t sim_now_us = 10 * 1000 * 1000;
 layout_t *g_layout;
 SemaphoreHandle_t g_layout_mtx;
 void (*sim_on_give)(void);
+int sim_mutex_held;
 static int s_conn = 1;
 bool sk_client_connected(void) { return s_conn; }
 static sk_auth_t sim_auth = SK_AUTH_OPEN;
@@ -479,12 +480,53 @@ static void write_png_or_ppm(const char *base)
 }
 
 /* Demo values: middle of each widget's range, switches on. */
+static void sets(const char *p, const char *v) { layout_set_path(g_layout, p, V_STR, 0, v, sim_now_us / 1000); }
+/* a value of the drawn widgets by the end of its path, SI */
+static void demo_drawn(const char *path)
+{
+    static const struct { const char *end; double v; const char *s; } t[] = {
+        { "angleApparent", -34 / 57.29577951308232, NULL }, { "angleTrueWater", -52 / 57.29577951308232, NULL },
+        { "wind.speedApparent", 9.4, NULL }, { "wind.speedTrue", 7.6, NULL },
+        { "headingMagnetic", 212 / 57.29577951308232, NULL }, { "headingTrue", 212 / 57.29577951308232, NULL },
+        { "courseOverGroundTrue", 221 / 57.29577951308232, NULL }, { "nextPoint.bearingTrue", 254 / 57.29577951308232, NULL },
+        { ".latitude", 40.853333, NULL }, { ".longitude", 14.268120, NULL },
+        { ".roll", 14 / 57.29577951308232, NULL }, { ".pitch", 4 / 57.29577951308232, NULL },
+        { "house.capacity.stateOfCharge", 0.84, NULL }, { "capacity.stateOfCharge", 0.52, NULL },
+        { "start.voltage", 12.4, NULL }, { ".voltage", 13.2, NULL }, { "house.current", -6.4, NULL }, { ".current", 3.1, NULL },
+        { ".temperature", 295.15, NULL }, { ".timeRemaining", 51000, NULL },
+        { "navigation.datetime", 0, "2026-07-14T10:42:07.000Z" }, { "charger.mode", 0, "on" }, { "main.mode", 0, "on" },
+        { "anchor.state", 0, "normal" }, { "bilge.state", 0, "alarm" }, { "bilge.message", 0, "Water in the bilge" },
+        { "freshWater.0.currentLevel", 0.26, NULL },
+    };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        size_t n = strlen(path), m = strlen(t[i].end);
+        if (n < m || strcmp(path + n - m, t[i].end)) continue;
+        if (t[i].s) sets(path, t[i].s); else setv(path, t[i].v);
+        return;
+    }
+}
+/* graphs full of a slow swell around the current value */
+static void demo_history(void)
+{
+    for (int k = 0; k < g_layout->nhist; k++) {
+        lhist_t *h = &g_layout->hist[k];
+        lwidget_t *w = &g_layout->wd[h->widget];
+        double si, v = layout_widget_num(g_layout, w, sim_now_us / 1000, &si) ? unit_to_display(w->unit, si) : 10;
+        double amp = w->unit == U_BEARING || w->unit == U_ANGLE ? 9 : fabs(v) * 0.16;
+        for (int i = 0; i < L_HIST_N; i++) h->v[i] = (float)(v + amp * (0.7 * sin((i - L_HIST_N) / 9.0) + 0.3 * sin((i - L_HIST_N) / 2.3)));
+        h->n = L_HIST_N;
+        h->head = 0;
+        if (w->minmax) { w->has_mm = true; w->vmin = (float)(v - amp); w->vmax = (float)(v + amp); }
+    }
+}
+
 static void demo_values(void)
 {
     for (int i = 0; i < g_layout->nwidgets; i++) {
         const lwidget_t *w = &g_layout->wd[i];
         if (w->state >= 0) layout_set_path(g_layout, g_layout->paths[w->state].path, V_BOOL, 1, NULL, sim_now_us / 1000);
         if (w->path < 0) continue;
+        if (w->type >= WT_POSITION && w->type != WT_GRAPH) continue;   /* below */
         double disp = w->type == WT_BAR || w->type == WT_SLIDER || w->type == WT_DIAL
                     ? w->min + (w->max - w->min) * 0.62 : 6.4;
         if (w->unit == U_ANGLE && w->type != WT_DIAL) disp = -42;
@@ -493,6 +535,16 @@ static void demo_values(void)
         if (w->type == WT_LED) { layout_set_path(g_layout, g_layout->paths[w->path].path, V_BOOL, 1, NULL, sim_now_us / 1000); continue; }
         layout_set_path(g_layout, g_layout->paths[w->path].path, V_NUM, unit_to_si(w->unit, disp), NULL, sim_now_us / 1000);
     }
+    for (int i = 0; i < g_layout->nwidgets; i++) {
+        const lwidget_t *w = &g_layout->wd[i];
+        if (w->type < WT_POSITION || w->type == WT_GRAPH) continue;
+        if (w->path >= 0) demo_drawn(g_layout->paths[w->path].path);
+        for (int k = 0; k < L_MAX_EXTRA; k++) if (w->extra[k] >= 0) demo_drawn(g_layout->paths[w->extra[k]].path);
+    }
+    for (int i = 0; i < g_layout->nwidgets; i++) {   /* a tank in its warning zone */
+        if (g_layout->wd[i].vert && g_layout->wd[i].path >= 0) demo_drawn(g_layout->paths[g_layout->wd[i].path].path);
+    }
+    demo_history();
 }
 
 static void load_layout(const char *fn, int rot)
@@ -573,6 +625,172 @@ static void hung(int sig)
     static const char m[] = "FAIL: UI hung or crashed (LVGL assert / bad pointer)\n";
     write(2, m, sizeof m - 1);
     _exit(1);
+}
+
+/* ---------------------------------------- drawn widgets (widgets.c) -- */
+
+/* the middle of button b of n side by side at the bottom of a widget, bh px tall */
+static void side_button(int wi, int b, int n, int bh, int *x, int *y)
+{
+    const lwidget_t *w = &g_layout->wd[wi];
+    *x = w->x + w->w * (2 * b + 1) / (2 * n);
+    *y = w->y + w->h - 14 - bh / 2;
+}
+static int box_px(int wi, uint32_t c)   /* pixels of a color in a widget */
+{
+    const lwidget_t *w = &g_layout->wd[wi];
+    return count_px(w->x + w->w / 2, w->y + w->h / 2, w->w, w->h, c);
+}
+
+static void test_instruments(const char *fn)
+{
+    int x, y, wi;
+    char want[64];
+    load_layout(fn, 0);
+    g_layout->night_mode = false;
+    g_layout->current = 0;
+    run(400);
+
+    printf("instruments: no data yet: every page draws\n");
+    for (int p = 0; p < g_layout->npages; p++) { g_layout->current = p; run(400); }
+
+    printf("instruments: a value in its alarm zone fills the box, and empties it again\n");
+    g_layout->current = 1;
+    run(400);
+    wi = widget_center("depth", &x, &y);
+    setv("environment.depth.belowTransducer", 12);
+    run(300);
+    uint32_t red = layout_slot(g_layout, C_PORT);
+    assert(box_px(wi, red) == 0);
+    setv("environment.depth.belowTransducer", 2.1);
+    run(300);
+    assert(box_px(wi, red) > g_layout->wd[wi].w * g_layout->wd[wi].h / 2);
+    setv("environment.depth.belowTransducer", 4.2);   /* warning: amber text, no fill */
+    run(300);
+    assert(box_px(wi, red) == 0 && box_px(wi, L_WARN_RGB) > 200);
+    run(6000);                                          /* stale: -- and no zone */
+    assert(box_px(wi, red) == 0 && box_px(wi, L_WARN_RGB) == 0);
+
+    printf("instruments: a select sends the index of the option tapped, and shows what Signal K says\n");
+    g_layout->current = 3;
+    run(400);
+    wi = widget_center("mode", &x, &y);
+    sets("electrical.chargers.main.mode", "on");
+    run(200);
+    uint32_t acc = layout_slot(g_layout, C_ACCENT);
+    side_button(wi, 1, 3, 120, &x, &y);
+    assert(near(px(x - 60, y), acc));
+    nev = 0;
+    side_button(wi, 2, 3, 120, &x, &y);
+    tap(x, y, 80);
+    assert(nev == 1 && !strcmp(events[0], "power/mode/change=2.000"));
+    assert(!near(px(x - 60, y), acc));                  /* not before the server confirms */
+    sets("electrical.chargers.main.mode", "eco");
+    run(200);
+    assert(near(px(x - 60, y), acc));
+    nev = 0;
+    tap(g_layout->wd[wi].x + 20, g_layout->wd[wi].y + 14, 80);   /* its label: no option there */
+    assert(nev == 0);
+
+    printf("instruments: a swipe that starts on a select changes the page, not the option\n");
+    side_button(wi, 1, 3, 120, &x, &y);
+    swipe(x, y, x - 500, y);
+    assert(nev == 0 && g_layout->current == 4);
+
+    printf("instruments: the timer: start, sync, pause, reset by touch; it goes on under Settings\n");
+    wi = widget_center("race", &x, &y);
+    lwidget_t *t = &g_layout->wd[wi];
+    int64_t left;
+#define LEFT (left = layout_timer_ms(t, sim_now_us / 1000))
+    side_button(wi, 0, 3, 90, &x, &y);
+    tap(x, y, 80);
+    run(10000);
+    assert(t->tm_run && LEFT > 288000 && left < 291000);
+    assert(nev == 0);                                   /* it runs on the display */
+    side_button(wi, 1, 3, 90, &x, &y);
+    tap(x, y, 80);
+    assert(LEFT > 299000);                              /* back to the whole minute */
+    assert(ui_key(HK_F2) && settings_ui_is_open());
+    run(20000);
+    assert(ui_key(HK_ESC));
+    run(400);
+    assert(t->tm_run && LEFT < 281000);
+    side_button(wi, 0, 3, 90, &x, &y);
+    tap(x, y, 80);
+    int64_t held = LEFT;
+    run(2000);
+    assert(!t->tm_run && LEFT == held);
+    side_button(wi, 2, 3, 90, &x, &y);
+    tap(x, y, 80);
+    assert(LEFT == 300000);
+
+    printf("instruments: the same with keys: Enter, arrows to a button, Enter, Esc\n");
+    assert(ui_key(HK_ENTER) && framed_is_widget(wi));
+    assert(ui_key(HK_ENTER));                           /* into the timer: START is marked */
+    assert(ui_key(HK_ENTER) && t->tm_run);
+    run(3000);
+    save("keys_timer.ppm");
+    assert(ui_key(HK_RIGHT) && ui_key(HK_ENTER) && t->tm_run && LEFT > 299000);   /* SYNC */
+    ui_key(HK_RIGHT); ui_key(HK_RIGHT); ui_key(HK_RIGHT);
+    assert(ui_key(HK_ENTER) && !t->tm_run && LEFT == 300000);                       /* RESET */
+    assert(ui_key(HK_ESC) && framed_is_widget(wi));
+    assert(ui_key(HK_ESC) && !framed());
+    assert(ui_key(HK_LEFT) && g_layout->current == 3);
+    run(400);
+    wi = widget_center("mode", &x, &y);
+    nev = 0;
+    assert(ui_key(HK_ENTER) && framed_is_widget(wi));
+    ui_key(HK_ENTER); ui_key(HK_LEFT); ui_key(HK_LEFT); ui_key(HK_LEFT); ui_key(HK_ESC);
+    assert(nev == 0);                                   /* abandoned */
+    ui_key(HK_ENTER); ui_key(HK_LEFT);                  /* starts at the option chosen, eco */
+    assert(ui_key(HK_ENTER));
+    snprintf(want, sizeof want, "power/mode/change=%.3f", 1.0);
+    assert(nev == 1 && !strcmp(events[0], want));
+    assert(ui_key(HK_ESC) && !framed());
+
+    printf("instruments: an alert fills its box while the alarm lasts\n");
+    g_layout->current = 4;
+    run(400);
+    wi = widget_center("bilge", &x, &y);
+    cJSON *n = cJSON_Parse("{\"state\":\"alarm\",\"message\":\"A very long message that does not fit on one line at all\"}");
+    layout_set_json(g_layout, "notifications.environment.inside.bilge", n, sim_now_us / 1000);
+    cJSON_Delete(n);
+    run(300);
+    assert(box_px(wi, red) > g_layout->wd[wi].w * g_layout->wd[wi].h / 2);
+    n = cJSON_CreateNull();
+    layout_set_json(g_layout, "notifications.environment.inside.bilge", n, sim_now_us / 1000);
+    cJSON_Delete(n);
+    run(300);
+    assert(box_px(wi, red) == 0);
+
+    printf("instruments: absurd values and sizes: nothing breaks\n");
+    static const double odd[] = { NAN, INFINITY, -INFINITY, 1e20, -1e20, 1e-30, 0, 12345678 };
+    for (size_t k = 0; k < sizeof odd / sizeof odd[0]; k++) {
+        for (int i = 0; i < g_layout->npaths; i++) layout_set_path(g_layout, g_layout->paths[i].path, V_NUM, odd[k], NULL, sim_now_us / 1000);
+        for (int p = 0; p < g_layout->npages; p++) { g_layout->current = p; run(400); }
+    }
+    for (int i = 0; i < g_layout->npaths; i++) sets(g_layout->paths[i].path, "a string where a number was expected, longer than the buffer it is copied into");
+    for (int p = 0; p < g_layout->npages; p++) { g_layout->current = p; run(400); }
+    static const char *const types[] = { "position", "clock", "compass", "wind", "heel", "horizon", "graph", "select", "timer", "battery", "alert", "value", "bar", "dial" };
+    static const int sizes[][2] = { { 1, 1 }, { 30, 700 }, { 700, 30 }, { 60, 60 }, { 120, 90 }, { 1280, 720 } };
+    for (size_t k = 0; k < sizeof sizes / sizeof sizes[0]; k++) {
+        static char json[16384];
+        int o = snprintf(json, sizeof json, "{\"v\":2,\"w\":1280,\"h\":720,\"pages\":[{\"id\":\"odd\",\"widgets\":[");
+        for (size_t i = 0; i < sizeof types / sizeof types[0]; i++) {
+            o += snprintf(json + o, sizeof json - o, "%s{\"id\":\"o%d\",\"t\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"label\":\"LABEL\",\"path\":\"p.a\",\"p\":[\"p.b\",\"p.a\",\"p.b\",\"p.a\"],"
+                          "\"unit\":\"angle\",\"minmax\":true,\"vert\":true,\"mins\":1,\"tack\":40,\"min\":0,\"max\":1e-9,\"opts\":[\"One\",\"Two\",\"Three\",\"Four\",\"Five\",\"Six\"],\"vals\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"],"
+                          "\"zones\":[[null,-1,\"alarm\"],[1,null,\"alarm\"],[5,2,\"warn\"]]}", i ? "," : "", (int)i, types[i], (int)(i * 90), (int)(i * 30), sizes[k][0], sizes[k][1]);
+        }
+        snprintf(json + o, sizeof json - o, "]}]}");
+        char err[80];
+        cJSON *j = cJSON_Parse(json);
+        uint32_t gen = g_layout->gen;
+        assert(j && layout_parse(g_layout, j, err, sizeof err));
+        cJSON_Delete(j);
+        g_layout->gen = gen + 1;
+        g_layout->current = 0;
+        for (int r = 0; r < 4; r++) { setv("p.a", r - 2); setv("p.b", r); run(1000); }
+    }
 }
 
 int main(int argc, char **argv)
@@ -1180,6 +1398,7 @@ int main(int argc, char **argv)
         alarm(0);
         assert(g_layout->current == 1);
     }
+    if (argc > 3) test_instruments(argv[3]);
     printf("full-circle dial: the last label is not printed over the first\n");
     {
         /* the same dial stopped one tick short of 360 has the same ticks and the first label

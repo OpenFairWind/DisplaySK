@@ -272,7 +272,7 @@ with sync_playwright() as p:
     print('generated pages', [(p['id'], len(p['widgets'])) for p in L['pages']])
     assert L['pages'][0]['id'] == 'nav' and L['pages'][0]['title'] == 'Navigation'
     assert any(w.get('path') == 'navigation.speedOverGround' and w['unit'] == 'kn' for w in L['pages'][0]['widgets'])
-    assert all(len(p['widgets']) <= 6 for p in L['pages'])
+    assert all(len(p['widgets']) <= 7 for p in L['pages'])   # 6, or 7: a single one left over joins the page before
     pg.wait_for_selector('.w[data-id="sog"]')
     time.sleep(4.2)                         # live values; the toast goes away
     pg.screenshot(path='11_generated_layout.png')
@@ -312,24 +312,24 @@ with sync_playwright() as p:
     opts = pg.locator('#import-source option').all_inner_texts()
     print('import sources', opts)
     assert opts[0] == 'KIP, global: default' and len(opts) == 2, opts
-    assert pg.inner_text('#import-info') == 'KIP configuration, version 12: 3 dashboards'
+    assert pg.inner_text('#import-info') == 'KIP configuration, version 12: 4 dashboards'
     dash = pg.locator('#import-dashboards label').all_inner_texts()
-    assert [' '.join(d.split()) for d in dash] == ['Sailing (5)', 'Boat (7)', 'Chart (2)'], dash
+    assert [' '.join(d.split()) for d in dash] == ['Sailing (5)', 'Boat (7)', 'Chart (2)', 'Instruments (7)'], dash
     pg.fill('#import-name', 'From KIP')
     summary = pg.inner_text('#import-summary')
     print('import summary', summary)
-    assert summary == '2 pages, 17 widgets; 2 widgets left out', summary
+    assert summary == '4 pages, 22 widgets; 1 widget left out', summary
     pg.click('#import-details summary')
     det = pg.locator('#import-details li').all_inner_texts()
     print('import details', det)
-    assert 'Chart: Position left out (a position has no DisplaySK widget)' in det and 'Boat: Air: unit "fahrenheit" shown as C' in det
+    assert any('chart plotter has no DisplaySK widget' in d for d in det) and 'Boat: Air: unit "fahrenheit" shown as C' in det
     pg.wait_for_selector('.toast', state='detached')   # the toast of the earlier save
     pg.screenshot(path='12_import_dialog.png')
     pg.click('#import-go')
     pg.wait_for_selector('#import', state='hidden')
     L = pg.evaluate('MDL.compile(window.__editor.cfg.layouts.find(l => l.id === "fromkip").doc).layout')
     print('imported pages', [(p['id'], len(p['widgets'])) for p in L['pages']])
-    assert (L['w'], L['h']) == (1280, 720) and [p['id'] for p in L['pages']] == ['sailing', 'boat']
+    assert (L['w'], L['h']) == (1280, 720) and [p['id'] for p in L['pages']] == ['sailing', 'boat', 'chart', 'instruments']
     sog = next(w for w in L['pages'][0]['widgets'] if w['id'] == 'sog')
     assert (sog['x'], sog['y'], sog['w'], sog['h'], sog['unit']) == (4, 44, 312, 219, 'kn'), sog
     pg.wait_for_selector('.w[data-id="sog"]')
@@ -345,13 +345,14 @@ with sync_playwright() as p:
     assert pg.is_disabled('#import-orientation')
     assert pg.input_value('#import-placement') == 'free', 'the dialog keeps the last choices'
     pg.select_option('#import-placement', 'grid')
-    pg.uncheck('#import-dashboards input[data-dashboard="Sailing"]')
-    assert pg.inner_text('#import-summary') == '1 page, 9 widgets; 2 widgets left out', pg.inner_text('#import-summary')
+    for d in ('Sailing', 'Chart', 'Instruments'):
+        pg.uncheck(f'#import-dashboards input[data-dashboard="{d}"]')
+    assert pg.inner_text('#import-summary') == '1 page, 9 widgets', pg.inner_text('#import-summary')
     pg.click('#import-go')
     L2 = pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "fromkip").doc.pages')
-    assert [(p['id'], p['layout']) for p in L2] == [('sailing', {'mode': 'free'}), ('boat', {'mode': 'free'}), ('boat2', {'mode': 'grid', 'size': '3x3'})], [(p['id'], p['layout']) for p in L2]
+    assert [(p['id'], p['layout']) for p in L2] == [(i, {'mode': 'free'}) for i in ('sailing', 'boat', 'chart', 'instruments')] + [('boat2', {'mode': 'grid', 'size': '3x3'})], [(p['id'], p['layout']) for p in L2]
     pg.click('#undo')
-    assert len(pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "fromkip").doc.pages')) == 2
+    assert len(pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "fromkip").doc.pages')) == 4
     # not a KIP file: refused with the reason, nothing to import
     pg.click('#import-open')
     pg.select_option('#import-source', 'file')
@@ -371,6 +372,76 @@ with sync_playwright() as p:
     pg.click('#import .dialog button:text-is("Cancel")')
     pg.click('#save'); time.sleep(2)
     assert any(l['id'] == 'fromkip' for l in state()['config']['layouts']), 'imported layout saved'
+
+    # the drawn widgets: the example pasted as MDL into a new layout, demo values first
+    ex = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples', 'instruments.mdl')).read()
+    pg.evaluate('window.__editor.cfg.layouts.find(l => l.id === "fromkip").name = "New instruments"')
+    pg.click('button[data-view=source]')
+    pg.fill('#source', ex)
+    pg.click('#source-apply')
+    pg.click('button[data-view=layouts]')
+    assert pg.evaluate('window.__editor.compileError') is None
+    def show(i, wid):
+        pg.click(f'#sidebar .list >> nth=1 >> li >> nth={i}')
+        pg.wait_for_selector(f'.w[data-id="{wid}"]')
+    # live values for the paths the sample data does not have: the attitude and a notification are objects
+    pg.evaluate("""() => new Promise(done => {
+      const ws = new WebSocket(location.origin.replace('http', 'ws') + '/signalk/v1/stream?subscribe=none')
+      const d = Math.PI / 180
+      const send = () => ws.send(JSON.stringify({ context: 'vessels.self', updates: [{ source: { label: 'e2e' }, timestamp: new Date().toISOString(), values: Object.entries({
+        'navigation.attitude': { roll: -12 * d, pitch: 3 * d, yaw: 0 },
+        'electrical.batteries.house.capacity.stateOfCharge': 0.64, 'electrical.batteries.house.voltage': 12.9, 'electrical.batteries.house.current': 8.2,
+        'electrical.chargers.main.mode': 'eco', 'tanks.fuel.0.currentLevel': 0.1,
+        'notifications.environment.inside.bilge': { state: 'alarm', message: 'Water <b>in</b> the bilge', method: ['visual', 'sound'] }
+      }).map(([path, value]) => ({ path, value })) }] }))
+      ws.onopen = () => { send(); window.__feed = setInterval(send, 1000); window.__feedWs = ws; setTimeout(done, 500) }
+    })""")
+    svg = lambda wid: pg.locator(f'.w[data-id="{wid}"] svg').first.inner_html()
+    show(0, 'wind1')
+    time.sleep(6)
+    assert 'AWS kn' in svg('wind1') and 'NaN' not in svg('wind1')
+    pg.screenshot(path='14_instruments_wind.png')
+    show(1, 'pos'); time.sleep(1.5)
+    import re                               # the position of the sample data
+    assert re.search(r"\d\d°\d\d\.\d{3}'N", svg('pos')) and re.search(r"\d{3}°\d\d\.\d{3}'E", svg('pos')), svg('pos')
+    show(2, 'heel1'); time.sleep(1)
+    assert '12°P' in svg('heel1') and '12°P' in svg('att')
+    show(3, 'house'); time.sleep(1)
+    assert '64%' in svg('house') and '12.9 V' in svg('house') and '8.2 A' in svg('house')
+    fill = lambda wid: pg.evaluate(f'getComputedStyle(document.querySelector(\'.w[data-id="{wid}"]\')).backgroundColor')
+    assert fill('fuel') == 'rgb(255, 59, 48)' and fill('water') != fill('fuel'), 'a tank in its alarm zone fills the box'
+    pg.screenshot(path='15_instruments_power.png')
+    show(4, 'bilge'); time.sleep(1)
+    assert 'ALARM' in svg('bilge') and '&lt;b&gt;in&lt;/b&gt;' in svg('bilge') and pg.locator('.w[data-id="bilge"] b').count() == 0, 'text from Signal K is escaped'
+    # every new type from the palette, on a free page: compiles, draws, no NaN
+    pg.click('text=+ Page')
+    pg.select_option('.inspector select >> nth=0', 'free')
+    new = pg.evaluate('MDL.NEW_TYPES.types')
+    for t in new:
+        pg.click(f'#palette button[title="Add a {t}"]')
+        assert pg.evaluate('window.__editor.compileError') is None, t
+        assert 'NaN' not in pg.locator('.w.sel svg').first.inner_html(), t
+    # the inspector: options of a select; zones offered from the server's metadata
+    pg.click('#sidebar .list >> nth=1 >> li >> nth=3')
+    pg.click('.w[data-id="mode"]')
+    labels = pg.locator('#inspector .field label').all_inner_texts()
+    assert 'options' in labels and 'Toggle' not in labels, labels
+    pg.evaluate("""() => { const e = window.__editor; e.pathInfo = e.pathInfo.filter(i => i.path !== 'electrical.batteries.house.voltage')
+      e.pathInfo.push({ path: 'electrical.batteries.house.voltage', units: 'V', kind: 'number', zones: [{ upper: 11.5, state: 'alarm' }, { lower: 14.6, state: 'warn' }] }) }""")
+    pg.click('.w[data-id="volts"]')
+    pg.click('#zones-sk')
+    assert pg.evaluate("""window.__editor.compiled.layout.pages.flatMap(p => p.widgets).find(w => w.id === 'volts').zones""") == [[None, 11.5, 'alarm'], [14.6, None, 'warn']]
+    pg.click('#undo')
+    pg.evaluate('clearInterval(window.__feed); window.__feedWs.close()')
+    # a display with older firmware (cockpit, renamed bridge above): the editor says what it will not show
+    pg.click('button[data-view=displays]')
+    row = pg.locator('tr:has(td b:text-is("bridge"))')
+    if row.locator('button:text-is("Add")').count(): row.locator('button:text-is("Add")').click()
+    lid = pg.evaluate('window.__editor.layoutId')
+    pg.locator('tr:has(td b:text-is("bridge")) select').first.select_option(lid)
+    assert 'firmware 0.4.4 does not show: position, clock' in pg.locator('tr:has(td b:text-is("bridge"))').inner_text()
+    pg.click('#save'); time.sleep(2.5)
+    assert next(d for d in state()['displays'] if d['id'] == 'bridge')['pages'][0]['id'] == 'wind'
     b.close()
 
 print('JS errors:', errors)

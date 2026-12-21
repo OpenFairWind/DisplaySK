@@ -85,6 +85,32 @@ values, and a 4×3 grid of switches, a bar, a slider and an LED.*
 
 *Figure 4. Landscape pages in the night palette.*
 
+### Drawn instruments
+
+Source: [`signalk-plugin/examples/instruments.mdl`](../signalk-plugin/examples/instruments.mdl)
+(firmware or player 0.5.0).
+
+```text
+page wind "Wind"
+  layout free
+  wind  wind1 x=20 y=64 w=800 h=636 path=environment.wind.angleApparent aws=environment.wind.speedApparent twa=environment.wind.angleTrueWater tws=environment.wind.speedTrue heading=navigation.headingMagnetic unit=kn dec=1 tack=40
+  value bsp   x=840 y=64 w=420 h=310 label=BSP path=navigation.speedThroughWater unit=kn dec=1 minutes=5 minmax=on
+  graph tws1  x=840 y=390 w=420 h=310 label=TWS path=environment.wind.speedTrue unit=kn dec=1 minutes=10 zones="20..25:warn,25..:alarm"
+  …
+```
+
+![The drawn widgets, day palette](display-instruments.png)
+
+*Wind; compass, position, clock and depth; heel and horizon; batteries, tanks with zones, bus
+voltage and a charger selector; start timer and two notifications. Pages in
+[`pages/instruments/`](pages/instruments/).*
+
+![The drawn widgets, night palette](display-instruments-night.png)
+
+![The Power page in the editor, with a tank in its alarm zone](screenshots/editor-instruments-power.png)
+
+*The same widgets in the editor's preview: a fuel tank in its alarm zone fills its box.*
+
 ## 3. Building a page in the editor
 
 The **DisplaySK Editor** (Signal K → Webapps) reads and writes the same MDL. The
@@ -140,9 +166,10 @@ Signal K path. The configuration comes from a file KIP or SKip downloaded (Setti
 Configurations → Download: `KipConfig.json`, `SkipConfig.json`), or from one they saved on
 this Signal K server (only when security is on, the editor's admin login reads it).
 The sample [`signalk-plugin/examples/kip-config.json`](../signalk-plugin/examples/kip-config.json)
-has three dashboards: Sailing (numbers, a wind steering widget, a compass), Boat (a switch
-panel, a radial gauge, a linear gauge, a slider, a group with two temperatures, a label)
-and Chart (a chart plotter and a position, which DisplaySK cannot show).
+has four dashboards: Sailing (numbers, a wind steering widget, a compass), Boat (a switch
+panel, a radial gauge, a linear gauge, a slider, a group with two temperatures, a label),
+Chart (a position, and a chart plotter, which DisplaySK cannot show) and Instruments (horizon,
+heel, race timer, data chart, battery monitor, date & time, zones panel).
 
 ![Editor: Import from KIP or SKip dialog](screenshots/editor-import-dialog.png)
 
@@ -155,12 +182,13 @@ left out and the units shown differently (°F → °C).*
 ![Editor: the imported Sailing page](screenshots/editor-imported-layout.png)
 
 *Figure 13. The Sailing dashboard imported, with live values from the sample data. The
-wind steering widget became four values (AWA, AWS, TWA, TWS) in its place, the compass a
-360° dial, and KIP's blue colour stayed on STW.*
+wind steering widget became a `wind` widget, the compass a `compass`, and KIP's blue colour
+stayed on STW.*
 
 <p>
   <img src="pages/kip/page1_sailing.png" width="420" alt="Imported Sailing page on the display">
   <img src="pages/kip/page2_boat.png" width="420" alt="Imported Boat page on the display">
+  <img src="pages/kip/page4_instruments.png" width="420" alt="Imported Instruments page on the display">
 </p>
 
 *Figure 14. The same pages on the display (firmware UI in the simulator, demo values). On
@@ -171,17 +199,24 @@ that PUTs its path.*
 | KIP / SKip widget | DisplaySK |
 |---|---|
 | Numeric, Level gauge | `value` |
-| Text, Date & time, Multi-state switch | `text` showing the path |
+| Text, Multi-state switch | `text` showing the path |
+| Date & time | `clock`, in UTC (set `tz=`) |
+| Position | `position` |
 | Static label | `text` |
 | Radial, Classic steel | `dial` (scale kept) |
-| Compass | `dial`, 0–360°, a full circle |
-| Linear, Compact linear | `bar` (scale kept) |
+| Compass | `compass` |
+| Linear, Compact linear | `bar` (scale kept; `vertical=on` when upright) |
 | Slider | `slider` with `put=` its path |
 | Switch panel | toggle: `button` with `toggle`; push button: `button` with `value.press=true value.release=false`; light: `led` |
-| Windsteer, Racesteer | `value`s AWA, AWS, TWA, TWS |
-| Wind trends | `value`s TWD, TWS |
-| Pitch & roll, Sea horizon | `value`s PITCH, HEEL |
-| Position, Autopilot, Data chart, Freeboard-SK, AIS radar, BMS, chargers, inverters, AC, anchor alarms, race widgets, web page, video | left out, listed in Details |
+| Windsteer, Racesteer | `wind` (`value`s when it has no apparent wind angle) |
+| Wind trends | `graph`s TWD, TWS |
+| Data chart | `graph` over the same time |
+| Heel gauge | `heel` |
+| Pitch & roll, Sea horizon | `horizon` |
+| Race timer | `timer` |
+| BMS | a `battery` for each battery chosen |
+| Zones state panel | an `alert` for each path |
+| Autopilot, Freeboard-SK, AIS radar, chargers, inverters, AC, anchor alarms, other race widgets, web page, video | left out, listed in Details |
 
 Units follow KIP's format: knots → `kn`, km/h, m/s, °C, m, ft, nm, V, A, % (percent), degrees
 → `bearing` for headings, courses and directions, `angle` (port/starboard) for the other
@@ -281,8 +316,8 @@ On start, the supervisor leases one HDMI output to each of two player processes
 plugin sees two new displays, with the board name the player was built for:
 
 ```json
-{ "id": "cockpit", "fw": "0.4.4", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
-{ "id": "helm",    "fw": "0.4.4", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
+{ "id": "cockpit", "fw": "0.5.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
+{ "id": "helm",    "fw": "0.5.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
 ```
 
 From here they behave like two boards: give each a layout in the editor, put them in a

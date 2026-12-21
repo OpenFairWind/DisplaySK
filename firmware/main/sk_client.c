@@ -35,7 +35,7 @@
 static const char *TAG = "sk";
 
 #define RX_MAX        (96 * 1024)
-#define FW_VERSION    "0.4.4"
+#define FW_VERSION    "0.5.0"
 #define ANNOUNCE_MS   60000
 #define EVQ_LEN       16
 
@@ -210,6 +210,7 @@ static void apply_layout(const cJSON *val)
     s_tmp->current = g_layout->current < s_tmp->npages ? g_layout->current : 0;
     s_tmp->gen = g_layout->gen + 1;
     s_tmp->cmd_seq = g_layout->cmd_seq;
+    layout_carry(s_tmp, g_layout);   /* graphs, extremes, a running race timer */
     layout_t *swap = g_layout;
     g_layout = s_tmp;
     s_tmp = swap;
@@ -296,6 +297,14 @@ static void send_subscriptions(void)
     lock();
     int n = g_layout->npaths;
     for (int i = 0; i < n; i++) add_sub(arr, g_layout->paths[i].path, 200);
+    /* positions, the attitude and notifications come as objects: subscribe to those too, once each */
+    for (int i = 0; i < n; i++) {
+        char obj[L_PATH], prev[L_PATH];
+        if (!layout_object_path(g_layout->paths[i].path, obj, sizeof(obj))) continue;
+        bool dup = false;
+        for (int j = 0; j < i && !dup; j++) dup = layout_object_path(g_layout->paths[j].path, prev, sizeof(prev)) && !strcmp(prev, obj);
+        if (!dup) add_sub(arr, obj, 200);
+    }
     unlock();
     send_json(root);
     cJSON_Delete(root);
@@ -372,13 +381,10 @@ static void handle_value(const char *path, const cJSON *val)
         return;
     }
     int64_t t = now_ms();
-    int k = -1;
     lock();
-    if (cJSON_IsNumber(val)) k = layout_set_path(g_layout, path, V_NUM, val->valuedouble, NULL, t);
-    else if (cJSON_IsBool(val)) k = layout_set_path(g_layout, path, V_BOOL, cJSON_IsTrue(val), NULL, t);
-    else if (cJSON_IsString(val)) k = layout_set_path(g_layout, path, V_STR, 0, val->valuestring, t);
+    int k = layout_set_json(g_layout, path, val, t);
     unlock();
-    if (k >= 0) s_data_count++;
+    if (k > 0) s_data_count++;
 }
 
 static void handle_message(const char *txt, size_t len)

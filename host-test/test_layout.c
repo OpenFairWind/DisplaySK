@@ -31,6 +31,156 @@ static const char *fmt(unit_t u, int dec, double si)
     return s;
 }
 
+static layout_t *parse(const char *widgets)
+{
+    static layout_t M;
+    static char json[8192];
+    char err[80];
+    snprintf(json, sizeof json, "{\"v\":2,\"w\":1280,\"h\":720,\"stale\":5,\"pages\":[{\"id\":\"a\",\"widgets\":[%s]}]}", widgets);
+    cJSON *j = cJSON_Parse(json);
+    assert(j && layout_parse(&M, j, err, sizeof err));
+    cJSON_Delete(j);
+    return &M;
+}
+static int setj(layout_t *M, const char *path, const char *json, int64_t t)
+{
+    cJSON *v = cJSON_Parse(json);
+    assert(v);
+    int n = layout_set_json(M, path, v, t);
+    cJSON_Delete(v);
+    return n;
+}
+
+/* the drawn widgets (0.5.0): their keys, objects from Signal K, zones, graphs, timer, texts */
+static void test_widgets(void)
+{
+    char s[64], d[64], obj[L_PATH];
+    double si;
+    layout_t *M = parse(
+        "{\"id\":\"pos\",\"t\":\"position\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"navigation.position.latitude\",\"p\":[\"navigation.position.longitude\"]},"
+        "{\"id\":\"w\",\"t\":\"wind\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"a\",\"p\":[\"\",\"b\",5,null,\"x\",\"y\"],\"tack\":400},"
+        "{\"id\":\"v\",\"t\":\"value\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"depth\",\"unit\":\"m\",\"minmax\":true,\"mins\":2,"
+          "\"zones\":[[null,3,\"alarm\"],[3,5,\"warn\"],[5,null,\"odd\"],7,[1e999,\"a\",\"nominal\"]]},"
+        "{\"id\":\"al\",\"t\":\"alert\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"notifications.bilge.state\",\"p\":[\"notifications.bilge.message\"]},"
+        "{\"id\":\"s\",\"t\":\"select\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"mode\",\"opts\":[\"Off\",\"On\",\"Eco\",\"Yes\"],\"vals\":[\"0\",\"1\",\"eco\",\"true\"]},"
+        "{\"id\":\"bad\",\"t\":\"select\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"mode\",\"opts\":\"no\"},"
+        "{\"id\":\"t\",\"t\":\"timer\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"mins\":-4},"
+        "{\"id\":\"g\",\"t\":\"graph\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"twd\",\"unit\":\"bearing\",\"min\":5,\"mins\":2}");
+    assert(M->nwidgets == 7 && layout_find_widget(M, "bad") < 0);   /* a select with no options is skipped */
+    lwidget_t *w = &M->wd[layout_find_widget(M, "w")], *v = &M->wd[layout_find_widget(M, "v")], *t = &M->wd[layout_find_widget(M, "t")];
+    lwidget_t *g = &M->wd[layout_find_widget(M, "g")], *sl = &M->wd[layout_find_widget(M, "s")], *al = &M->wd[layout_find_widget(M, "al")];
+    assert(w->extra[PX_AWS] == -1 && w->extra[PX_TWA] >= 0 && w->extra[PX_TWS] == -1 && w->extra[PX_HDG] == -1 && w->tack == 0);
+    assert(v->nzones == 3 && v->hist >= 0 && g->hist >= 0 && g->min == 0 && g->max == 0);   /* one end only: automatic scale */
+
+    /* objects: the paths to subscribe to, members, null */
+    assert(layout_object_path("navigation.position.latitude", obj, sizeof obj) && !strcmp(obj, "navigation.position"));
+    assert(layout_object_path("notifications.a.b.message", obj, sizeof obj) && !strcmp(obj, "notifications.a.b"));
+    assert(!layout_object_path("electrical.switches.a.state", obj, sizeof obj) && !layout_object_path("notifications.state", obj, sizeof obj));
+    assert(!layout_object_path("roll", obj, sizeof obj) && !layout_object_path("", obj, sizeof obj) && !layout_object_path("a.b.roll", obj, 3));
+    assert(setj(M, "navigation.position", "{\"latitude\":40.5,\"longitude\":-14.25,\"altitude\":3,\"x\":{\"y\":1}}", 1000) == 2);
+    assert(layout_path_num(M, M->wd[0].path, 1000, &si) && si == 40.5);
+    assert(layout_path_num(M, M->wd[0].extra[PX_LON], 1000, &si) && si == -14.25);
+    assert(!layout_path_num(M, M->wd[0].path, 7000, &si) && !layout_path_num(M, -1, 0, &si));   /* stale; not set */
+    setj(M, "navigation.position", "{\"latitude\":null}", 1200);
+    assert(!layout_path_num(M, M->wd[0].path, 1200, &si) && layout_path_num(M, M->wd[0].extra[PX_LON], 1200, &si));
+
+    /* alerts: unknown until something comes, cleared by null */
+    assert(layout_alert_level(M, al->path) == -1);
+    setj(M, "notifications.bilge", "{\"state\":\"alarm\",\"message\":\"Water\",\"method\":[\"visual\"]}", 1000);
+    assert(layout_alert_level(M, al->path) == Z_ALARM && !strcmp(M->paths[al->extra[PX_MSG]].str, "Water"));
+    setj(M, "notifications.bilge", "{\"state\":\"warn\"}", 1000);
+    assert(layout_alert_level(M, al->path) == Z_WARN);
+    setj(M, "notifications.bilge", "null", 1000);
+    assert(layout_alert_level(M, al->path) == Z_NONE);
+    setj(M, "notifications.bilge", "{\"state\":\"?\"}", 1000);
+    assert(layout_alert_level(M, al->path) == -1);
+
+    /* select */
+    assert(layout_select_index(M, sl) == -1);
+    setj(M, "mode", "1", 1000);      assert(layout_select_index(M, sl) == 1);
+    setj(M, "mode", "\"eco\"", 1000); assert(layout_select_index(M, sl) == 2);
+    setj(M, "mode", "false", 1000);  assert(layout_select_index(M, sl) == 0);
+    setj(M, "mode", "7", 1000);      assert(layout_select_index(M, sl) == -1);
+
+    /* zones: the most severe one the value is in; open ends; ends count */
+    assert(layout_zone(v, -50) == Z_ALARM && layout_zone(v, 3) == Z_ALARM && layout_zone(v, 4) == Z_WARN);
+    assert(layout_zone(v, NAN) == Z_NONE && layout_zone(w, 1) == Z_NONE);
+
+    /* a graph point a second (2 min / 120): means, gaps, and the ring keeps the newest */
+    lhist_t *h = &M->hist[v->hist], *hg = &M->hist[g->hist];
+    assert(h->step_ms == 1000);
+    int64_t now = 100000;
+    layout_tick(M, now);
+    for (int i = 0; i < 10; i++) { now += 100; layout_set_path(M, "depth", V_NUM, i < 5 ? 2 : 4, NULL, now); layout_set_path(M, "twd", V_NUM, i % 2 ? 0.01 : 6.27, NULL, now); layout_tick(M, now); }
+    assert(h->n == 1 && fabs(layout_hist_at(h, 0) - 3) < 0.01);
+    assert(hg->n == 1 && layout_hist_at(hg, 0) < 1);         /* a direction: the last one, not a mean of 180 */
+    assert(v->has_mm && v->vmin == 2 && v->vmax == 4);
+    for (int i = 0; i < 20; i++) { now += 1000; layout_tick(M, now); }   /* no data: gaps, extremes stay */
+    assert(h->n == 21 && isnan(layout_hist_at(h, 20)) && isnan(layout_hist_at(h, 99)) && isnan(layout_hist_at(h, -1)) && v->vmax == 4);
+    layout_set_path(M, "depth", V_NUM, NAN, NULL, now); layout_tick(M, now + 1);
+    layout_set_path(M, "depth", V_NUM, INFINITY, NULL, now); layout_tick(M, now + 2);
+    assert(v->vmin == 2 && v->vmax == 4);
+    for (int i = 0; i < 300; i++) { now += 1000; layout_set_path(M, "depth", V_NUM, i, NULL, now); layout_tick(M, now); }
+    assert(h->n == L_HIST_N && layout_hist_at(h, L_HIST_N - 1) == 299 && layout_hist_at(h, 0) == 180);
+    layout_tick(M, now + 3600000);                             /* an hour away: one gap, not 3600 */
+    assert(h->n == L_HIST_N && h->next > now + 3600000);
+
+    /* the timer */
+    char c[16];
+    assert(t->mins == 5 && layout_timer_ms(t, 77) == 300000);
+    layout_timer_press(t, TM_STARTSTOP, 1000);
+    assert(t->tm_run && layout_timer_ms(t, 11000) == 290000);
+    layout_timer_press(t, TM_SYNC, 65000);                     /* 3:56 -> 4:00 */
+    assert(layout_timer_ms(t, 65000) == 240000);
+    layout_timer_press(t, TM_STARTSTOP, 66000);                /* pause */
+    assert(!t->tm_run && layout_timer_ms(t, 999999) == 239000);
+    layout_timer_press(t, TM_STARTSTOP, 70000);
+    assert(layout_timer_ms(t, 70000 + 240000) == -1000);       /* started a second ago */
+    layout_timer_press(t, TM_SYNC, 70000 + 240000);            /* does nothing after the start */
+    assert(layout_timer_ms(t, 70000 + 240000) == -1000);
+    layout_timer_text(239000, c, sizeof c); assert(!strcmp(c, "3:59"));
+    layout_timer_text(1, c, sizeof c);      assert(!strcmp(c, "0:01"));
+    layout_timer_text(0, c, sizeof c);      assert(!strcmp(c, "+0:00"));
+    layout_timer_text(-61500, c, sizeof c); assert(!strcmp(c, "+1:01"));
+    layout_timer_text(INT64_MIN / 2, c, sizeof c); assert(!strcmp(c, "+999:59"));
+
+    /* a new layout keeps the graph, the extremes and the timer; other widgets start again */
+    static layout_t old;
+    old = *M;
+    M = parse("{\"id\":\"t\",\"t\":\"timer\",\"x\":0,\"y\":0,\"w\":9,\"h\":9},"
+              "{\"id\":\"g\",\"t\":\"graph\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"other\",\"unit\":\"bearing\",\"mins\":2},"
+              "{\"id\":\"v\",\"t\":\"value\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"depth\",\"unit\":\"m\",\"minmax\":true,\"mins\":2}");
+    layout_carry(M, &old);
+    assert(M->wd[0].tm_run && layout_timer_ms(&M->wd[0], 70000) == 239000);
+    assert(M->hist[M->wd[1].hist].n == 0);
+    assert(M->hist[M->wd[2].hist].n == L_HIST_N && M->hist[M->wd[2].hist].widget == 2 && M->wd[2].vmax == 299);
+
+    /* .reset */
+    cJSON *one = cJSON_CreateNumber(1);
+    assert(layout_command(M, "v", "reset", one) && !M->wd[2].has_mm && M->hist[M->wd[2].hist].n == 0);
+    assert(layout_command(M, "t", "reset", one) && !M->wd[0].tm_run && layout_timer_ms(&M->wd[0], 5) == 300000);
+    cJSON_Delete(one);
+
+    /* more graphs than there is room for: values without one */
+    static char many[8000];
+    int n = 0;
+    for (int i = 0; i < 20; i++) n += snprintf(many + n, sizeof many - n, "%s{\"id\":\"g%d\",\"t\":\"graph\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"p%d\"}", i ? "," : "", i, i);
+    M = parse(many);
+    assert(M->nwidgets == 20 && M->nhist == L_MAX_HIST && M->wd[19].hist == -1);
+    layout_tick(M, 1);
+
+    /* position and clock: the same texts as mdl.js (test.js) */
+    layout_coord_text(40.853333, false, s, sizeof s);  assert(!strcmp(s, "40\xC2\xB0" "51.200'N"));
+    layout_coord_text(-14.26812, true, s, sizeof s);   assert(!strcmp(s, "014\xC2\xB0" "16.087'W"));
+    layout_coord_text(9.9999999, false, s, sizeof s);  assert(!strcmp(s, "10\xC2\xB0" "00.000'N"));
+    layout_coord_text(91, false, s, sizeof s);         assert(!strcmp(s, "--"));
+    layout_coord_text(NAN, true, s, sizeof s);         assert(!strcmp(s, "--"));
+    assert(layout_clock_text("2026-12-31T23:30:05.123Z", 60, CF_TIME, s, sizeof s, d, sizeof d) && !strcmp(s, "00:30:05") && !strcmp(d, "1 Jan 2027"));
+    assert(layout_clock_text("2028-03-01T00:10:00Z", -210, CF_HM, s, sizeof s, d, sizeof d) && !strcmp(s, "20:40") && !strcmp(d, "29 Feb 2028"));
+    assert(!layout_clock_text("2026-13-01T00:00:00Z", 0, CF_HM, s, sizeof s, d, sizeof d));
+    assert(!layout_clock_text("yesterday", 0, CF_HM, s, sizeof s, d, sizeof d) && !layout_clock_text(NULL, 0, CF_HM, s, sizeof s, d, sizeof d));
+}
+
 int main(void)
 {
     /* units */
@@ -132,6 +282,8 @@ int main(void)
     cJSON_AddNumberToObject(land, "rot", 180);
     assert(layout_parse(&L, land, err, sizeof err) && L.screen_rot == 180);
     cJSON_Delete(land);
+
+    test_widgets();
 
     /* bad input */
     cJSON *bad = cJSON_Parse("{\"v\":1,\"pages\":[]}");

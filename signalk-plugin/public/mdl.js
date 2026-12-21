@@ -17,11 +17,16 @@
 
   const UNITS = ['raw', 'kn', 'm/s', 'km/h', 'deg', 'angle', 'bearing', 'm', 'ft', 'nm', 'C', 'V', 'A', '%']
   const UNIT_LABELS = { raw: '', kn: 'kn', 'm/s': 'm/s', 'km/h': 'km/h', deg: '', angle: '', bearing: '', m: 'm', ft: 'ft', nm: 'nm', C: '°C', V: 'V', A: 'A', '%': '%' }
-  const TYPES = ['value', 'text', 'button', 'bar', 'dial', 'slider', 'led']
+  const TYPES = ['value', 'text', 'button', 'bar', 'dial', 'slider', 'led',
+    'position', 'clock', 'compass', 'wind', 'heel', 'horizon', 'graph', 'select', 'timer', 'battery', 'alert']
+  /* widget types that displays older than firmware 0.5.0 do not draw (they skip them) */
+  const NEW_TYPES = { since: '0.5.0', types: TYPES.slice(7) }
+  const ZONE_STATES = ['nominal', 'warn', 'alarm']
+  const CLOCK_FORMATS = ['time', 'hm', 'date', 'datetime']
   const EVENTS = ['click', 'long', 'press', 'release', 'change']
   const SLOTS = ['bg', 'fg', 'dim', 'accent', 'panel', 'port', 'stbd', 'line']
   const FONTS = [20, 28, 40, 48]
-  const LIMITS = { pages: 16, widgets: 160, perPage: 32, paths: 128, id: 15, text: 31, label: 15, path: 95 }
+  const LIMITS = { pages: 16, widgets: 160, perPage: 32, paths: 128, id: 15, text: 31, label: 15, path: 95, history: 16, selects: 16, options: 6, zones: 4 }
   const DISPLAY_DEFAULTS = { orientation: 'portrait', w: 720, h: 1280, swipe: 'horizontal', indicator: 'top', tapnext: false, stale: 5 }
   /* logical sizes for the 1280x720 HDMI output, by orientation */
   const SIZES = { portrait: { w: 720, h: 1280 }, landscape: { w: 1280, h: 720 } }
@@ -45,6 +50,22 @@
     ticks: { kind: 'int', min: 2, max: 121, help: 'Number of ticks' },
     major: { kind: 'int', min: 1, max: 60, help: 'Every Nth tick is major' },
     labels: { kind: 'bool', help: 'Numbers on the dial' },
+    minmax: { kind: 'bool', help: 'Show the lowest and highest value since start (command .reset=1 clears them)' },
+    minutes: { kind: 'number', min: 1, max: 1440, help: 'Time shown by the graph (value: a small graph behind the number); timer: start length' },
+    vertical: { kind: 'bool', help: 'Bar grows upwards' },
+    zones: { kind: 'text', help: 'Colored ranges in display units, e.g. ..3:alarm,3..5:warn (nominal, warn, alarm)' },
+    format: { kind: 'enum', values: CLOCK_FORMATS, help: 'time 14:05:09, hm 14:05, date, or datetime' },
+    tz: { kind: 'number', min: -12, max: 14, help: 'Hours added to UTC (e.g. 2, -3.5)' },
+    options: { kind: 'text', help: 'Choices as Label:value, e.g. Off:0,On:1,Charge:2 (up to 6)' },
+    aws: { kind: 'path', help: 'Apparent wind speed' },
+    twa: { kind: 'path', help: 'True wind angle' },
+    tws: { kind: 'path', help: 'True wind speed' },
+    heading: { kind: 'path', help: 'Heading, shown under the wind' },
+    tack: { kind: 'int', min: 0, max: 90, help: 'Close-hauled angle: center of the red and green bands (0 = none)' },
+    cog: { kind: 'path', help: 'Course over ground marker' },
+    waypoint: { kind: 'path', help: 'Bearing to waypoint marker' },
+    pitch: { kind: 'path', help: 'Pitch angle (default: from the attitude)' },
+    soc: { kind: 'path', help: 'State of charge (default: capacity.stateOfCharge of the battery)' },
     color: { kind: 'color', help: 'Text / indicator color' },
     bg: { kind: 'color', help: 'Background' },
     oncolor: { kind: 'color', help: 'LED color when on' },
@@ -69,26 +90,58 @@
   const COMMON = ['x', 'y', 'w', 'h', 'weight', 'span', 'rowspan', 'label', 'text', 'color', 'bg', 'radius',
     'font', 'align', 'events', 'goto', 'put', 'emit', 'value', 'trigger', 'path', 'unit', 'dec']
   const PER_TYPE = {
-    value: [],
+    value: ['minmax', 'minutes', 'zones'],
     text: [],
     button: ['state'],
-    bar: ['min', 'max'],
-    dial: ['min', 'max', 'sweep', 'rotation', 'ticks', 'major', 'labels'],
+    bar: ['min', 'max', 'vertical', 'zones'],
+    dial: ['min', 'max', 'sweep', 'rotation', 'ticks', 'major', 'labels', 'zones'],
     slider: ['min', 'max'],
-    led: ['oncolor', 'offcolor']
+    led: ['oncolor', 'offcolor'],
+    position: [],
+    clock: ['format', 'tz'],
+    compass: ['cog', 'waypoint'],
+    wind: ['aws', 'twa', 'tws', 'heading', 'tack'],
+    heel: ['max', 'zones'],
+    horizon: ['pitch'],
+    graph: ['minutes', 'min', 'max', 'zones'],
+    select: ['options'],
+    timer: ['minutes'],
+    battery: ['soc', 'zones'],
+    alert: []
+  }
+  /* the path a new widget of these types starts from, when path= is left out */
+  const DEFAULT_PATH = {
+    position: 'navigation.position',
+    clock: 'navigation.datetime',
+    compass: 'navigation.headingTrue',
+    wind: 'environment.wind.angleApparent',
+    heel: 'navigation.attitude.roll',
+    horizon: 'navigation.attitude'
   }
   /* attributes the editor shows first for each type */
   const TYPE_MAIN = {
-    value: ['label', 'path', 'unit', 'dec'],
+    value: ['label', 'path', 'unit', 'dec', 'minmax', 'minutes', 'zones'],
     text: ['text', 'path', 'unit', 'dec', 'font', 'align'],
     button: ['text', 'state', 'font'],
-    bar: ['label', 'path', 'unit', 'dec', 'min', 'max'],
-    dial: ['label', 'path', 'unit', 'dec', 'min', 'max', 'sweep', 'rotation', 'ticks', 'major', 'labels'],
+    bar: ['label', 'path', 'unit', 'dec', 'min', 'max', 'vertical', 'zones'],
+    dial: ['label', 'path', 'unit', 'dec', 'min', 'max', 'sweep', 'rotation', 'ticks', 'major', 'labels', 'zones'],
     slider: ['label', 'path', 'unit', 'dec', 'min', 'max'],
-    led: ['label', 'path', 'oncolor', 'offcolor']
+    led: ['label', 'path', 'oncolor', 'offcolor'],
+    position: ['label', 'path'],
+    clock: ['label', 'path', 'format', 'tz'],
+    compass: ['label', 'path', 'cog', 'waypoint'],
+    wind: ['label', 'path', 'aws', 'twa', 'tws', 'heading', 'unit', 'dec', 'tack'],
+    heel: ['label', 'path', 'max', 'zones'],
+    horizon: ['label', 'path', 'pitch'],
+    graph: ['label', 'path', 'unit', 'dec', 'minutes', 'min', 'max', 'zones'],
+    select: ['label', 'path', 'options'],
+    timer: ['label', 'minutes'],
+    battery: ['label', 'path', 'soc', 'zones'],
+    alert: ['label', 'path']
   }
-  const ATTR_ORDER = ['label', 'path', 'state', 'unit', 'dec', 'min', 'max', 'sweep', 'rotation', 'ticks', 'major',
-    'labels', 'x', 'y', 'w', 'h', 'weight', 'span', 'rowspan', 'font', 'align', 'color', 'bg', 'oncolor', 'offcolor',
+  const ATTR_ORDER = ['label', 'path', 'aws', 'twa', 'tws', 'heading', 'cog', 'waypoint', 'pitch', 'soc', 'state', 'options', 'unit', 'dec',
+    'min', 'max', 'minutes', 'minmax', 'vertical', 'zones', 'format', 'tz', 'tack', 'sweep', 'rotation', 'ticks', 'major', 'labels',
+    'x', 'y', 'w', 'h', 'weight', 'span', 'rowspan', 'font', 'align', 'color', 'bg', 'oncolor', 'offcolor',
     'radius', 'events', 'put', 'emit', 'value', 'trigger', 'goto']
 
   class MdlError extends Error {}
@@ -265,6 +318,74 @@
     return v
   }
 
+  /* "..3:alarm,3..5:warn,14..:warn" -> [[lo, hi, state]], lo or hi null when open */
+  function parseZones (v, where) {
+    const out = []
+    for (const part of String(v).split(',').map(s => s.trim()).filter(Boolean)) {
+      const m = /^(-?\d+(?:\.\d+)?)?\.\.(-?\d+(?:\.\d+)?)?:([a-z]+)$/i.exec(part)
+      if (!m || (m[1] === undefined && m[2] === undefined)) throw new MdlError(`${where}: zone "${part}": use FROM..TO:state, e.g. ..3:alarm,3..5:warn`)
+      const st = m[3].toLowerCase()
+      if (!ZONE_STATES.includes(st)) throw new MdlError(`${where}: zone state "${m[3]}" unknown (${ZONE_STATES.join(', ')})`)
+      const lo = m[1] === undefined ? null : +m[1]
+      const hi = m[2] === undefined ? null : +m[2]
+      if (lo !== null && hi !== null && hi <= lo) throw new MdlError(`${where}: zone "${part}": the end must be greater than the start`)
+      out.push([lo, hi, st])
+    }
+    if (out.length > LIMITS.zones) throw new MdlError(`${where}: max ${LIMITS.zones} zones`)
+    return out
+  }
+
+  /* "Off:0,On:1" -> { opts: ['Off', 'On'], vals: ['0', '1'] }; a label alone is its own value */
+  function parseOptions (v, where) {
+    const opts = []
+    const vals = []
+    for (const part of String(v).split(',').map(s => s.trim()).filter(Boolean)) {
+      const i = part.lastIndexOf(':')
+      const label = (i > 0 ? part.slice(0, i) : part).trim()
+      const val = (i > 0 ? part.slice(i + 1) : part).trim()
+      if (!label || !val) throw new MdlError(`${where}: option "${part}": use Label:value`)
+      if (utf8Len(label) > LIMITS.label || utf8Len(val) > LIMITS.label) throw new MdlError(`${where}: option "${part}": label and value max ${LIMITS.label} characters`)
+      opts.push(label)
+      vals.push(val)
+    }
+    if (opts.length < 2 || opts.length > LIMITS.options) throw new MdlError(`${where}: options needs 2 to ${LIMITS.options} choices, e.g. options="Off:0,On:1"`)
+    return { opts, vals }
+  }
+
+  function utf8Len (s) { return unescape(encodeURIComponent(s)).length }
+
+  /* Widgets that show several values: w.path is the first, w.p the others, in the order
+     layout.c / widgets.c expects ('' = not set). Every entry is one scalar path. */
+  function expandPaths (w, kv, where) {
+    if (!w.path && DEFAULT_PATH[w.t]) w.path = DEFAULT_PATH[w.t]
+    const base = w.path
+    const need = eg => { if (!base) throw new MdlError(`${where}: ${w.t} needs path=, e.g. path=${eg}`) }
+    switch (w.t) {
+      case 'position': w.path = base + '.latitude'; w.p = [base + '.longitude']; break
+      case 'compass': w.p = [kv.cog || '', kv.waypoint || '']; break
+      case 'wind': w.p = [kv.aws || '', kv.twa || '', kv.tws || '', kv.heading || '']; break
+      case 'horizon':
+        if (!kv.pitch && /\.(roll|pitch|yaw)$/.test(base)) throw new MdlError(`${where}: path is the attitude (navigation.attitude), or a roll angle with pitch= as well`)
+        w.p = [kv.pitch || base + '.pitch']
+        if (!kv.pitch) w.path = base + '.roll'
+        break
+      case 'battery':
+        need('electrical.batteries.house')
+        w.path = kv.soc || base + '.capacity.stateOfCharge'
+        w.p = [base + '.voltage', base + '.current', base + '.temperature', base + '.capacity.timeRemaining']
+        break
+      case 'alert':
+        need('notifications.navigation.anchor')
+        if (!/^notifications\./.test(base)) throw new MdlError(`${where}: an alert shows a notification: path=notifications.…`)
+        w.path = base + '.state'
+        w.p = [base + '.message']
+        break
+      case 'graph': need('environment.wind.speedTrue'); break
+      case 'select': need('electrical.chargers.main.mode'); break
+    }
+    for (const x of [w.path, ...(w.p || [])]) if (x && utf8Len(x) > LIMITS.path) throw new MdlError(`${where}: path too long`)
+  }
+
   /* ----------------------------------------------------------- compile -- */
 
   function compile (input) {
@@ -274,6 +395,8 @@
     const warnings = []
     const ids = new Set()
     let nwidgets = 0
+    let nhistory = 0
+    let nselects = 0
 
     // display + themes
     const D = doc.display || {}
@@ -396,6 +519,32 @@
           w.align = kv.align
         }
         if (kv.goto !== undefined) w.goto = kv.goto
+        if (kv.minmax !== undefined && bool(kv.minmax)) w.minmax = true
+        if (kv.vertical !== undefined && bool(kv.vertical)) w.vert = true
+        if (kv.zones) w.zones = parseZones(kv.zones, where)
+        if (kv.minutes !== undefined) w.mins = num(kv.minutes, where, { min: 1, max: kw === 'timer' ? 60 : 1440 })
+        if (kw === 'graph' && w.mins === undefined) w.mins = 10
+        if (kw === 'timer' && w.mins === undefined) w.mins = 5
+        if (kw === 'clock') {
+          w.fmt = kv.format || 'time'
+          if (!CLOCK_FORMATS.includes(w.fmt)) throw new MdlError(`${where}: format must be ${CLOCK_FORMATS.join(', ')}`)
+          w.tz = kv.tz === undefined ? 0 : Math.round(num(kv.tz, where, { min: -12, max: 14 }) * 60)
+        }
+        if (kw === 'wind') {
+          if (!w.unit) w.unit = 'kn'
+          w.tack = kv.tack === undefined ? 40 : num(kv.tack, where, { min: 0, max: 90, int: true })
+        }
+        if (kw === 'select') {
+          if (!kv.options) throw new MdlError(`${where}: select needs options=, e.g. options="Off:0,On:1"`)
+          Object.assign(w, parseOptions(kv.options, where))
+          if (++nselects > LIMITS.selects) throw new MdlError(`${where}: max ${LIMITS.selects} select widgets`)
+        }
+        if (kw === 'heel') {
+          if (w.max === undefined) w.max = 40
+          if (w.max < 5 || w.max > 90) throw new MdlError(`${where}: max must be 5 to 90 degrees`)
+        }
+        if (w.mins !== undefined && kw !== 'timer' && ++nhistory > LIMITS.history) throw new MdlError(`${where}: max ${LIMITS.history} graphs (graph, or value with minutes=)`)
+        expandPaths(w, kv, where)
 
         let events = kv.events !== undefined ? kv.events.split(',').map(s => s.trim()).filter(Boolean) : null
         if (events) for (const e of events) if (!EVENTS.includes(e)) throw new MdlError(`${where}: unknown event "${e}" (${EVENTS.join(', ')})`)
@@ -403,11 +552,12 @@
         if (!events && Object.keys(perEvent).length) events = Object.keys(perEvent)
         if (!events) {
           if (kw === 'button') events = ['click']
-          else if (kw === 'slider') events = ['change']
+          else if (kw === 'slider' || kw === 'select') events = ['change']
           else events = doesSomething ? ['click'] : []
         }
         if (events.length) w.ev = events
-        if (kw === 'slider' && !events.includes('change')) throw new MdlError(`${where}: a slider must send "change"`)
+        if (['slider', 'select'].includes(kw) && !events.includes('change')) throw new MdlError(`${where}: a ${kw} must send "change"`)
+        if (kw === 'timer' && (kv.put || kv.emit || kv.goto || events.length)) throw new MdlError(`${where}: a timer runs on the display: no events, action or goto`)
 
         if (['bar', 'slider'].includes(kw)) {
           if (w.min === undefined) w.min = 0
@@ -420,7 +570,7 @@
         if (w.min !== undefined && w.max !== undefined && w.max <= w.min) throw new MdlError(`${where}: max must be greater than min`)
         if (kw === 'value' && !w.path) warnings.push(`${where}: value widget "${id}" has no path (set it with commands)`)
 
-        const trigger = kv.trigger || (kw === 'slider' ? 'change' : events[0] || 'click')
+        const trigger = kv.trigger || (['slider', 'select'].includes(kw) ? 'change' : events[0] || 'click')
         if (kv.trigger !== undefined && !EVENTS.includes(kv.trigger)) throw new MdlError(`${where}: unknown trigger "${kv.trigger}"`)
         const triggers = {}
         if (Object.keys(perEvent).length) Object.assign(triggers, perEvent)
@@ -517,6 +667,7 @@
           throw new MdlError(`${it.where}: goto "${g}" is not a page (use next, prev or a page id)`)
         }
         if (it.w.path) paths.add(it.w.path)
+        for (const x of it.w.p || []) if (x) paths.add(x)
         if (it.w.state) paths.add(it.w.state)
       }
     }
@@ -594,6 +745,79 @@
     return { text: v.toFixed(dec) + suffix, side }
   }
 
+  /* ------------------------------------------ values of the new widgets -- */
+
+  /* Signal K sends some values as objects: a position, the attitude, a notification.
+     The layout names their members (navigation.position.latitude); objectOf() is the path
+     to subscribe to for one, or null. Same rule as layout.c layout_object_path(). */
+  function objectOf (path) {
+    const m = /^(.+)\.(latitude|longitude|altitude|roll|pitch|yaw)$/.exec(path) || /^(notifications\..+)\.(state|message)$/.exec(path)
+    return m ? m[1] : null
+  }
+
+  /* the layout's paths and the objects they are members of: what to subscribe to */
+  function subscriptions (paths) {
+    return [...new Set((paths || []).flatMap(p => [p, objectOf(p)]).filter(Boolean))]
+  }
+
+  /* one delta value into values{}: an object also by member; null clears the members */
+  function storeValue (values, path, value) {
+    values[path] = value
+    if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) if (v === null || typeof v !== 'object') values[path + '.' + k] = v
+    } else if (value === null) {
+      for (const k of Object.keys(values)) if (objectOf(k) === path) values[k] = null
+    }
+  }
+
+  /* 0 = in no zone, 1 nominal, 2 warn, 3 alarm: the most severe zone the value is in (display units) */
+  function zoneOf (zones, disp) {
+    let z = 0
+    if (!Number.isFinite(disp)) return 0
+    for (const [lo, hi, st] of zones || []) {
+      if ((lo === null || disp >= lo) && (hi === null || disp <= hi)) z = Math.max(z, ZONE_STATES.indexOf(st) + 1)
+    }
+    return z
+  }
+
+  /* 40.853333 -> 40°51.200'N */
+  function coord (deg, lon) {
+    const max = lon ? 180 : 90
+    if (typeof deg !== 'number' || !Number.isFinite(deg) || Math.abs(deg) > max) return '--'
+    const t = Math.round(Math.abs(deg) * 60000)
+    const d = Math.floor(t / 60000)
+    const m = t % 60000
+    const pad = (n, w) => String(n).padStart(w, '0')
+    return `${pad(d, lon ? 3 : 2)}°${pad(Math.floor(m / 1000), 2)}.${pad(m % 1000, 3)}'${deg < 0 ? (lon ? 'W' : 'S') : (lon ? 'E' : 'N')}`
+  }
+
+  /* ISO 8601 UTC + offset -> { time, date } text, or null */
+  function clock (iso, tzMin, fmt) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)/.exec(typeof iso === 'string' ? iso : '')
+    if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59 || +m[6] > 60) return null
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + (tzMin || 0), +m[6]))
+    const p = n => String(n).padStart(2, '0')
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    return {
+      time: `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}${fmt === 'time' ? ':' + p(d.getUTCSeconds()) : ''}`,
+      date: `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+    }
+  }
+
+  /* the option a value selects, or -1 (same as layout.c layout_select_index) */
+  function selectIndex (w, v) {
+    if (v === undefined || v === null || typeof v === 'object') return -1
+    return (w.vals || []).findIndex(x => typeof v === 'number' ? x !== '' && Number(x) === v : typeof v === 'boolean' ? (x === String(v) || x === (v ? '1' : '0')) : x === v)
+  }
+
+  /* 0 = no alarm, 2 warn, 3 alarm, -1 = unknown state */
+  function alertLevel (state) {
+    if (['nominal', 'normal'].includes(state)) return 0
+    if (['alert', 'warn'].includes(state)) return 2
+    if (['alarm', 'emergency'].includes(state)) return 3
+    return -1
+  }
+
   /* --------------------------------------------------------- helpers -- */
 
   /* orientation of an editor doc (without compiling it) */
@@ -654,12 +878,13 @@
 
   /*
    * Pages and widgets from the Signal K paths a server has.
-   *   entries: [{ path, units?, kind? }] or path strings. units is the Signal K
+   *   entries: [{ path, units?, kind?, zones? }] or path strings. units is the Signal K
    *            meta unit (m/s, rad, K, ratio, V, A, m, Hz…), kind the value's
    *            type (number, boolean, string, object, null).
-   * suggest(entries) -> [{ group, inst, path, type, label, unit, dec, min, max, id }]
-   *   one widget per usable path, in display order. Left out: strings, objects
-   *   (position…), the displays' own paths, notifications, the server's and the
+   * suggest(entries) -> [{ group, inst, path, type, label, unit, dec, min, max, zones, id }]
+   *   one widget per usable path, in display order; warn and alarm zones from the meta.
+   *   The position, the date and time and the attitude get their own widgets. Left out:
+   *   other strings and objects, the displays' own paths, notifications, the server's and the
    *   host computer's statistics, sensor housekeeping (battery, link quality) and
    *   energy counters (J).
    * groupsOf(suggestion) -> [{ id, title, count }]
@@ -873,6 +1098,28 @@
     }
   }
 
+  /* Signal K meta zones (SI) -> zones= text in the display unit, or '' */
+  function zonesFromMeta (zones, unit) {
+    const out = []
+    for (const z of Array.isArray(zones) ? zones : []) {
+      if (!z || typeof z !== 'object') continue
+      const st = { alert: 'warn', warn: 'warn', alarm: 'alarm', emergency: 'alarm' }[z.state]
+      const b = v => typeof v === 'number' && Number.isFinite(v) ? String(Math.round((['angle', 'bearing'].includes(unit) ? toDisplay('deg', v) : toDisplay(unit || 'raw', v)) * 1000) / 1000) : ''
+      const lo = b(z.lower)
+      const hi = b(z.upper)
+      if (st && (lo !== '' || hi !== '') && !(lo !== '' && hi !== '' && +hi <= +lo) && !/e/.test(lo + hi)) out.push({ st, t: `${lo}..${hi}:${st}` })
+    }
+    // the alarms first, should there be more than fit
+    return out.sort((a, b) => (b.st === 'alarm') - (a.st === 'alarm')).slice(0, LIMITS.zones).map(z => z.t).join(',')
+  }
+
+  /* values that are not one number, each shown by a widget of its own */
+  const SPECIAL = {
+    'navigation.position': { type: 'position', id: 'pos', label: 'POSITION', kind: 'object' },
+    'navigation.datetime': { type: 'clock', id: 'utc', label: 'UTC', kind: 'string' },
+    'navigation.attitude': { type: 'horizon', id: 'attitude', label: 'ATTITUDE', kind: 'object' }
+  }
+
   function entryOf (e) {
     if (typeof e === 'string') return { path: e }
     return e && typeof e.path === 'string' ? e : null
@@ -887,6 +1134,11 @@
       seen.add(e.path)
       const path = e.path
       if (!path || path.length > LIMITS.path || SKIP.some(r => r.test(path))) continue
+      const sp = SPECIAL[path]
+      if (sp) {
+        if (e.kind === sp.kind) out.push({ group: 'nav', path, type: sp.type, inst: '', label: sp.label, id: sp.id })
+        continue
+      }
       const k = KNOWN[path]
       const units = e.units || guessUnits(path)
       // positions, names, states; a null value counts when its unit is known (no data yet)
@@ -903,6 +1155,8 @@
         if (w.inst) w.bare = labelOf(path, suffix, true)
         if (unit === '%' && /currentLevel|stateOfCharge/.test(path)) Object.assign(w, { type: 'bar', min: 0, max: 100 })
       }
+      const zones = ['value', 'bar'].includes(w.type) ? zonesFromMeta(e.zones, w.unit) : ''
+      if (zones) w.zones = zones
       out.push(w)
     }
     // tank levels: FUEL, or FUEL 1, FUEL 2 when there are several (Signal K counts from 0)
@@ -915,7 +1169,7 @@
     }
     const order = GROUPS.map(g => g.id)
     return out
-      .map(w => ({ w, known: KNOWN[w.path] ? KNOWN_ORDER.indexOf(w.path) : 1e6 }))
+      .map(w => ({ w, known: KNOWN[w.path] ? KNOWN_ORDER.indexOf(w.path) : SPECIAL[w.path] ? 1e5 : 1e6 }))
       .sort((a, b) => order.indexOf(a.w.group) - order.indexOf(b.w.group) || a.w.inst.localeCompare(b.w.inst) ||
         a.known - b.known || rankOf(a.w.path) - rankOf(b.w.path) || a.w.path.localeCompare(b.w.path))
       .map(x => x.w)
@@ -989,6 +1243,14 @@
     return out
   }
 
+  /* the paths a widget of a doc takes from the display's budget */
+  function scalarsOf (w) {
+    const a = Object.assign({ path: w.path }, w.attrs || {})
+    const c = { t: w.type, path: a.path }
+    try { expandPaths(c, a, '') } catch (e) { /* incomplete: the compiler reports it */ }
+    return [c.path, ...(c.p || []), a.state].filter(Boolean)
+  }
+
   function generate (entries, opts = {}) {
     const into = opts.into ? JSON.parse(JSON.stringify(opts.into)) : null
     const orientation = into ? orientationOf(into) : (opts.orientation === 'landscape' ? 'landscape' : 'portrait')
@@ -1000,7 +1262,7 @@
     const ids = new Set(doc.pages.flatMap(p => p.widgets.map(w => w.id)))
     const paths = new Set()
     let nwidgets = ids.size
-    for (const p of doc.pages) for (const w of p.widgets) for (const k of ['path', 'state']) if (w.attrs && w.attrs[k]) paths.add(w.attrs[k])
+    for (const p of doc.pages) for (const w of p.widgets) for (const x of scalarsOf(w)) paths.add(x)
     // grid sized to the widgets on the page: no empty cells, a single value fills the screen
     const layoutFor = n => {
       if (style === 'stack') return { mode: 'stack' }
@@ -1019,15 +1281,17 @@
         if (doc.pages.length >= LIMITS.pages) { skipped.push(...chunk.ws.map(w => w.path)); continue }
         const pg = { id: uniqueId(g.id, pageIds), title: chunk.title, layout: null, widgets: [] }
         for (const w of chunk.ws) {
-          if (nwidgets >= LIMITS.widgets || (!paths.has(w.path) && paths.size >= LIMITS.paths)) { skipped.push(w.path); continue }
+          const own = scalarsOf(w).filter(x => !paths.has(x))
+          if (nwidgets >= LIMITS.widgets || paths.size + own.length > LIMITS.paths) { skipped.push(w.path); continue }
           const id = uniqueId(w.id || w.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''), ids)
           ids.add(id)
-          paths.add(w.path)
+          for (const x of own) paths.add(x)
           nwidgets++
           const attrs = { label: chunk.inst && w.bare ? w.bare : w.label, path: w.path }
           if (w.unit) attrs.unit = w.unit
           if (w.dec !== undefined) attrs.dec = String(w.dec)
           if (w.min !== undefined) { attrs.min = String(w.min); attrs.max = String(w.max) }
+          if (w.zones) attrs.zones = w.zones
           pg.widgets.push({ type: w.type, id, attrs, flags: [] })
         }
         if (!pg.widgets.length) continue
@@ -1075,14 +1339,11 @@
   /* widgets with several values: the slots shown, with label and unit */
   const KIP_MULTI = {
     'widget-wind-steer': [['appWindAngle', 'AWA', 'angle'], ['appWindSpeed', 'AWS', 'kn'], ['trueWindAngle', 'TWA', 'angle'], ['trueWindSpeed', 'TWS', 'kn']],
-    'widget-racesteer': [['appWindAngle', 'AWA', 'angle'], ['appWindSpeed', 'AWS', 'kn'], ['trueWindAngle', 'TWA', 'angle'], ['trueWindSpeed', 'TWS', 'kn']],
-    'widget-windtrends-chart': [['trueWindDirection', 'TWD', 'bearing'], ['trueWindSpeed', 'TWS', 'kn']],
-    'widget-horizon': [['gaugePitchPath', 'PITCH', 'angle'], ['gaugeRollPath', 'HEEL', 'angle']],
-    'widget-sea-horizon': [['gaugePitchPath', 'PITCH', 'angle'], ['gaugeRollPath', 'HEEL', 'angle']]
+    'widget-windtrends-chart': [['trueWindDirection', 'TWD', 'bearing'], ['trueWindSpeed', 'TWS', 'kn']]
   }
-  KIP_MULTI['widget-windsteer'] = KIP_MULTI['widget-wind-steer']
+  KIP_MULTI['widget-windsteer'] = KIP_MULTI['widget-racesteer'] = KIP_MULTI['widget-wind-steer']
   const KIP_NAMES = {
-    'widget-position': 'a position', 'widget-autopilot': 'an autopilot head', 'widget-data-chart': 'a data chart',
+    'widget-autopilot': 'an autopilot head', 'widget-data-chart': 'a data chart',
     'widget-ais-radar': 'an AIS radar', 'widget-freeboardsk': 'a chart plotter', 'widget-iframe': 'a web page',
     'widget-video': 'a video', 'widget-bms': 'a battery monitor', 'widget-solar-charger': 'a solar charger',
     'widget-charger': 'a charger', 'widget-alternator': 'an alternator', 'widget-inverter': 'an inverter', 'widget-ac': 'an AC monitor',
@@ -1142,6 +1403,7 @@
     if (/^vessels\.self\./.test(s)) s = s.slice(13)
     else if (/^self\./.test(s)) s = s.slice(5)
     else if (/^vessels\./.test(s)) return null   // another vessel
+    s = s.replace('#/', '.')                       // SKip: a member of an object, navigation.attitude#/roll
     return s && s.length <= LIMITS.path && /^[A-Za-z0-9_.:-]+$/.test(s) ? s : null
   }
 
@@ -1214,23 +1476,111 @@
       }
       for (const k2 of ['sweep', 'rotation', 'ticks', 'major', 'labels']) if (extra[k2] !== undefined) attrs[k2] = String(extra[k2])
       if (type === 'slider') attrs.put = path
+      if (extra.attrs) Object.assign(attrs, extra.attrs)
       if (col) attrs.color = col
       return { parts: [{ type, attrs, flags: [], cell: whole }] }
     }
+    // one widget with a fixed set of attributes
+    const own = (type, attrs) => ({ parts: [{ type, attrs: Object.assign({ label: lab(name || type) }, attrs, col ? { color: col } : {}), flags: [], cell: whole }] })
+    const pathOf = k => { const s = slot(k); return s ? kipPath(s.path) : null }
+    const spread = parts => {
+      const across = parts.length > 2 ? 2 : ((node.w || 1) > (node.h || 1) ? parts.length : 1)
+      const down = Math.ceil(parts.length / across)
+      parts.forEach((p, i) => { p.cell = { x: (i % across) / across, y: Math.floor(i / across) / down, w: 1 / across, h: 1 / down } })
+      return { parts }
+    }
     let r
     switch (sel) {
-      case 'widget-numeric': r = one('value', 'numericPath'); break
+      case 'widget-numeric': {
+        const x = {}
+        if (cfg.showMin === true || cfg.showMax === true) x.minmax = 'on'
+        if (cfg.showMiniChart === true) x.minutes = '1'
+        r = one('value', 'numericPath', { attrs: x })
+        break
+      }
+      case 'widget-position': {
+        const path = slot('positionPath') ? pathOf('positionPath') : 'navigation.position'   // KIP: one path per coordinate
+        r = path ? own('position', { path }) : { reason: 'no path set' }
+        break
+      }
+      case 'widget-wind-steer':
+      case 'widget-windsteer':
+      case 'widget-racesteer': {
+        const awa = pathOf('appWindAngle')
+        if (!awa) break   // the values that are set, below
+        const a = { path: awa }
+        for (const [k, s] of [['aws', 'appWindSpeed'], ['twa', 'trueWindAngle'], ['tws', 'trueWindSpeed'], ['heading', 'headingPath']]) if (pathOf(s)) a[k] = pathOf(s)
+        if (Number.isFinite(+cfg.laylineAngle) && +cfg.laylineAngle > 0 && +cfg.laylineAngle <= 90) a.tack = String(Math.round(+cfg.laylineAngle))
+        r = own('wind', a)
+        break
+      }
+      case 'widget-horizon':
+      case 'widget-sea-horizon': {
+        const roll = pathOf('gaugeRollPath')
+        const pitch = pathOf('gaugePitchPath')
+        if (!roll && !pitch) { r = { reason: 'no path set' }; break }
+        const whole2 = p => !p || !/\.(roll|pitch)$/.test(p)   // the whole attitude object
+        r = own('horizon', whole2(roll) && whole2(pitch) ? { path: roll || pitch } : { path: roll || pitch.replace(/pitch$/, 'roll'), pitch: pitch || roll.replace(/roll$/, 'pitch') })
+        break
+      }
+      case 'widget-data-chart': {
+        const path = kipPath(cfg.datachartPath)
+        if (!path) { r = { reason: 'no path set' }; break }
+        const u = kipUnit(path, { convertUnitTo: cfg.convertUnitTo }, cfg)
+        const per = { second: 1 / 60, minute: 1, hour: 60 }[cfg.timeScale] || 1
+        const mins = Math.max(1, Math.min(1440, Math.round((+cfg.period || 10) * per)))
+        r = own('graph', { path, unit: u.unit, dec: String(u.dec), minutes: String(mins) })
+        if (!name) r.parts[0].attrs.label = KNOWN[path] ? KNOWN[path][1] : labelOf(path)
+        break
+      }
+      case 'widget-racetimer':
+        r = own('timer', { minutes: String(Math.max(1, Math.min(60, Math.round(Math.abs(+cfg.timerLength || 300) / 60)))) })
+        break
+      case 'widget-bms': {
+        const ids = [...new Set(((cfg.bms && Array.isArray(cfg.bms.trackedDevices)) ? cfg.bms.trackedDevices : []).map(d => String((d && d.id) || '')).filter(d => /^[A-Za-z0-9_-]+$/.test(d)))]
+        if (!ids.length) { r = { reason: 'battery monitor with no batteries chosen' }; break }
+        r = spread(ids.map(d => ({ type: 'battery', attrs: { label: lab(words(d)), path: 'electrical.batteries.' + d }, flags: [] })))
+        break
+      }
+      case 'widget-zones-state-panel': {
+        const list = Array.isArray(paths) ? paths : []
+        const parts = []
+        for (const c of Array.isArray(cfg.multiChildCtrls) ? cfg.multiChildCtrls : []) {
+          const p = list.find(x => x && c && x.pathID === c.pathID)
+          const path = p && kipPath(p.path)
+          if (path) parts.push({ type: 'alert', attrs: { label: lab(c.ctrlLabel || labelOf(path)), path: /^notifications\./.test(path) ? path : 'notifications.' + path }, flags: [] })
+        }
+        r = parts.length ? spread(parts) : { reason: 'zones panel with no paths' }
+        break
+      }
       case 'widget-text': r = one('text', 'stringPath'); break
-      case 'widget-datetime': r = one('text', 'gaugePath'); break
+      case 'widget-datetime': {
+        const f = String(cfg.dateFormat || '')
+        const path = pathOf('gaugePath')
+        if (!path) { r = { reason: 'no path set' }; break }
+        const time = /[Hh]/.test(f)
+        const date = /[dy]/.test(f)
+        r = own('clock', { path, format: time && date ? 'datetime' : date ? 'date' : /s/.test(f) || !time ? 'time' : 'hm' })
+        if (!name) r.parts[0].attrs.label = 'UTC'
+        if (cfg.dateTimezone && !/^(UTC|GMT|Etc\/)/i.test(cfg.dateTimezone)) notes.push(`${r.parts[0].attrs.label}: shown in UTC, not ${cfg.dateTimezone} (set tz=)`)
+        break
+      }
       case 'widget-multi-state-switch': r = one('text', 'controlPath'); break
-      case 'widget-heel-gauge': r = one('value', 'angle'); break
+      case 'widget-heel-gauge': {
+        const path = pathOf('angle')
+        r = path ? own('heel', { path: /attitude$/.test(path) ? path + '.roll' : path }) : { reason: 'no path set' }
+        break
+      }
       case 'widget-gauge-ng-radial':
       case 'widget-gauge-steel': r = one('dial', 'gaugePath'); break
       case 'widget-gauge-ng-compass':
-      case 'widget-gauge-steel-compass':   // a full circle: numbers off (firmware 0.4.1 and older print 360 over 0), a major tick every 90°
-        r = one('dial', 'gaugePath', { min: 0, max: 360, sweep: 360, rotation: 270, ticks: 37, major: 9, labels: 'off' }); break
+      case 'widget-gauge-steel-compass': {
+        const path = pathOf('gaugePath')
+        r = path ? own('compass', { path }) : { reason: slot('gaugePath') && slot('gaugePath').path ? `path "${slot('gaugePath').path}" is not on this vessel` : 'no path set' }
+        break
+      }
       case 'widget-gauge-ng-linear':
-      case 'widget-simple-linear': r = one('bar', 'gaugePath'); break
+      case 'widget-simple-linear': r = one('bar', 'gaugePath', { attrs: cfg.gauge && cfg.gauge.subType === 'vertical' ? { vertical: 'on' } : {} }); break
       case 'widget-slider': r = one('slider', 'gaugePath'); break
       case 'widget-label': {
         const t = name || 'Label'
@@ -1263,22 +1613,20 @@
         r = { parts }
         break
       }
-      default:
-        if (KIP_MULTI[sel]) {
-          const parts = []
-          for (const [k, label, unit] of KIP_MULTI[sel]) {
-            const s = slot(k)
-            const path = s && kipPath(s.path)
-            if (!path) continue
-            parts.push({ type: 'value', attrs: { label, path, unit, dec: unit === 'kn' ? '1' : '0' }, flags: [] })
-          }
-          if (!parts.length) { r = { reason: 'no path set' }; break }
-          const across = parts.length > 2 ? 2 : ((node.w || 1) > (node.h || 1) ? parts.length : 1)
-          const down = Math.ceil(parts.length / across)
-          parts.forEach((p, i) => { p.cell = { x: (i % across) / across, y: Math.floor(i / across) / down, w: 1 / across, h: 1 / down } })
-          r = { parts }
-        } else r = { reason: KIP_NAMES[sel] ? `${KIP_NAMES[sel]} has no DisplaySK widget` : `unknown widget "${sel || '?'}"` }
     }
+    if (!r && KIP_MULTI[sel]) {
+      const trend = sel === 'widget-windtrends-chart'
+      const parts = []
+      for (const [k, label, unit] of KIP_MULTI[sel]) {
+        const path = pathOf(k)
+        if (!path) continue
+        const attrs = { label, path, unit, dec: unit === 'kn' ? '1' : '0' }
+        if (trend) attrs.minutes = '10'
+        parts.push({ type: trend ? 'graph' : 'value', attrs, flags: [] })
+      }
+      r = parts.length ? spread(parts) : { reason: 'no path set' }
+    }
+    if (!r) r = { reason: KIP_NAMES[sel] ? `${KIP_NAMES[sel]} has no DisplaySK widget` : `unknown widget "${sel || '?'}"` }
     r.notes = notes
     r.name = name || KIP_NAMES[sel] || sel || 'widget'
     return r
@@ -1300,7 +1648,7 @@
     const pageIds = new Set(doc.pages.map(p => p.id))
     const ids = new Set(doc.pages.flatMap(p => p.widgets.map(w => w.id)))
     const paths = new Set()
-    for (const p of doc.pages) for (const w of p.widgets) for (const kk of ['path', 'state', 'put']) if (w.attrs && w.attrs[kk]) paths.add(w.attrs[kk])
+    for (const p of doc.pages) for (const w of p.widgets) for (const x of scalarsOf(w)) paths.add(x)
     let nwidgets = ids.size
     const skipped = []
     const notes = []
@@ -1339,7 +1687,7 @@
         const pid = uniqueId(title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'page', pageIds)
         const pg = { id: pid, title, layout: { mode: placement }, widgets: [] }
         for (const { p, leaf, name } of chunk) {
-          const used = ['path', 'state', 'put'].map(kk => p.attrs[kk]).filter(Boolean)
+          const used = scalarsOf(p)
           const fresh = used.filter(x => !paths.has(x))
           if (nwidgets >= LIMITS.widgets) { skipped.push({ dashboard: d.name, widget: name, reason: `the display holds ${LIMITS.widgets} widgets` }); continue }
           if (paths.size + new Set(fresh).size > LIMITS.paths) { skipped.push({ dashboard: d.name, widget: name, reason: `the display holds ${LIMITS.paths} paths` }); continue }
@@ -1379,7 +1727,8 @@
   return {
     splashHash, splashSniff, SPLASH,
     parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf, defaultGroups, kipInfo, importKip,
-    MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
+    objectOf, subscriptions, storeValue, zoneOf, coord, clock, selectIndex, alertLevel, literal, zonesFromMeta,
+    NEW_TYPES, ZONE_STATES, CLOCK_FORMATS, DEFAULT_PATH, MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
     DISPLAY_DEFAULTS, DEFAULT_THEMES, SIZES, orientationOf
   }
 })

@@ -23,7 +23,7 @@
 #include "ui.h"
 
 #ifndef PLAYER_VERSION
-#define PLAYER_VERSION "0.4.4"
+#define PLAYER_VERSION "0.5.0"
 #endif
 
 static const char *TAG = "player";

@@ -41,6 +41,7 @@
     night: false,
     live: true,
     values: {},          // path -> value (live)
+    hist: {},            // path -> [{t, v}]: numbers received, for the graphs
     paths: [],
     pathInfo: [],        // [{path, units, kind}] for Generate from Signal K
     undo: [],
@@ -180,23 +181,32 @@
   let wsPaths = ''
   function connectLive () {
     if (!S.live) { if (ws) ws.close(); ws = null; wsPaths = ''; return }
-    const paths = S.compiled ? S.compiled.paths : []
+    const paths = MDL.subscriptions(S.compiled ? S.compiled.paths : [])
     const key = paths.join(',')
     if (ws && ws.readyState === 1 && key === wsPaths) return
     if (ws && ws.readyState === 1) { subscribe(paths); return }
     if (ws) return
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/signalk/v1/stream?subscribe=none')
-    ws.onopen = () => subscribe(S.compiled ? S.compiled.paths : [])
+    ws.onopen = () => subscribe(MDL.subscriptions(S.compiled ? S.compiled.paths : []))
     ws.onmessage = ev => {
       let m
       try { m = JSON.parse(ev.data) } catch (e) { return }
       let any = false
       for (const u of m.updates || []) {
-        for (const v of u.values || []) { S.values[v.path] = v.value; any = true }
+        for (const v of u.values || []) { MDL.storeValue(S.values, v.path, v.value); record(v.path, v.value); any = true }
       }
       if (any) scheduleCanvas()
     }
     ws.onclose = () => { ws = null; wsPaths = ''; setTimeout(connectLive, 5000) }
+  }
+  // the graphs and extremes of the preview: what was received since the editor was opened
+  function record (path, value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return
+    const a = S.hist[path] = S.hist[path] || []
+    const t = Date.now()
+    if (a.length && t - a[a.length - 1].t < 400) a[a.length - 1] = { t, v: value }
+    else a.push({ t, v: value })
+    if (a.length > 2000) a.splice(0, 500)
   }
   function subscribe (paths) {
     wsPaths = paths.join(',')
@@ -221,7 +231,7 @@
         if ('value' in o && (pre !== '')) {
           out.push(pre)
           const v = o.value
-          info.push({ path: pre, units: o.meta && o.meta.units, kind: v === null ? 'null' : typeof v })
+          info.push({ path: pre, units: o.meta && o.meta.units, zones: o.meta && o.meta.zones, kind: v === null ? 'null' : typeof v })
           return
         }
         for (const [k, v] of Object.entries(o)) {
@@ -766,8 +776,22 @@
     bar: { label: 'LEVEL', path: '', unit: '%', dec: '0', min: '0', max: '100' },
     dial: { label: 'AWA', path: 'environment.wind.angleApparent', unit: 'angle', dec: '0', min: '-180', max: '180', sweep: '360', rotation: '90', ticks: '37', major: '3', labels: 'off' },
     slider: { label: 'DIMMER', path: '', unit: '%', dec: '0', min: '0', max: '100' },
-    led: { label: 'ALARM', path: '' }
+    led: { label: 'ALARM', path: '' },
+    position: { label: 'POSITION' },
+    clock: { label: 'UTC', format: 'time' },
+    compass: { label: 'HDG' },
+    wind: { aws: 'environment.wind.speedApparent', twa: 'environment.wind.angleTrueWater', tws: 'environment.wind.speedTrue', unit: 'kn', dec: '1' },
+    heel: { label: 'HEEL', max: '40' },
+    horizon: {},
+    graph: { label: 'TWS', path: 'environment.wind.speedTrue', unit: 'kn', dec: '1', minutes: '10' },
+    select: { label: 'MODE', path: 'electrical.chargers.main.mode', put: 'electrical.chargers.main.mode', options: 'Off:off,On:on' },
+    timer: { label: 'START', minutes: '5' },
+    battery: { label: 'BATTERY', path: 'electrical.batteries.house' },
+    alert: { label: 'ANCHOR', path: 'notifications.navigation.anchor' }
   }
+  // instruments that are as wide as high; the others that need room
+  const ROUND = ['dial', 'compass', 'wind', 'horizon']
+  const LARGE = { graph: [480, 300], heel: [480, 360], timer: [400, 300], battery: [400, 260], position: [480, 220], select: [480, 160] }
 
   function addWidget (type) {
     const p = page()
@@ -779,9 +803,13 @@
       if (k === '_text') w.text = v
       else w.attrs[k] = v
     }
+    if (type === 'battery') {   // one the boat has
+      const b = S.paths.map(x => /^electrical\.batteries\.[^.]+/.exec(x)).find(Boolean)
+      if (b) w.attrs.path = b[0]
+    }
     if ((p.layout || {}).mode === 'free') {
-      const big = type === 'dial'
-      Object.assign(w.attrs, { x: '40', y: String(60 + (p.widgets.length % 8) * 40), w: big ? '480' : '320', h: big ? '480' : '200' })
+      const size = ROUND.includes(type) ? [480, 480] : LARGE[type] || [320, 200]
+      Object.assign(w.attrs, { x: '40', y: String(60 + (p.widgets.length % 8) * 40), w: String(size[0]), h: String(size[1]) })
     }
     const idx = typeof S.sel === 'string' ? p.widgets.findIndex(x => x.id === S.sel) : -1
     p.widgets.splice(idx >= 0 ? idx + 1 : p.widgets.length, 0, w)
@@ -874,7 +902,27 @@
     return MDL.format(w.unit || 'raw', w.dec === undefined ? 1 : w.dec, v)
   }
 
+  // for Instruments: values by path (live, or a demo value), the colors of the palette in use
+  function drawEnv (w) {
+    const live = p => S.live && S.values[p] !== undefined
+    return {
+      T: Instruments.palette(theme(), S.night, c => colorOf(c)),
+      fg: colorOf(w.color, 'fg'),
+      accent: colorOf(w.color, 'accent'),
+      now: Date.now(),
+      get: p => {
+        if (live(p)) return S.values[p]
+        if (w.t === 'select') return MDL.literal(w.vals[0])
+        const d = Instruments.demo(p)
+        return d !== undefined || /\.message$/.test(p) ? d : MDL.toSI(w.unit || 'raw', w.unit === 'angle' ? -42 : w.unit === 'bearing' ? 212 : 14.8)
+      },
+      hist: p => live(p) ? S.hist[p] || [] : null
+    }
+  }
+
   function labelPx (hh) { return hh >= 240 ? 40 : hh >= 140 ? 28 : 20 }
+
+  const badge = w => h('div', { class: 'badge-ev', title: 'Active: ' + [...(w.ev || []), w.goto ? 'goto ' + w.goto : ''].filter(Boolean).join(', ') }, '☝')
 
   function renderWidget (w) {
     const T = theme()
@@ -884,16 +932,41 @@
     if (w.sep) el.style.borderBottom = `3px solid ${T.line}`
     const lp = labelPx(w.h)
     const sideColor = s => s < 0 ? T.port : s > 0 ? T.stbd : fg
+    const layer = body => {
+      const d = h('div', { style: { position: 'absolute', inset: 0, pointerEvents: 'none' } })
+      d.innerHTML = `<svg width="${w.w}" height="${w.h}" style="position:absolute;left:0;top:0">${body}</svg>`
+      return d
+    }
+    // the zone a number is in: its color; the whole box in the alarm zone
+    const zoneAt = v => typeof v === 'number' && w.zones ? MDL.zoneOf(w.zones, MDL.toDisplay(w.unit || 'raw', v)) : 0
+    const warn = colorOf('#ffb000')
+    const fill = z => { if (z === 3) el.style.background = T.port; return z === 3 ? T.bg : T.dim }
+
+    if (Instruments.types.includes(w.t)) {
+      el.append(layer(Instruments.draw(w, drawEnv(w))))
+      if (w.ev || w.goto) el.append(badge(w))
+      return el
+    }
 
     if (w.t === 'value') {
       const { v } = sample(w)
       const f = fmt(w, v)
-      el.append(h('div', { class: 'lbl', style: { fontSize: lp + 'px', color: T.dim } }, w.label || ''))
-      el.append(h('div', { class: 'unit', style: { fontSize: lp + 'px', color: T.dim } }, MDL.UNIT_LABELS[w.unit || 'raw'] || ''))
-      const avail = w.h - 28 - lp * 1.2
+      const z = zoneAt(v)
+      const dim = fill(z)
+      const env = drawEnv(w)
+      if (w.mins) el.append(layer(Instruments.spark(w, env, 14, 14, w.w - 28, w.h - 28)))
+      el.append(h('div', { class: 'lbl', style: { fontSize: lp + 'px', color: dim } }, w.label || ''))
+      el.append(h('div', { class: 'unit', style: { fontSize: lp + 'px', color: dim } }, MDL.UNIT_LABELS[w.unit || 'raw'] || ''))
+      const mp = w.minmax ? labelPx(w.h / 2) : 0
+      if (w.minmax && typeof v === 'number') {
+        const seen = (env.hist(w.path) || [{ v: v * 0.84 }, { v: v * 1.16 }]).map(p => p.v)
+        const t = x => fmt(w, x).text
+        el.append(h('div', { style: { position: 'absolute', left: 0, right: 0, bottom: '14px', textAlign: 'center', fontSize: mp + 'px', color: dim } }, `min ${t(Math.min(...seen, v))}   max ${t(Math.max(...seen, v))}`))
+      }
+      const avail = w.h - 28 - lp * 1.2 - mp * 1.2
       let px = NUM_SIZES.find(s => s * 0.77 <= avail) || 80
       while (px > 80 && textWidth(f.text, px, NUM_FAMILY) > w.w - 28) px = NUM_SIZES[NUM_SIZES.indexOf(px) + 1] || 80
-      el.append(h('div', { class: 'num', style: { fontSize: px + 'px', top: `calc(50% + ${lp / 2}px - ${px * 0.5}px)`, color: f.text === '--' ? T.line : sideColor(f.side) } }, f.text))
+      el.append(h('div', { class: 'num', style: { fontSize: px + 'px', top: `calc(50% + ${(lp - mp) / 2}px - ${px * 0.5}px)`, color: f.text === '--' ? T.line : z === 3 ? T.bg : z === 2 ? warn : z === 1 ? T.stbd : sideColor(f.side) } }, f.text))
     } else if (w.t === 'text') {
       const { v } = sample(w)
       const txt = w.path ? fmt(w, v).text : (w.text || '')
@@ -909,17 +982,31 @@
       const { v } = sample(w)
       const f = fmt(w, v)
       const frac = typeof v === 'number' ? Math.max(0, Math.min(1, (MDL.toDisplay(w.unit || 'raw', v) - w.min) / (w.max - w.min))) : 0
-      el.append(h('div', { class: 'lbl', style: { fontSize: lp + 'px', color: T.dim } }, w.label || ''))
-      el.append(h('div', { class: 'unit', style: { fontSize: lp + 'px', color: fg } }, f.text))
+      const z = w.t === 'bar' ? zoneAt(v) : 0
+      const barColor = z === 3 ? T.bg : z === 2 ? warn : colorOf(w.color, 'accent')
+      const narrow = w.vert && w.w < 280
+      const mid = narrow ? { left: 0, right: 0, textAlign: 'center' } : {}
+      el.append(h('div', { class: 'lbl', style: Object.assign({ fontSize: lp + 'px', color: fill(z) }, mid) }, w.label || ''))
+      el.append(h('div', { class: 'unit', style: Object.assign({ fontSize: lp + 'px', color: z === 3 ? T.bg : fg }, mid, narrow ? { top: 10 + lp * 1.15 + 'px' } : {}) }, f.text))
+      if (w.vert) {
+        const bw = Math.min(160, Math.max(24, Math.floor(w.w / 3)))
+        const len = Math.max(bw + 2, w.h - 28 - lp * 1.15 * (narrow ? 2 : 1) - 8)
+        el.append(h('div', { class: 'track', style: { left: (w.w - bw) / 2 + 'px', right: 'auto', width: bw + 'px', height: len + 'px', background: T.line } },
+          h('div', { class: 'fill', style: { position: 'absolute', bottom: 0, width: '100%', height: frac * 100 + '%', background: barColor } })))
+        if (w.zones) el.append(layer(Instruments.zoneBar(w, drawEnv(w).T, (w.w - bw) / 2 - 20, w.h - 14 - len, 12, len)))
+        if (w.ev || w.goto) el.append(badge(w))
+        return el
+      }
       let bh = Math.max(24, Math.floor(w.h / 3))
       if (w.t === 'slider') bh = Math.min(bh, 60)
       const track = h('div', { class: 'track', style: { height: bh + 'px', background: T.line, bottom: (w.t === 'slider' ? 14 + bh / 3 : 14) + 'px', left: w.t === 'slider' ? '6%' : '14px', right: w.t === 'slider' ? '6%' : '14px', overflow: 'visible' } },
-        h('div', { class: 'fill', style: { width: frac * 100 + '%', background: colorOf(w.color, 'accent') } }))
+        h('div', { class: 'fill', style: { width: frac * 100 + '%', background: barColor } }))
       if (w.t === 'slider') {
         const k = bh * 1.5
         track.append(h('div', { class: 'knob', style: { width: k + 'px', height: k + 'px', top: (bh - k) / 2 + 'px', left: `calc(${frac * 100}% - ${k / 2}px)`, background: fg } }))
       }
       el.append(track)
+      if (w.zones) el.append(layer(Instruments.zoneBar(w, drawEnv(w).T, 14, w.h - 14 - bh - 16, w.w - 28, 10)))
     } else if (w.t === 'dial') {
       const { v } = sample(w)
       const f = fmt(w, v)
@@ -935,7 +1022,7 @@
       const a0 = rot * Math.PI / 180; const a1 = (rot + sweep) * Math.PI / 180
       if (sweep >= 360) svg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${T.line}" stroke-width="4"/>`
       else svg += `<path d="M ${cx + r * Math.cos(a0)} ${cy + r * Math.sin(a0)} A ${r} ${r} 0 ${sweep > 180 ? 1 : 0} 1 ${cx + r * Math.cos(a1)} ${cy + r * Math.sin(a1)}" fill="none" stroke="${T.line}" stroke-width="4"/>`
-      const n = sweep >= 360 ? ticks - 1 : ticks
+      if (w.zones) svg += Instruments.zoneArcs(w, drawEnv(w).T, cx, cy, r, Math.floor(r / 14) + 3, min, max, rot, sweep)
       for (let i = 0; i < ticks; i++) {
         if (sweep >= 360 && i === ticks - 1) break
         const a = a0 + (a1 - a0) * i / (ticks - 1)
@@ -947,7 +1034,6 @@
           svg += `<text x="${cx + (r - len - 22) * Math.cos(a)}" y="${cy + (r - len - 22) * Math.sin(a) + 7}" fill="${T.dim}" font-size="20" text-anchor="middle">${val}</text>`
         }
       }
-      void n
       if (typeof v === 'number') {
         const dv = Math.max(min, Math.min(max, MDL.toDisplay(w.unit || 'raw', v)))
         const a = ang(dv)
@@ -957,7 +1043,7 @@
       svg += '</svg>'
       el.innerHTML = svg
       const px = d >= 500 ? 120 : 80
-      el.append(h('div', { class: 'num', style: { fontSize: px + 'px', top: (cy + d / 5 - px / 2) + 'px', color: f.text === '--' ? T.line : sideColor(f.side) } }, f.text))
+      el.append(h('div', { class: 'num', style: { fontSize: px + 'px', top: (cy + d / 5 - px / 2) + 'px', color: f.text === '--' ? T.line : zoneAt(v) >= 2 ? Instruments.zoneColor(drawEnv(w).T, zoneAt(v)) : sideColor(f.side) } }, f.text))
       el.append(h('div', { style: { position: 'absolute', left: 0, right: 0, textAlign: 'center', top: (cy + d / 5 - px / 2 - 24 - labelPx(d / 2) * 1.2) + 'px', fontSize: labelPx(d / 2) + 'px', color: T.dim } }, w.label || ''))
     } else if (w.t === 'led') {
       const { v } = sample(w)
@@ -967,7 +1053,7 @@
       el.append(h('div', { style: { position: 'absolute', left: '22px', top: `calc(50% - ${sz / 2}px)`, width: sz + 'px', height: sz + 'px', borderRadius: '50%', background: c, boxShadow: on ? `0 0 ${sz / 3}px ${c}` : 'none' } }))
       el.append(h('div', { style: { position: 'absolute', left: (sz + 46) + 'px', top: 0, bottom: 0, display: 'flex', alignItems: 'center', fontSize: lp + 'px', color: fg } }, w.label || w.text || ''))
     }
-    if (w.ev || w.goto) el.append(h('div', { class: 'badge-ev', title: 'Active: ' + [...(w.ev || []), w.goto ? 'goto ' + w.goto : ''].filter(Boolean).join(', ') }, '☝'))
+    if (w.ev || w.goto) el.append(badge(w))
     return el
   }
 
@@ -1200,6 +1286,11 @@
 
     els.push(h('h3', {}, 'Content'))
     for (const k of MDL.TYPE_MAIN[w.type]) els.push(field(k, attrInput(w, k), MDL.ATTRS[k].help))
+    if (MDL.TYPE_MAIN[w.type].includes('zones')) {   // the server may know them (path metadata)
+      const info = S.pathInfo.find(i => i.path === A.path)
+      const zones = info ? MDL.zonesFromMeta(info.zones, w.type === 'heel' ? 'angle' : A.unit) : ''
+      if (zones && zones !== A.zones) els.push(h('button', { class: 'small', id: 'zones-sk', title: zones, onclick: () => { pushUndo(); A.zones = zones; changed(true) } }, 'Use the zones from Signal K'))
+    }
 
     els.push(h('h3', {}, 'Position'))
     const pos = h('div')
@@ -1229,6 +1320,13 @@
     }
 
     // touch
+    const buttons = h('div', { class: 'btnrow' },
+      h('button', { onclick: duplicateWidget }, '⧉ Duplicate'),
+      h('button', { class: 'danger', onclick: deleteWidget }, '✕ Delete'))
+    if (w.type === 'timer') {   // its buttons work on the display itself
+      els.push(h('p', { class: 'muted' }, 'START / PAUSE, SYNC (to the nearest minute) and RESET work on the display; nothing is sent.'), buttons)
+      return els
+    }
     els.push(h('h3', {}, 'Touch'))
     let compiledW = null
     if (S.compiled) for (const pp of S.compiled.layout.pages) for (const cw of pp.widgets) if (cw.id === w.id) compiledW = cw
@@ -1265,8 +1363,8 @@
     h('option', { value: 'put', selected: action === 'put' }, 'PUT a path'),
     h('option', { value: 'emit', selected: action === 'emit' }, 'publish a delta'))
     els.push(field('Action', actSel, 'What the plugin does on the trigger event'))
-    if (action) {
-      els.push(field('Path', bound(A, action, { list: 'sk-paths', keepEmpty: true })))
+    if (action) els.push(field('Path', bound(A, action, { list: 'sk-paths', keepEmpty: true })))
+    if (action && w.type !== 'select') {   // a select sends the value of its option
       const toggle = h('input', {
         type: 'checkbox',
         checked: (w.flags || []).includes('toggle'),
@@ -1302,9 +1400,7 @@
     els.push(field('Go to', attrInput(w, 'goto')))
     if (w.type === 'button' && !MDL.TYPE_MAIN.button.includes('state')) els.push(field('state', attrInput(w, 'state')))
 
-    els.push(h('div', { class: 'btnrow' },
-      h('button', { onclick: duplicateWidget }, '⧉ Duplicate'),
-      h('button', { class: 'danger', onclick: deleteWidget }, '✕ Delete')))
+    els.push(buttons)
     return els
   }
 
@@ -1380,7 +1476,7 @@
       for (const w of p.widgets) {
         const A = w.attrs
         const r = v => String(Math.round(+v / 10) * 10)
-        if (w.type === 'dial') {
+        if (ROUND.includes(w.type)) {
           // keep dials round: scale by the smaller factor and keep the centre
           const k = Math.min(sx, sy)
           const cx = (+A.x + +A.w / 2) * sx
@@ -1460,12 +1556,20 @@
   }
 
   function renderPalette () {
-    const icons = { value: '123', text: 'Aa', button: '▢', bar: '▬', dial: '◔', slider: '⊸', led: '●' }
+    const icons = { value: '123', text: 'Aa', button: '▢', bar: '▬', dial: '◔', slider: '⊸', led: '●', position: '⌖', clock: '◷', compass: '✥', wind: '➢', heel: '⌒', horizon: '◒', graph: '⩘', select: '☰', timer: '⏱', battery: '▮', alert: '⚠' }
     $('palette').replaceChildren(h('span', { class: 'muted' }, 'Add:'),
       ...MDL.TYPES.map(t => h('button', { class: 'small', title: 'Add a ' + t, onclick: () => addWidget(t) }, icons[t] + ' ' + t)))
   }
 
   /* --------------------------------------------------------- displays -- */
+
+  // widget types of a layout that a display's firmware is too old to draw
+  function tooNew (lay, fw) {
+    const num = v => (/^(\d+)\.(\d+)\.(\d+)/.exec(v || '') || []).slice(1).reduce((a, x) => a * 1000 + +x, 0)
+    if (!lay || !num(fw) || num(fw) >= num(MDL.NEW_TYPES.since)) return ''
+    const used = MDL.NEW_TYPES.types.filter(t => lay.doc.pages.some(p => p.widgets.some(w => w.type === t)))
+    return used.length ? `⚠ firmware ${fw} does not show: ${used.join(', ')} (needs ${MDL.NEW_TYPES.since})` : ''
+  }
 
   function renderDisplays () {
     const box = $('displays')
@@ -1493,7 +1597,7 @@
         h('td', {}, h('span', { class: 'dot' + (st.online ? ' on' : ''), title: st.lastSeen ? 'Last seen ' + new Date(st.lastSeen).toLocaleString() : 'Never seen' })),
         h('td', {}, h('b', {}, d.id)),
         h('td', {}, nameIn),
-        h('td', {}, laySel, h('div', { class: 'muted', style: { fontSize: '12px', marginTop: '3px' } }, orient + (fitNote(st) ? ' · ' + fitNote(st) : ''))),
+        h('td', {}, laySel, h('div', { class: 'muted', style: { fontSize: '12px', marginTop: '3px' } }, [orient, fitNote(st), tooNew(lay, st.fw)].filter(Boolean).join(' · '))),
         h('td', {}, mount),
         h('td', {}, pageControl(d.id, st)),
         h('td', {}, cycle),

@@ -20,6 +20,7 @@ attached to each [release](https://github.com/OpenFairWind/DisplaySK/releases).
 
 <p>
 <img src="../docs/players/player-page2.png" width="180" alt="Wind page">
+<img src="../docs/players/player-instruments.png" width="320" alt="Drawn widgets: the Wind page">
 <img src="../docs/players/player-settings-system.png" width="180" alt="Settings, network set by the OS">
 <img src="../docs/players/player-settings-wifi.png" width="180" alt="Settings, Wi-Fi through NetworkManager">
 </p>
@@ -132,6 +133,7 @@ off, sample NMEA data, this repository's plugin):
 * **macOS Intel**: the x86_64 build (bundled SDL) runs under Rosetta. Same announce, layout and snapshot.
 * **Linux arm64** (Debian bookworm container, the Pi build): the same through SDL. With the fake `nmcli`, the Settings screen goes through the whole Wi-Fi flow: scan list (duplicates merged, hidden networks left out, escaped `:`), password typed on the keyboard, a wrong password shown as "wrong password?", the right one joins and Forget appears. The exact `nmcli` calls were checked.
 * **Windows x86_64** (MinGW build, run under Wine 8 in an amd64 container): announce, layout, Settings, data folder.
+* **Drawn widgets** (0.5.0, 2026-12-22, signalk-server 2.38.0, SDL dummy driver, `common/test/instruments.sh`): on macOS arm64, macOS Intel (Rosetta), Linux arm64 and x86_64, the Raspberry Pi build (both Docker) and Windows (Wine), the five pages of `examples/instruments.mdl`, a tap on the charger selector that changes the mode on the server, and the timer. The Raspberry Pi Lite builds were compiled; without a screen they cannot show a page.
 * **Display id** (2026-12-20, signalk-server 2.38.0 with this repository's plugin, SDL dummy driver): on macOS arm64, macOS Intel (Rosetta), Windows (Wine), Linux x86_64 and the Raspberry Pi build (arm64, Docker), the same scripted run: Rename from the editor's REST route while the player runs (`display id: x -> x_2 (saved on this display)`, reconnected), the saved id used at the next start, Settings → Display id → **Firmware's** back to `--id`; the Settings header shows `Firmware 0.4.0 - <target>`. The Raspberry Pi Lite builds (arm64, and armhf under `qemu-arm`) have no SDL back-end and start Signal K only with a screen: they were checked to read a saved id at start.
 
 Not tested, because no hardware is available here and Docker has no vkms,

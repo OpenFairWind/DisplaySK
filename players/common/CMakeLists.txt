@@ -15,7 +15,7 @@ set(PLAYER_DEFAULT_TURN_WINDOW 0 CACHE STRING "1: the window turns with a portra
 option(PLAYER_BUNDLE_SDL "build SDL2 from source (static) instead of using the system one" OFF)
 set(LVGL_DIR "" CACHE PATH "LVGL v9.6.0 source tree (default: downloaded)")
 set(CJSON_DIR "" CACHE PATH "cJSON source tree (default: downloaded)")
-set(PLAYER_VERSION "0.4.4")
+set(PLAYER_VERSION "0.5.0")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -67,7 +67,7 @@ if(NOT MSVC)
 endif()
 
 # ------------------------------------------------------------- the player --
-set(FW_SRC ${FW}/ui.c ${FW}/settings_ui.c ${FW}/keynav.c ${FW}/layout.c ${FW}/sk_client.c
+set(FW_SRC ${FW}/ui.c ${FW}/widgets.c ${FW}/settings_ui.c ${FW}/keynav.c ${FW}/layout.c ${FW}/sk_client.c
            ${FW}/sk_access.c ${FW}/sk_url.c ${FW}/hid_boot.c
            ${FW}/splash.c ${FW}/splash_img.c ${FW}/splash_store.c ${FW}/splash_logo.c)
 file(GLOB FONTS ${FW}/fonts/*.c)

@@ -1,0 +1,39 @@
+# The drawn instruments, one or a few per page: wind, compass, heel, horizon, graphs,
+# position and clock, batteries, selectors, alerts and a start timer.
+# Landscape 1280x720. Swipe left/right to change page.
+
+display orientation=landscape swipe=horizontal indicator=top stale=5
+
+# Everything about the wind in one instrument; the bands are the close-hauled angles
+page wind "Wind"
+  layout free
+  wind  wind1 x=20 y=64 w=800 h=636 path=environment.wind.angleApparent aws=environment.wind.speedApparent twa=environment.wind.angleTrueWater tws=environment.wind.speedTrue heading=navigation.headingMagnetic unit=kn dec=1 tack=40
+  value bsp   x=840 y=64 w=420 h=310 label=BSP path=navigation.speedThroughWater unit=kn dec=1 minutes=5 minmax=on
+  graph tws1  x=840 y=390 w=420 h=310 label=TWS path=environment.wind.speedTrue unit=kn dec=1 minutes=10 zones="20..25:warn,25..:alarm"
+
+page nav "Navigation"
+  layout free
+  compass  hdg   x=20 y=64 w=636 h=636 label=HDG path=navigation.headingMagnetic cog=navigation.courseOverGroundTrue waypoint=navigation.courseGreatCircle.nextPoint.bearingTrue
+  position pos   x=680 y=64 w=580 h=300 label=POSITION path=navigation.position
+  clock    utc   x=680 y=380 w=580 h=200 label=UTC path=navigation.datetime format=datetime
+  value    depth x=680 y=596 w=580 h=104 label=DEPTH path=environment.depth.belowTransducer unit=m dec=1 zones="..3:alarm,3..5:warn"
+
+page trim "Trim"
+  layout free
+  heel    heel1  x=20 y=64 w=620 h=636 label=HEEL path=navigation.attitude.roll max=40 zones="-40..-30:warn,30..40:warn"
+  horizon att    x=660 y=64 w=600 h=636 path=navigation.attitude
+
+page power "Power"
+  layout free
+  battery house  x=20 y=64 w=610 h=310 label=HOUSE path=electrical.batteries.house
+  battery start  x=20 y=390 w=610 h=310 label=START path=electrical.batteries.start zones="..40:alarm,40..60:warn"
+  bar     fuel   x=650 y=64 w=150 h=420 label=FUEL path=tanks.fuel.0.currentLevel unit=% dec=0 min=0 max=100 vertical=on zones="..15:alarm,15..30:warn"
+  bar     water  x=810 y=64 w=150 h=420 label=WATER path=tanks.freshWater.0.currentLevel unit=% dec=0 min=0 max=100 vertical=on zones="..15:alarm,15..30:warn"
+  dial    volts  x=970 y=64 w=290 h=420 label=BUS path=electrical.batteries.house.voltage unit=V dec=1 min=10 max=16 labels=off zones="10..11.8:alarm,11.8..12.2:warn"
+  select  mode   x=650 y=500 w=610 h=200 label=CHARGER path=electrical.chargers.main.mode put=electrical.chargers.main.mode options="Off:off,On:on,Eco:eco"
+
+page start "Start"
+  layout grid 2x2 gap=16 pad=20
+  timer race label=START minutes=5 rowspan=2
+  alert anchor label=ANCHOR path=notifications.navigation.anchor
+  alert bilge  label=BILGE  path=notifications.environment.inside.bilge
