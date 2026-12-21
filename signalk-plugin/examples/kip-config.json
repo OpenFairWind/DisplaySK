@@ -1,0 +1,549 @@
+{
+  "app": {
+    "configVersion": 12,
+    "autoNightMode": true,
+    "redNightMode": false,
+    "nightModeBrightness": 0.27,
+    "isRemoteControl": false,
+    "instanceName": "",
+    "dataSets": [],
+    "unitDefaults": {
+      "Speed": "knots",
+      "Length": "m",
+      "Temperature": "celsius",
+      "Angle": "deg"
+    },
+    "notificationConfig": {
+      "disableNotifications": false
+    }
+  },
+  "dashboards": [
+    {
+      "id": "d-sailing",
+      "name": "Sailing",
+      "icon": "dashboard-sailing",
+      "configuration": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 6,
+          "h": 8,
+          "id": "9f0c2e1a-0000-4000-8000-000000000001",
+          "selector": "widget-numeric",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-numeric",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000001",
+              "config": {
+                "displayName": "SOG",
+                "paths": {
+                  "numericPath": {
+                    "description": "",
+                    "path": "self.navigation.speedOverGround",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "knots"
+                  }
+                },
+                "numDecimal": 1,
+                "color": "contrast"
+              }
+            }
+          }
+        },
+        {
+          "x": 6,
+          "y": 0,
+          "w": 6,
+          "h": 8,
+          "id": "9f0c2e1a-0000-4000-8000-000000000002",
+          "selector": "widget-numeric",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-numeric",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000002",
+              "config": {
+                "displayName": "STW",
+                "paths": {
+                  "numericPath": {
+                    "description": "",
+                    "path": "self.navigation.speedThroughWater",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "knots"
+                  }
+                },
+                "numDecimal": 1,
+                "color": "blue"
+              }
+            }
+          }
+        },
+        {
+          "x": 12,
+          "y": 0,
+          "w": 12,
+          "h": 16,
+          "id": "9f0c2e1a-0000-4000-8000-000000000003",
+          "selector": "widget-wind-steer",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-wind-steer",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000003",
+              "config": {
+                "displayName": "Wind",
+                "paths": {
+                  "headingPath": {
+                    "description": "",
+                    "path": "self.navigation.headingTrue",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  },
+                  "appWindAngle": {
+                    "description": "",
+                    "path": "self.environment.wind.angleApparent",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  },
+                  "appWindSpeed": {
+                    "description": "",
+                    "path": "self.environment.wind.speedApparent",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "knots"
+                  },
+                  "trueWindAngle": {
+                    "description": "",
+                    "path": "self.environment.wind.angleTrueWater",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  },
+                  "trueWindSpeed": {
+                    "description": "",
+                    "path": "self.environment.wind.speedTrue",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "knots"
+                  },
+                  "courseOverGround": {
+                    "description": "",
+                    "path": null,
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 16,
+          "id": "9f0c2e1a-0000-4000-8000-000000000004",
+          "selector": "widget-gauge-ng-compass",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-gauge-ng-compass",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000004",
+              "config": {
+                "displayName": "Heading",
+                "paths": {
+                  "gaugePath": {
+                    "description": "",
+                    "path": "self.navigation.headingTrue",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  }
+                },
+                "gauge": {
+                  "type": "ngRadial",
+                  "subType": "marineCompass"
+                }
+              }
+            }
+          }
+        },
+        {
+          "x": 12,
+          "y": 16,
+          "w": 12,
+          "h": 8,
+          "id": "9f0c2e1a-0000-4000-8000-000000000005",
+          "selector": "widget-numeric",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-numeric",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000005",
+              "config": {
+                "displayName": "Depth",
+                "paths": {
+                  "numericPath": {
+                    "description": "",
+                    "path": "self.environment.depth.belowTransducer",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "m"
+                  }
+                },
+                "numDecimal": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "d-boat",
+      "name": "Boat",
+      "icon": "dashboard-switchboard",
+      "configuration": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 18,
+          "id": "9f0c2e1a-0000-4000-8000-000000000006",
+          "selector": "widget-boolean-switch",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-boolean-switch",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000006",
+              "config": {
+                "displayName": "Lights",
+                "filterSelfPaths": true,
+                "putEnable": true,
+                "paths": [
+                  {
+                    "description": "",
+                    "path": "self.electrical.switches.nav.state",
+                    "source": "default",
+                    "pathType": "boolean",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "pathID": "c1",
+                    "supportsPut": true
+                  },
+                  {
+                    "description": "",
+                    "path": "self.electrical.switches.horn.state",
+                    "source": "default",
+                    "pathType": "boolean",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "pathID": "c2",
+                    "supportsPut": true
+                  },
+                  {
+                    "description": "",
+                    "path": "self.electrical.switches.bilge.state",
+                    "source": "default",
+                    "pathType": "boolean",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "pathID": "c3"
+                  }
+                ],
+                "multiChildCtrls": [
+                  {
+                    "ctrlLabel": "Nav lights",
+                    "type": "1",
+                    "pathID": "c1",
+                    "color": "green",
+                    "isNumeric": false
+                  },
+                  {
+                    "ctrlLabel": "Horn",
+                    "type": "2",
+                    "pathID": "c2",
+                    "color": "orange",
+                    "isNumeric": false
+                  },
+                  {
+                    "ctrlLabel": "Bilge",
+                    "type": "3",
+                    "pathID": "c3",
+                    "color": "pink",
+                    "isNumeric": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 12,
+          "id": "9f0c2e1a-0000-4000-8000-000000000007",
+          "selector": "widget-gauge-ng-radial",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-gauge-ng-radial",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000007",
+              "config": {
+                "displayName": "House SOC",
+                "paths": {
+                  "gaugePath": {
+                    "description": "",
+                    "path": "self.electrical.batteries.house.stateOfCharge",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "percent"
+                  }
+                },
+                "displayScale": {
+                  "lower": 0,
+                  "upper": 100,
+                  "type": "linear"
+                },
+                "numDecimal": 0,
+                "gauge": {
+                  "type": "ngRadial",
+                  "subType": "capacity"
+                }
+              }
+            }
+          }
+        },
+        {
+          "x": 16,
+          "y": 0,
+          "w": 8,
+          "h": 12,
+          "id": "9f0c2e1a-0000-4000-8000-000000000008",
+          "selector": "widget-simple-linear",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-simple-linear",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000008",
+              "config": {
+                "displayName": "House V",
+                "paths": {
+                  "gaugePath": {
+                    "description": "",
+                    "path": "self.electrical.batteries.house.voltage",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "V"
+                  }
+                },
+                "displayScale": {
+                  "lower": 10,
+                  "upper": 15,
+                  "type": "linear"
+                },
+                "numDecimal": 1
+              }
+            }
+          }
+        },
+        {
+          "x": 8,
+          "y": 12,
+          "w": 16,
+          "h": 6,
+          "id": "9f0c2e1a-0000-4000-8000-000000000009",
+          "selector": "widget-slider",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-slider",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000009",
+              "config": {
+                "displayName": "Cabin",
+                "paths": {
+                  "gaugePath": {
+                    "description": "",
+                    "path": "self.electrical.switches.cabin.dimmingLevel",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "ratio",
+                    "supportsPut": true
+                  }
+                },
+                "displayScale": {
+                  "lower": 0,
+                  "upper": 1,
+                  "type": "linear"
+                }
+              }
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 18,
+          "w": 16,
+          "h": 6,
+          "id": "group-temps",
+          "subGridOpts": {
+            "children": [
+              {
+                "x": 0,
+                "y": 0,
+                "w": 8,
+                "h": 6,
+                "id": "9f0c2e1a-0000-4000-8000-000000000010",
+                "selector": "widget-numeric",
+                "input": {
+                  "widgetProperties": {
+                    "type": "widget-numeric",
+                    "uuid": "9f0c2e1a-0000-4000-8000-000000000010",
+                    "config": {
+                      "displayName": "Water",
+                      "paths": {
+                        "numericPath": {
+                          "description": "",
+                          "path": "self.environment.water.temperature",
+                          "source": "default",
+                          "pathType": "number",
+                          "isPathConfigurable": true,
+                          "sampleTime": 500,
+                          "convertUnitTo": "celsius"
+                        }
+                      },
+                      "numDecimal": 1
+                    }
+                  }
+                }
+              },
+              {
+                "x": 8,
+                "y": 0,
+                "w": 8,
+                "h": 6,
+                "id": "9f0c2e1a-0000-4000-8000-000000000011",
+                "selector": "widget-numeric",
+                "input": {
+                  "widgetProperties": {
+                    "type": "widget-numeric",
+                    "uuid": "9f0c2e1a-0000-4000-8000-000000000011",
+                    "config": {
+                      "displayName": "Air",
+                      "paths": {
+                        "numericPath": {
+                          "description": "",
+                          "path": "self.environment.outside.temperature",
+                          "source": "default",
+                          "pathType": "number",
+                          "isPathConfigurable": true,
+                          "sampleTime": 500,
+                          "convertUnitTo": "fahrenheit"
+                        }
+                      },
+                      "numDecimal": 0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "x": 16,
+          "y": 18,
+          "w": 8,
+          "h": 6,
+          "id": "9f0c2e1a-0000-4000-8000-000000000012",
+          "selector": "widget-label",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-label",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000012",
+              "config": {
+                "displayName": "From KIP",
+                "color": "yellow"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "d-chart",
+      "name": "Chart",
+      "icon": "dashboard-map",
+      "configuration": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 18,
+          "id": "9f0c2e1a-0000-4000-8000-000000000013",
+          "selector": "widget-freeboardsk",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-freeboardsk",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000013",
+              "config": {}
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 18,
+          "w": 24,
+          "h": 6,
+          "id": "9f0c2e1a-0000-4000-8000-000000000014",
+          "selector": "widget-position",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-position",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000014",
+              "config": {
+                "displayName": "Position",
+                "paths": {
+                  "positionPath": {
+                    "description": "",
+                    "path": "self.navigation.position",
+                    "source": "default",
+                    "pathType": "multiple",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "pdeg"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "theme": {
+    "themeName": ""
+  }
+}

@@ -36,8 +36,8 @@ The system combines three ideas:
 | Firmware | `firmware/` | C, ESP-IDF 5.5, LVGL 9.6, FreeRTOS | Renders the layout and keeps values fresh; turns touch into events; sends announce, event and page messages |
 | Layout model | `firmware/main/layout.c` | Portable C + cJSON | Parses layout JSON v2, converts units, formats values, applies commands (host-testable) |
 | Signal K plugin | `signalk-plugin/index.js` | Node.js | Configuration, multiple displays, PUT handlers, event actions, scenes, REST API |
-| MDL compiler | `signalk-plugin/public/mdl.js` | UMD JavaScript (Node and browser) | MDL parse, print and compile; unit formatting identical to `layout.c`; pages and widgets generated from Signal K paths (`suggest`, `generate`) |
-| Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management, layouts generated from the server's paths |
+| MDL compiler | `signalk-plugin/public/mdl.js` | UMD JavaScript (Node and browser) | MDL parse, print and compile; unit formatting identical to `layout.c`; pages and widgets generated from Signal K paths (`suggest`, `generate`) or imported from KIP and SKip dashboards (`kipInfo`, `importKip`) |
+| Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management, layouts generated from the server's paths or imported from KIP/SKip (a file, or their configurations in the server's applicationData) |
 | DisplaySK Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
 | Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
 | Players | `players/` | C + LVGL 9.6; SDL2, DRM/KMS, fbdev, evdev | The firmware's display code, unmodified, on Raspberry Pi, Linux, Windows and macOS, on an ESP-IDF shim ([players.md](players.md)) |

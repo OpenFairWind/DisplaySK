@@ -18,6 +18,12 @@ widgets (plain MDL, `layout grid` or `stack`) for the Signal K paths your server
 `MDL.generate(paths, { orientation, style, perPage, groups, into })` in `public/mdl.js` does the same;
 `MDL.defaultGroups(MDL.suggest(paths), { perPage })` names the groups that fit in the 16 pages.
 
+To start from the dashboards you already have in KIP or SKip, use **⇪ KIP / SKip**: each
+dashboard becomes a page (plain MDL, `layout free` with KIP's places, or `grid` / `stack`),
+each widget a DisplaySK widget on the same path. In code,
+`MDL.importKip(config, { orientation, placement, dashboards, into })` does the same; see
+[docs/examples.md](docs/examples.md#importing-dashboards-from-kip-or-skip) for what each KIP widget becomes.
+
 Displays update as soon as you save, without reflashing.
 
 In the paths below, `<id>` is the display's id (for example `mast`), set in its firmware.
