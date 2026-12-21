@@ -22,12 +22,15 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
-## What's new (not released yet)
+## What's new in v0.4.4
+
+[Download v0.4.4](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.4): plugin, remote, firmware for the three board profiles, and ready-built players.
 
 * **Splash screen**: a display shows the DisplaySK logo at start, until its first Signal K value arrives or for at most 15 s. Choose another image (PNG, BMP or GIF, animated too), the timeout and the background colour in the editor's Displays tab. See [Splash screen](#splash-screen). The firmware has a new `splash` flash partition: the first update from v0.4.x needs a full `idf.py flash` (the saved Wi-Fi, server, token and display id are kept).
 * **Import from KIP or SKip** in the editor: **⇪ KIP / SKip** turns the dashboards of [KIP](https://github.com/mxtommy/Kip) or [SKip](https://github.com/halos-org/skip) into DisplaySK pages, one per dashboard, keeping each widget's place, path, unit, scale and colour. It reads a file they downloaded, or a configuration they saved on the Signal K server. See [the editor](#1-signal-k-plugin-and-visual-editor-signalk-plugin) and [the examples](docs/examples.md#importing-dashboards-from-kip-or-skip).
 * **Full-circle dials** (`sweep=360`) with numbers on no longer print the last number over the first (360 over 0, 180 over −180) on the display and the players: the first one is shown, as in the editor. Tested in the host simulator; not yet on a board.
-* The KIP / SKip import changes only the editor plugin. Tested with unit tests and end-to-end against signalk-server 2.38.0 with a sample KIP configuration; not yet with real KIP or SKip configurations from a boat, nor against a server with security on.
+* Versions: the firmware, the players and the editor plugin (`displaysk-editor`) are 0.4.4; the remote is still 0.2.0.
+* The splash screen was tested on the Waveshare kit (built-in logo, a PNG and a BMP from the editor, the timeout), with the players on macOS, Linux and Windows; not yet on the Olimex boards, nor a GIF on a board. The KIP / SKip import was tested with unit tests and end-to-end against signalk-server 2.38.0 with a sample KIP configuration; not yet with real KIP or SKip configurations from a boat, nor against a server with security on.
 
 ## What's new in v0.4.3
 

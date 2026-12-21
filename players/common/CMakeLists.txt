@@ -15,7 +15,7 @@ set(PLAYER_DEFAULT_TURN_WINDOW 0 CACHE STRING "1: the window turns with a portra
 option(PLAYER_BUNDLE_SDL "build SDL2 from source (static) instead of using the system one" OFF)
 set(LVGL_DIR "" CACHE PATH "LVGL v9.6.0 source tree (default: downloaded)")
 set(CJSON_DIR "" CACHE PATH "cJSON source tree (default: downloaded)")
-set(PLAYER_VERSION "0.4.1")
+set(PLAYER_VERSION "0.4.4")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

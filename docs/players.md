@@ -172,7 +172,7 @@ A player speaks exactly the protocol in [data-flow.md](data-flow.md). The announ
 the player's target as `board` and the interface that carries the traffic as `net`:
 
 ```json
-{ "id": "saloon", "fw": "0.4.1", "w": 1280, "h": 720, "touch": true, "board": "macos-arm64", "net": "wifi", "rename": true }
+{ "id": "saloon", "fw": "0.4.4", "w": 1280, "h": 720, "touch": true, "board": "macos-arm64", "net": "wifi", "rename": true }
 ```
 
 `net` is found the way the board does it: `net_player.c` looks up which local address
