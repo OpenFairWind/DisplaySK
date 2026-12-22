@@ -46,7 +46,7 @@
         "id": { "type": "string" },
         "selector": {
           "type": "string",
-          "description": "Widget type. Imported: widget-numeric (value), widget-text, widget-datetime, widget-multi-state-switch (text), widget-label (static text), widget-gauge-ng-radial, widget-gauge-steel (dial), widget-gauge-ng-compass, widget-gauge-steel-compass (360° dial), widget-gauge-ng-linear, widget-simple-linear (bar), widget-slider (slider with put=), widget-heel-gauge (value), widget-boolean-switch (buttons and LEDs), widget-wind-steer, widget-racesteer, widget-windtrends-chart, widget-horizon, widget-sea-horizon (several values). Others are reported and left out."
+          "description": "Widget type. Imported: widget-numeric (value), widget-text, widget-multi-state-switch (text), widget-datetime (clock), widget-position (position), widget-label (static text), widget-gauge-ng-radial, widget-gauge-steel (dial), widget-gauge-ng-compass, widget-gauge-steel-compass (compass), widget-gauge-ng-linear, widget-simple-linear (bar), widget-slider (slider with put=), widget-heel-gauge (heel), widget-boolean-switch (buttons and LEDs), widget-wind-steer, widget-racesteer (wind), widget-windtrends-chart (two graphs), widget-data-chart (graph), widget-horizon, widget-sea-horizon (horizon), widget-racetimer (timer), widget-bms (batteries), widget-zones-state-panel (alerts). Others are reported and left out."
         },
         "input": {
           "type": "object",
@@ -88,6 +88,20 @@
             { "type": "object", "additionalProperties": { "$ref": "#/$defs/path" } },
             { "type": "array", "items": { "$ref": "#/$defs/path" } }
           ]
+        },
+        "datachartPath": { "type": ["string", "null"], "description": "widget-data-chart: the path drawn." },
+        "timeScale": { "type": "string", "description": "widget-data-chart: second, minute or hour, the unit of period." },
+        "period": { "type": "number" },
+        "timerLength": { "type": "number", "description": "widget-racetimer: seconds." },
+        "laylineAngle": { "type": "number", "description": "Wind widgets: the close-hauled angle (tack=)." },
+        "dateFormat": { "type": "string" },
+        "dateTimezone": { "type": "string", "description": "Reported when it is not UTC." },
+        "showMin": { "type": "boolean" },
+        "showMax": { "type": "boolean" },
+        "showMiniChart": { "type": "boolean" },
+        "bms": {
+          "type": "object",
+          "properties": { "trackedDevices": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" } } } } }
         },
         "multiChildCtrls": {
           "type": "array",

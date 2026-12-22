@@ -541,6 +541,210 @@
           }
         }
       ]
+    },
+    {
+      "id": "d-instruments",
+      "name": "Instruments",
+      "icon": "dashboard-dashboard",
+      "configuration": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 12,
+          "id": "9f0c2e1a-0000-4000-8000-000000000101",
+          "selector": "widget-horizon",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-horizon",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000101",
+              "config": {
+                "displayName": "Attitude",
+                "paths": {
+                  "gaugePitchPath": {
+                    "description": "",
+                    "path": "self.navigation.attitude.pitch",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  },
+                  "gaugeRollPath": {
+                    "description": "",
+                    "path": "self.navigation.attitude.roll",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 12,
+          "id": "9f0c2e1a-0000-4000-8000-000000000102",
+          "selector": "widget-heel-gauge",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-heel-gauge",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000102",
+              "config": {
+                "displayName": "Heel",
+                "paths": {
+                  "angle": {
+                    "description": "",
+                    "path": "self.navigation.attitude.roll",
+                    "source": "default",
+                    "pathType": "number",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "deg"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "x": 16,
+          "y": 0,
+          "w": 8,
+          "h": 12,
+          "id": "9f0c2e1a-0000-4000-8000-000000000103",
+          "selector": "widget-racetimer",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-racetimer",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000103",
+              "config": {
+                "displayName": "Start",
+                "timerLength": 300
+              }
+            }
+          }
+        },
+        {
+          "x": 0,
+          "y": 12,
+          "w": 8,
+          "h": 12,
+          "id": "9f0c2e1a-0000-4000-8000-000000000104",
+          "selector": "widget-data-chart",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-data-chart",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000104",
+              "config": {
+                "displayName": "Wind",
+                "datachartPath": "self.environment.wind.speedTrue",
+                "datachartSource": "default",
+                "convertUnitTo": "knots",
+                "timeScale": "minute",
+                "period": 10,
+                "numDecimal": 1
+              }
+            }
+          }
+        },
+        {
+          "x": 8,
+          "y": 12,
+          "w": 8,
+          "h": 12,
+          "id": "9f0c2e1a-0000-4000-8000-000000000105",
+          "selector": "widget-bms",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-bms",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000105",
+              "config": {
+                "displayName": "Batteries",
+                "bms": {
+                  "trackedDevices": [
+                    {
+                      "id": "house"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "x": 16,
+          "y": 12,
+          "w": 8,
+          "h": 6,
+          "id": "9f0c2e1a-0000-4000-8000-000000000106",
+          "selector": "widget-datetime",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-datetime",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000106",
+              "config": {
+                "displayName": "UTC",
+                "paths": {
+                  "gaugePath": {
+                    "description": "",
+                    "path": "self.navigation.datetime",
+                    "source": "default",
+                    "pathType": "Date",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "unitless"
+                  }
+                },
+                "dateFormat": "dd/MM/yyyy HH:mm",
+                "dateTimezone": "UTC"
+              }
+            }
+          }
+        },
+        {
+          "x": 16,
+          "y": 18,
+          "w": 8,
+          "h": 6,
+          "id": "9f0c2e1a-0000-4000-8000-000000000107",
+          "selector": "widget-zones-state-panel",
+          "input": {
+            "widgetProperties": {
+              "type": "widget-zones-state-panel",
+              "uuid": "9f0c2e1a-0000-4000-8000-000000000107",
+              "config": {
+                "displayName": "Alarms",
+                "paths": [
+                  {
+                    "description": "",
+                    "path": "self.notifications.environment.inside.bilge",
+                    "source": "default",
+                    "pathType": "string",
+                    "isPathConfigurable": true,
+                    "sampleTime": 500,
+                    "convertUnitTo": "unitless",
+                    "pathID": "z1"
+                  }
+                ],
+                "multiChildCtrls": [
+                  {
+                    "ctrlLabel": "Bilge",
+                    "type": "1",
+                    "pathID": "z1",
+                    "color": "contrast"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "theme": {

@@ -6,11 +6,13 @@ const WebSocket = require(process.env.WS_MODULE || 'ws')
 let id = process.argv[2] || 'mast'
 const board = id === 'mast' ? 'olimex-esp32-p4-pc' : 'waveshare-esp32-p4-module-devkit'
 const net = id === 'mast' ? 'ethernet' : 'wifi'
+// cockpit has not been updated yet: the editor says what it cannot show
+const fw = id === 'cockpit' ? '0.4.4' : '0.5.0'
 const rssi = id === 'mast' ? undefined : -58
 const ws = new WebSocket(`ws://localhost:${process.env.SK_PORT || 3000}/signalk/v1/stream?subscribe=none`)
 let n = 0
 const put = (path, value) => ws.send(JSON.stringify({ context: 'vessels.self', requestId: id + '-' + (++n), put: { path, value } }))
-const announce = () => put('displays.announce', { id, fw: '0.3.0', w: 1280, h: 720, touch: true, board, net, rssi, rename: true })
+const announce = () => put('displays.announce', { id, fw, w: 1280, h: 720, touch: true, board, net, rssi, rename: true })
 const subscribe = () => {
   ws.send(JSON.stringify({ context: '*', unsubscribe: [{ path: '*' }] }))
   ws.send(JSON.stringify({ context: 'vessels.self', subscribe: [{ path: `displays.${id}.*`, policy: 'instant' }] }))

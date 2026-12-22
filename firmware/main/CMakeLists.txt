@@ -7,6 +7,7 @@ idf_component_register(
         "sk_url.c"
         "net.c"
         "ui.c"
+        "widgets.c"
         "settings_ui.c"
         "keynav.c"
         "touch.c"

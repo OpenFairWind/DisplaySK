@@ -119,6 +119,9 @@ stops the run instead of being silently ignored. The scenarios are:
 | 13 | Settings → Server: `wss://…` typed, then `host:3000x`, then a `ws://` URL, then Automatic | TLS and bad-port messages, nothing saved; the URL is saved as `host:3000` and shown as "set here"; Automatic goes back to mDNS |
 | 14 | Opening Settings: a 3 s hold on a value, a swipe that starts on the page title, a tap on the title; then `indicator=off` and a 3 s hold on the page | only the tap on the title opens them (the swipe still pages); with no title, the hold on the page does |
 | 15 | Splash screen (`splash.c`, `splash_store.c`; the `splash` partition in memory): the built-in logo at start; first Signal K value, timeout, tap and key; a BMP wider than the screen; an animated GIF; a damaged image in flash; timeout 0 | logo centred on white; each event closes it; the BMP shrunk to the width on its background; the GIF changes frames; the damaged image falls back to the logo; no splash with 0 |
+| 16 | Drawn widgets (`examples/instruments.mdl`): every page, values, zones, a select tapped and by keys, the timer's buttons, graphs, a new layout that keeps them, night | the right event with the option's index; the timer runs while another page shows; pixels in the zone's colour |
+
+The stub mutex stops the run when it is taken twice: on the device that is a deadlock.
 
 ### 3.3 Interface conformance
 
@@ -126,7 +129,7 @@ stops the run instead of being silently ignored. The scenarios are:
 python3 docs/schemas/validate.py
 ```
 
-Compiles both example layouts and validates them, together with
+Compiles the example layouts and validates them, together with
 `host-test/example_layout.json`, against `layout-v2.schema.json`. It also validates every
 player config file shipped in `players/` against `player-config.schema.json`, the sample
 KIP configuration (`signalk-plugin/examples/kip-config.json`) against
@@ -140,7 +143,8 @@ cd host-test/sim && ./figures.sh
 ```
 
 This regenerates `docs/display-portrait.png`, `docs/display-portrait-night.png`,
-`docs/display-landscape.png`, `docs/display-landscape-night.png` and every page
+`docs/display-landscape.png`, `docs/display-landscape-night.png`, `docs/display-instruments.png`,
+`docs/display-instruments-night.png`, `docs/display-boat.png` and every page
 in `docs/pages/` (`docs/pages/kip/`: the sample KIP configuration imported as the editor
 does it); from the scripted simulator run, the Settings screens in
 `docs/settings/` and the splash screens in `docs/splash/`. The values are demo values (middle of each range, switches on), so
@@ -179,6 +183,8 @@ The tests write screenshots into `test-e2e/`; the documentation uses:
 | `e2e.py` | `10_splash.png` | `screenshots/editor-splash.png` |
 | `e2e.py` | `12_import_dialog.png` | `screenshots/editor-import-dialog.png` |
 | `e2e.py` | `13_imported_layout.png` | `screenshots/editor-imported-layout.png` |
+| `e2e.py` | `14_instruments_wind.png` | `screenshots/editor-instruments.png` |
+| `e2e.py` | `15_instruments_power.png` | `screenshots/editor-instruments-power.png` |
 | `e2e_remote.py` | `r1_start.png` | `screenshots/remote-displays.png` |
 | `e2e_remote.py` | `r2_edit_Anchoring.png` | `screenshots/remote-edit-scene.png` |
 | `e2e_remote.py` | `r3_anchoring.png` | `screenshots/remote-scene-applied.png` |
@@ -226,6 +232,24 @@ sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/
 players/raspberry-pi-lite/build.sh --docker armhf           # 32-bit Raspberry Pi OS, cross-compiled
 ```
 
+`players/common/test/instruments.sh BIN OUT HOST:PORT` shows the drawn widgets on a built
+player, taps the charger selector and the timer, and checks that the charger's mode changed on
+the server. It needs a test server (§3.5) and the pretend boat, which also works for a board
+(give it the board's display id):
+
+```sh
+cd signalk-plugin/test-e2e && WS_MODULE=/tmp/sk/node_modules/ws SK_PORT=3300 node boat.js inst
+```
+
+`boat.js` rewrites the plugin's `instruments` layout and that display's entry: never use it on a boat's server.
+
+The digit fonts (`firmware/main/fonts/font_value_N.c`, N = 80, 120, 160, 220) are made with:
+
+```sh
+npx lv_font_conv@1.5.3 --font DejaVuSansCondensed-Bold.ttf --symbols "0123456789.-+ PS°:'NEW" \
+  --size N --bpp 4 --format lvgl --lv-font-name font_value_N -o font_value_N.c
+```
+
 The smoke test passes when the player quits by itself after taking two snapshots, Settings
 (F2) changed the screen, and, with a server, `new layout:` appears in its log.
 
@@ -244,6 +268,7 @@ docker run --rm -v "$PWD:/src" displaysk-build:arm64 sh /src/players/common/test
 | Script mode | Output in `docs/players/` |
 |---|---|
 | `desktop` | `player-page1.png`, `player-page2.png`, `player-page3.png` (a swipe, then →), `player-settings-system.png` |
+| `instruments` | `player-instruments.png`, `player-instruments-power.png` (needs `boat.js`, below) |
 | `nm` | `player-settings-wifi.png`, `player-wifi-wrong.png`, `player-wifi-joined.png` |
 
 The values on the pages come from live sample data, so they differ between runs.

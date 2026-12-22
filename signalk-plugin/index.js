@@ -47,7 +47,7 @@ const path = require('path')
 const mdl = require('./public/mdl.js')
 
 const DEFAULT_MDL = fs.readFileSync(path.join(__dirname, 'examples', 'default.mdl'), 'utf8')
-const PROPS = ['text', 'color', 'bg', 'visible', 'value']
+const PROPS = ['text', 'color', 'bg', 'visible', 'value', 'reset']   // reset: minmax, graph, timer
 const DISPLAY_ID = /^[a-z0-9_]{1,15}$/
 const RESERVED_IDS = ['announce', 'list', 'scene', 'scenes', 'activescene', 'all']
 const SCENE_ID = /^[a-z0-9_-]{1,24}$/
@@ -567,6 +567,12 @@ module.exports = function (app) {
       throw new Error('event must be {page, id, event, value?}')
     }
     seen(id)
+    // a select sends which option was chosen (its index); its value is in the layout
+    const sel = compiledOf(id).layout.pages.flatMap(p => p.widgets).find(w => w.id === ev.id && w.t === 'select')
+    if (sel && ev.event === 'change') {
+      if (!Number.isInteger(ev.value) || !(ev.value in sel.vals)) throw new Error(`${ev.id}: no option ${JSON.stringify(ev.value)}`)
+      ev = Object.assign({}, ev, { value: mdl.literal(sel.vals[ev.value]) })
+    }
     publish(`displays.${id}.event`, { display: id, page: ev.page, id: ev.id, event: ev.event, value: ev.value, time: new Date().toISOString() })
 
     const a = compiledOf(id).actions[ev.id]

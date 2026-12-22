@@ -16,13 +16,38 @@
 #define L_TEXT         32
 #define L_LABEL        16
 #define L_PATH         96
+#define L_STR          64   /* string values: notification messages are longer than L_TEXT */
+#define L_MAX_EXTRA    4    /* further paths of a widget that shows several values ("p") */
+#define L_MAX_ZONES    4
+#define L_MAX_OPTS     6
+#define L_MAX_SELECT   16   /* select widgets (more are skipped) */
+#define L_MAX_HIST     16   /* graphs: graph widgets, and values with "mins" */
+#define L_HIST_N       120  /* points per graph */
 
 typedef enum {
     U_RAW, U_KN, U_MS, U_KMH, U_DEG, U_ANGLE, U_BEARING,
     U_M, U_FT, U_NM, U_C, U_V, U_A, U_PCT
 } unit_t;
 
-typedef enum { WT_VALUE, WT_TEXT, WT_BUTTON, WT_BAR, WT_DIAL, WT_SLIDER, WT_LED } wtype_t;
+typedef enum {
+    WT_VALUE, WT_TEXT, WT_BUTTON, WT_BAR, WT_DIAL, WT_SLIDER, WT_LED,
+    /* drawn by widgets.c */
+    WT_POSITION, WT_CLOCK, WT_COMPASS, WT_WIND, WT_HEEL, WT_HORIZON, WT_GRAPH, WT_SELECT, WT_TIMER, WT_BATTERY, WT_ALERT
+} wtype_t;
+
+/* What the entries of lwidget_t.extra[] are, by type (mdl.js expandPaths) */
+enum { PX_LON = 0 };                                  /* position: path is the latitude */
+enum { PX_COG = 0, PX_WPT };                          /* compass */
+enum { PX_AWS = 0, PX_TWA, PX_TWS, PX_HDG };          /* wind: path is the apparent angle */
+enum { PX_PITCH = 0 };                                /* horizon: path is the roll */
+enum { PX_VOLT = 0, PX_AMP, PX_TEMP, PX_LEFT };       /* battery: path is the state of charge */
+enum { PX_MSG = 0 };                                  /* alert: path is the state */
+
+typedef enum { Z_NONE, Z_NOMINAL, Z_WARN, Z_ALARM } zstate_t;
+typedef struct { float lo, hi; uint8_t state; } lzone_t;   /* display units; -INFINITY / INFINITY = open */
+
+typedef enum { CF_TIME, CF_HM, CF_DATE, CF_DATETIME } clockfmt_t;
+typedef enum { TM_STARTSTOP, TM_SYNC, TM_RESET, TM_BUTTONS } timerbtn_t;
 
 enum { EV_CLICK = 1, EV_LONG = 2, EV_PRESS = 4, EV_RELEASE = 8, EV_CHANGE = 16 };
 
@@ -36,7 +61,7 @@ typedef struct {
     char path[L_PATH];
     uint8_t kind;
     double num;
-    char str[L_TEXT];
+    char str[L_STR];
     int64_t ts;        /* ms, 0 = never */
 } lpath_t;
 
@@ -58,13 +83,41 @@ typedef struct {
     float min, max;
     int16_t sweep, rot, ticks, major;
     lcolor_t color, bg, oncolor, offcolor;
+    int16_t extra[L_MAX_EXTRA];   /* index in paths[] or -1; see PX_* */
+    lzone_t zones[L_MAX_ZONES];
+    uint8_t nzones, clock_fmt;
+    bool minmax, vert;
+    int16_t tz;                   /* minutes added to UTC */
+    int16_t tack;                 /* degrees, 0 = no bands */
+    float mins;                   /* graph length, timer start; 0 = none */
+    int8_t hist, sel;             /* index in hist[] / sel[] or -1 */
     char label[L_LABEL];
     char text[L_TEXT];
     /* runtime overrides set by commands */
     bool hidden, has_local;
     double local;
     uint32_t rev;
+    /* recorded extremes (minmax), display units */
+    bool has_mm;
+    float vmin, vmax;
+    /* race timer: running = counts to tm_zero (ms clock); stopped = tm_left ms to go */
+    bool tm_run;
+    int64_t tm_zero;
+    int32_t tm_left;
 } lwidget_t;
+
+/* A graph: the last L_HIST_N points, display units, NAN where there was no data. */
+typedef struct {
+    int16_t widget;
+    int32_t step_ms;
+    int64_t next;       /* when the current point closes; 0 = not started */
+    double acc;
+    uint32_t cnt;
+    uint16_t head, n;   /* next slot, points stored */
+    float v[L_HIST_N];
+} lhist_t;
+
+typedef struct { uint8_t n; char opt[L_MAX_OPTS][L_LABEL]; char val[L_MAX_OPTS][L_LABEL]; } lselect_t;
 
 typedef struct { char id[L_ID]; char title[L_TITLE]; uint16_t first, count; } lpage_t;
 
@@ -82,6 +135,10 @@ typedef struct {
     lwidget_t wd[L_MAX_WIDGETS];
     int npaths;
     lpath_t paths[L_MAX_PATHS];
+    int nhist;
+    lhist_t hist[L_MAX_HIST];
+    int nsel;
+    lselect_t sel[L_MAX_SELECT];
     /* state */
     int current;
     bool night_mode;
@@ -102,6 +159,14 @@ int layout_find_widget(const layout_t *L, const char *id);
 /* Store a value received from Signal K. Returns the path index or -1. */
 int layout_set_path(layout_t *L, const char *path, vkind_t kind, double num, const char *str, int64_t now_ms);
 
+/* Positions, the attitude and notifications arrive as objects; the layout names their members
+   (navigation.position.latitude). The path of the object, to subscribe to, into out: true;
+   false when path is not a member of one. Same rule as mdl.js objectOf(). */
+bool layout_object_path(const char *path, char *out, size_t n);
+/* A JSON value from Signal K: a scalar, an object (each member) or null (clears an object's
+   members: a notification that went away). Returns how many paths of the layout it set. */
+int layout_set_json(layout_t *L, const char *path, const cJSON *val, int64_t now_ms);
+
 /* Apply one command {id, prop, value}. Returns false if unknown. */
 bool layout_command(layout_t *L, const char *id, const char *prop, const cJSON *value);
 
@@ -117,6 +182,36 @@ bool layout_widget_num(const layout_t *L, const lwidget_t *w, int64_t now, doubl
 bool layout_path_truthy(const layout_t *L, int path, int64_t now);
 /* Text a value/text widget should show; returns port/starboard side. */
 side_t layout_widget_text(const layout_t *L, const lwidget_t *w, int64_t now, char *out, size_t n);
+
+/* The same for a value given by path index (extra[]) */
+bool layout_path_num(const layout_t *L, int path, int64_t now, double *si);
+
+/* Record graphs and extremes; call often (ui.c refresh, 10 Hz), whatever page is shown. */
+void layout_tick(layout_t *L, int64_t now);
+/* A new layout keeps the graphs, extremes and timers of the widgets it still has (same id, path…). */
+void layout_carry(layout_t *dst, const layout_t *src);
+/* Graph point i, 0 = oldest */
+float layout_hist_at(const lhist_t *h, int i);
+
+/* Most severe zone a value (display units) is in */
+zstate_t layout_zone(const lwidget_t *w, double disp);
+/* Notification state: Z_NONE = no alarm, Z_WARN, Z_ALARM; -1 = unknown or no data */
+int layout_alert_level(const layout_t *L, int path);
+/* Option a select widget's path selects, or -1 */
+int layout_select_index(const layout_t *L, const lwidget_t *w);
+
+/* Race timer: ms to the start (negative = since the start), and its three buttons */
+int64_t layout_timer_ms(const lwidget_t *w, int64_t now);
+void layout_timer_press(lwidget_t *w, timerbtn_t b, int64_t now);
+void layout_timer_text(int64_t ms, char *out, size_t n);          /* 5:00, +0:12 */
+
+/* 40.853333 -> 40°51.200'N ("--" when out of range) */
+void layout_coord_text(double deg, bool lon, char *out, size_t n);
+/* ISO 8601 UTC + tz minutes -> "14:05:09" / "14:05" and "21 Dec 2026"; false when not a date */
+bool layout_clock_text(const char *iso, int tz_min, clockfmt_t f, char *time, size_t nt, char *date, size_t nd);
+
+/* Amber, for warnings: not a theme color (dark red at night like any literal color) */
+#define L_WARN_RGB 0xFFB000
 
 /* Resolve a color for the current palette (literal colors are tinted red at night). */
 uint32_t layout_color(const layout_t *L, lcolor_t c, cslot_t fallback);

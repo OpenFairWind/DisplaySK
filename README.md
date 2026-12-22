@@ -22,6 +22,20 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
+## What's new in v0.5.0
+
+Not released yet: build it from this repository. Inspired by the widget library of [SKip](https://github.com/halos-org/skip#widget-library).
+
+* **Eleven new widgets**, drawn on the display: `wind`, `compass`, `heel`, `horizon`, `position`, `clock`, `graph`, `battery`, `select` (a row of choices, for example a charger's mode), `alert` (a Signal K notification) and `timer` (start countdown). See [MDL.md](MDL.md#widgets).
+* **Coloured zones** (`zones=`) on values, bars, dials, heel gauges, graphs and batteries. The editor can take them from the server's metadata.
+* `value` can show its lowest and highest value (`minmax=on`) and a small graph behind the number (`minutes=`). `bar` can stand upright (`vertical=on`).
+* **The editor** previews all of them with live values, and **KIP / SKip** and **From Signal K** use them. A display with older firmware skips the new widgets, and the Displays tab says so.
+* **Fixed**: the display could stop for good while it drew a page, when LVGL resized a touch widget at the wrong moment.
+* Versions: firmware, players and `displaysk-editor` 0.5.0; the remote is still 0.2.0.
+* Tested in the simulator, with the players on macOS, Linux and Windows (Wine), and on the Olimex + ESP32-C6 board with simulated boat data. Not yet: the Waveshare kit, a real Raspberry Pi, real boat data, or the new buttons touched by hand on a board.
+
+![The drawn widgets](docs/display-instruments.png)
+
 ## What's new in v0.4.4
 
 [Download v0.4.4](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.4): plugin, remote, firmware for the three board profiles, and ready-built players.
@@ -178,12 +192,13 @@ The editor has three tabs.
   * The groups ticked at first are the ones that fit on the display (16 pages) in that order; Other is never ticked at first. Tick and untick them as you like: the summary says how many pages and widgets you get, and how many values would be left out.
   * Each battery, solar panel, charger, engine and cabin gets a page of its own, titled "House battery", "Bimini solar", "Saloon"…, with its values in a fixed order (SOC, volts, amps, power, temperature, time left) and up to 8 on the page. Smaller ones share a page.
   * Each value gets a widget: well-known paths get their usual name (SOG, COG, AWA, TWS, DEPTH, DIST WPT, XTE, TIDE…), others a label from the path (`electrical.batteries.bowThruster.voltage` → BOW THR VOLTS; just VOLTS on the battery's own page). Words are shortened only when the 15 characters need it. Tanks are labelled FUEL, or FUEL 1, FUEL 2 when there are several. Units follow the Signal K unit: m/s → knots, rad → bearing for headings and courses and ±angle (port/starboard) for the rest, K → °C, ratio → %, V, A, m; values the display shows as plain numbers name their unit in the label (BARO Pa, TTG s). Paths the server has no units for get them from their name. Tank levels and battery charge become bars (0–100 %), on/off values LEDs.
-  * Left out: positions, names and other text, notifications, the displays' own paths, the server's and the host computer's statistics, sensor housekeeping (a sensor's own battery and link quality), energy counters (J) and charger inputs. Paths with no value yet are kept when their unit is known: they show `--` until data arrives.
+  * Position, UTC and attitude get their own widgets (`position`, `clock`, `horizon`), and the warning and alarm ranges in the server's metadata become `zones=`.
+  * Left out: names and other text, notifications, the displays' own paths, the server's and the host computer's statistics, sensor housekeeping (a sensor's own battery and link quality), energy counters (J) and charger inputs. Paths with no value yet are kept when their unit is known: they show `--` until data arrives.
   * **Into**: a new layout (name, portrait or landscape), or more pages at the end of the current layout. **Pages**: grid (sized to the widgets on each page, so a single value fills the screen) or stack. **Widgets per page**: 2 to 8; a larger group continues on "Course 2", "Course 3"… (with 4 or more per page, a single value left over joins the page before).
   * The display's limits are kept (16 pages, 160 widgets, 128 paths); the dialog says how many values were left out. Nothing is published until you press Save, and Undo removes what was generated.
 * **⇪ KIP / SKip** imports the dashboards of [KIP](https://github.com/mxtommy/Kip) or [SKip](https://github.com/halos-org/skip) (a fork of KIP 4.8), one page per dashboard:
   * **From**: a configuration they saved on this server (`applicationData/global|user/kip|skip/11`, read with the editor's admin login; the server keeps them only when security is on), or a file they downloaded (Settings → Configurations → Download: `KipConfig.json`, `SkipConfig.json`). KIP 3.x and later (configuration version 11 or newer) and every SKip; an older KIP file must be opened once in KIP to upgrade it.
-  * Numbers become values, text and date widgets text, radial gauges dials, the compass a 360° dial, linear gauges bars, sliders sliders that PUT their path, switch panels toggle buttons, push buttons (press/release) and LEDs, and the wind widgets their AWA, AWS, TWA and TWS values. Labels, decimals, scales and KIP's colours are kept; units are mapped to DisplaySK's (degrees → bearing or port/starboard angle). Positions, autopilots, charts, battery monitors and the other widgets DisplaySK has no equivalent for are left out and listed under **Details**, with any unit shown differently (°F → °C).
+  * Numbers become values, text widgets text, date & time a clock, radial gauges dials, linear gauges bars (upright ones too), the compass, wind, heel, horizon, position, data chart, race timer and battery monitor widgets their DisplaySK equivalents, zones panels alerts, sliders sliders that PUT their path, switch panels toggle buttons, push buttons (press/release) and LEDs. Labels, decimals, scales and KIP's colours are kept; units are mapped to DisplaySK's (degrees → bearing or port/starboard angle). Autopilots, chart plotters, AIS radars and the other widgets DisplaySK has no equivalent for are left out and listed under **Details**, with any unit shown differently (°F → °C).
   * **Widgets**: as in KIP (free: KIP's 24×24 grid scaled to the screen), grid or stack. **Into**: a new layout (portrait or landscape) or more pages in the current one. The display's limits are kept, nothing is published until you press Save, and Undo removes what was imported.
   * In code: `MDL.kipInfo(json)` and `MDL.importKip(json, { orientation, placement, dashboards, into })` in `public/mdl.js`. The part of the KIP/SKip format read is in [`docs/schemas/kip-import.schema.json`](docs/schemas/kip-import.schema.json).
 * **Pages**: add, duplicate, reorder (▲▼) and delete pages. Each page uses one layout mode:
@@ -195,7 +210,7 @@ The editor has three tabs.
   * **Stack and grid**: drag a widget onto another one to reorder them.
 * **Inspector**:
   * Signal K paths autocomplete from your server.
-  * Units, decimals and ranges.
+  * Units, decimals, ranges and coloured zones. **Use the zones from Signal K** copies the ranges in the server's metadata.
   * **Orientation** (portrait / landscape) is set per layout, under Screen settings or the layout's own settings. Switching it re-flows stack and grid pages and scales free pages. New layouts ask for an orientation and start with a page that suits it.
   * Colors: a theme slot or a custom color.
   * Touch section: which events are sent, the action (PUT a path or publish a delta, toggle, value or press/release values), and goto.
@@ -203,6 +218,8 @@ The editor has three tabs.
 * **Editing**: undo/redo (Ctrl+Z / Ctrl+Y), duplicate (Ctrl+D), Delete, save (Ctrl+S).
 
 ![Grid page with touch widgets and the Touch section of the inspector](docs/screenshots/editor-touch-widgets.png)
+
+![The drawn widgets in the editor, with live values](docs/screenshots/editor-instruments.png)
 
 ![Generate from Signal K: the dialog](docs/screenshots/editor-generate-dialog.png)
 
@@ -330,6 +347,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * **KIP / SKip**: importing the sample KIP configuration as saved on the server (the applicationData answers are given by the test, as security is off), the Details list, the imported layout with live values, a downloaded file added as a grid page, undo, a file that is not KIP's refused, no applicationData requests when security is off, and saving
   * `e2e_remote.py` tests DisplaySK Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
+  * the drawn widgets (`examples/instruments.mdl`): live values, zones, notification text escaped, every new type added from the palette, zones taken from the server's metadata, and the notice for a display with older firmware
   * the splash screen: a BMP uploaded and downloaded by a fake display, a large JPEG converted to PNG, a non-image refused, timeout and background saved, back to the logo
 
 ## 2. Firmware (`firmware/`)
@@ -409,7 +427,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
   * **Security on**: the display asks for access itself (a Signal K device access request) and shows "APPROVE THIS DISPLAY IN SIGNAL K ADMIN". In the admin, go to **Security → Access Requests** and approve "Mast display …" with **Read/Write**. The display keeps the token in NVS. If the token is later removed or expires, it asks again. If access is denied or read-only, Settings offers **Request Signal K access again**.
   * A token set in menuconfig (`MAST_SK_TOKEN`) is used instead, and then the display never asks.
   * Security off: nothing to do (the server answers that access requests are not needed).
-* **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
+* **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits and `.-+ PS°:'NEW` only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
 * **HDMI**: 1280×720 by default, the mode Olimex validated. The panel is 16:10. For exact proportions, try the experimental `1280x800` mode.
 * **Network**: Ethernet (IP101 PHY, DHCP) and/or **Wi-Fi** (Waveshare and Olimex + C6 profiles). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and moves back to Ethernet as soon as the cable is plugged in again (about 1.5 s); a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, also after the ESP32-C6 restarts on its own (about 3 s back to Signal K), and power saving is off so touches are answered quickly.
 * **Finding the server**: by default the display finds the server on the network by **mDNS** (`_signalk-ws._tcp`), which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again.

@@ -87,6 +87,17 @@ page <id> ["Title"]
 | `slider` | Like a bar, but draggable. Sends the new value. | `min=` `max=` | `change` |
 | `dial` | Round scale with a needle | `min` `max` `sweep` (degrees) `rotation` (0° = 3 o'clock) `ticks` `major` `labels=on\|off` | none |
 | `led` | Colored lamp and a label. Lit when `path` is true or non-zero. | `oncolor=` `offcolor=` | none |
+| `position` | Latitude and longitude, in degrees and minutes | | none |
+| `clock` | Time or date from `path` (ISO 8601, UTC) | `format=time\|hm\|date\|datetime` `tz=` (hours added to UTC) | none |
+| `compass` | Compass rose that turns with the heading, and its value | `cog=` (course marker) `waypoint=` (bearing marker) | none |
+| `wind` | Apparent and true wind around the bow, with speeds, angles and heading | `aws=` `twa=` `tws=` `heading=` `tack=` (close-hauled angle, 0 = no bands; default 40) | none |
+| `heel` | Clinometer, port red and starboard green, and a fine ±5° scale | `max=` (5–90°, default 40) `zones=` | none |
+| `horizon` | Artificial horizon: roll and pitch | `pitch=` (when it isn't in the same object) | none |
+| `graph` | A value over the last minutes, and its latest number | `minutes=` (1–1440, default 10) `min=` `max=` (automatic without them) `zones=` | none |
+| `select` | A row of buttons, one per choice. The one that matches `path` is lit. | `options="Off:off,On:on,Eco:eco"` (2 to 6, label:value) | `change` |
+| `timer` | Start countdown with START/PAUSE, SYNC (to the nearest minute) and RESET. After zero it counts up. | `minutes=` (1–60, default 5) | none (it runs on the display) |
+| `battery` | State of charge, volts, amps, temperature and time left of one battery | `soc=` (another state of charge path) `zones=` (on the %) | none |
+| `alert` | A notification: OK, or its state and message | | none |
 
 These keys work on all widgets:
 
@@ -95,6 +106,28 @@ These keys work on all widgets:
 * **Free layout**: `x= y= w= h=`
 * **Grid layout**: `span=`, `rowspan=`
 * **Stack layout**: `weight=`
+
+![The drawn widgets on five pages](docs/display-instruments.png)
+
+*`signalk-plugin/examples/instruments.mdl` on the display, demo values ([night](docs/display-instruments-night.png)).*
+
+More keys for the first widgets:
+
+| Key | On | Effect |
+|---|---|---|
+| `zones="..3:alarm,3..5:warn"` | `value` `bar` `dial` `heel` `graph` `battery` | Up to 4 ranges `FROM..TO:state`, in display units; leave out `FROM` or `TO` for an open end. States: `nominal` (green), `warn` (amber), `alarm` (red). `value` and `bar` turn amber in `warn`, and in `alarm` the whole box turns red. Bars, dials, heel gauges and graphs also draw the ranges. |
+| `minmax=on` | `value` | The lowest and highest value since the display started |
+| `minutes=5` | `value` | A small graph behind the number |
+| `vertical=on` | `bar` | Grows upwards, for tanks |
+
+About the new widgets:
+
+* **Paths**: `position`, `clock`, `compass`, `wind`, `heel` and `horizon` use the usual Signal K path when `path=` is left out (for example `navigation.position`). `battery` takes the battery itself, `path=electrical.batteries.house`, and `alert` a notification, `path=notifications.navigation.anchor`.
+* **`battery`** without zones turns amber at 40 % and red at 20 %.
+* **`select`** sends the chosen value with `put=` or `emit=`. It shows the state the server reports, not the last tap.
+* **Graphs, extremes and timers** are kept on the display's memory: they survive page changes and layout edits that keep the widget, but not a restart. Every graph has 120 points, whatever its length.
+* **Alerts only show** the notification. They make no sound and cannot silence it.
+* They need **firmware 0.5.0** (or player 0.5.0). Older displays skip widgets they don't know; the editor's Displays tab says so.
 
 **Units** convert the Signal K SI value for display:
 
@@ -121,7 +154,7 @@ Any widget becomes **active** when it has `events=`, an action, or `goto=`.
 | `click` | Tap and release. It isn't sent if the finger swiped. |
 | `long` | Held for the long-press time (1 s by default) |
 | `press` / `release` | Finger down / finger up. A release is always sent after a press, even if the finger slides away. |
-| `change` | A slider was released. The value is in Signal K SI units. |
+| `change` | A slider was released (the value is in Signal K SI units), or a choice of a `select` was tapped (its value). |
 
 Each event reaches the plugin as `{page, id, event, value}`. The plugin re-publishes
 it on **`displays.<id>.event`** (with the display id added), so Node-RED, other plugins or KIP can react to any
@@ -135,7 +168,7 @@ widget's action:
 | `toggle` | The value sent is the opposite of the current one (read from `state=`, or from `put`/`emit`) |
 | `value=X` | Sends this value (`true`, `false`, a number or a string). Without it, the event's value is sent, or `true`. |
 | `value.press=X value.release=Y` | A different value for each event. This also sets `events=`. |
-| `trigger=event` | Which event runs the action (default: `click`, or `change` for sliders) |
+| `trigger=event` | Which event runs the action (default: `click`, or `change` for sliders and selects) |
 | `goto=next\|prev\|<page id>` | Changes page on the display itself, so it reacts instantly |
 
 ## Commands to the display (Nextion style)
@@ -147,6 +180,7 @@ bsp.text="hi"          # text of a text or button widget
 dpt.visible=0          # hide or show a widget
 soc.color=port         # color, or bg=, as a slot name or #rrggbb
 soc.value=0.5          # value for a widget without a path (SI units)
+bsp.reset=1            # clears minmax and the graph, sets a timer back
 page wind              # page id, index, next or prev
 night on
 ```
@@ -168,10 +202,13 @@ See `signalk-plugin/examples/default.mdl`. It has four pages:
 * Nav
 * Boat: light switches with toggle, a horn with press/release, a battery bar, a dimmer slider, a bilge LED and a goto button
 
+`signalk-plugin/examples/instruments.mdl` shows every drawn widget: wind, compass, position, clock, heel, horizon, graph, batteries, selector, timer and alerts.
+
 `signalk-plugin/examples/boat-data.mdl` is a full-size one: 16 grid pages and 80 values from a real boat, made with the editor's **⚡ From Signal K** and edited by hand ([docs/examples.md §8](docs/examples.md#8-a-real-boats-data-made-with-from-signal-k)).
 
 ## Limits
 
 * 16 pages, 160 widgets (32 per page) and 128 different Signal K paths
-* Ids: 15 characters. Text: 31 characters. Labels: 15 characters.
+* 16 graphs (`graph`, or `value` with `minutes=`) and 16 `select` widgets
+* Ids: 15 characters. Text: 31 characters. Labels: 15 characters. `select` option labels and values: 15 characters each.
 * Large numbers use a digits-only font. A `value` widget that receives a string (for example `ON`) switches to a text font.

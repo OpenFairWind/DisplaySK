@@ -5,6 +5,8 @@
 #   screenshots.sh nm <player binary> <host:port> <out dir>     (Linux only)
 #       the Settings Wi-Fi flow of a Raspberry Pi player, NetworkManager played
 #       by test/fake-nmcli: network list, a wrong password, joined
+#   screenshots.sh instruments <player binary> <host:port> <out dir>
+#       the drawn widgets (instruments.sh; needs signalk-plugin/test-e2e/boat.js inst)
 # The server must run the displaysk-editor plugin (signalk-plugin/test-e2e/reset.sh
 # starts one). Needs Python with Pillow to write PNG. docs/reproducibility.md §3.8.
 set -eu
@@ -82,7 +84,11 @@ snap $WORK/player-wifi-joined.ppm
 quit
 EOF
   run pilite "$WORK/s" --network networkmanager ;;
-*) echo "mode: desktop or nm"; exit 2 ;;
+instruments)
+  sh "$HERE/instruments.sh" "$BIN" "$WORK/i" "$SERVER"
+  cp "$WORK/i/wind.ppm" "$WORK/player-instruments.ppm"
+  cp "$WORK/i/power_eco.ppm" "$WORK/player-instruments-power.ppm" ;;
+*) echo "mode: desktop, nm or instruments"; exit 2 ;;
 esac
 python3 - "$WORK" "$OUT" <<'EOF'
 import glob, os, sys

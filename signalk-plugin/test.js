@@ -123,8 +123,9 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   ]
   const sug = mdl.suggest(entries)
   const by = Object.fromEntries(sug.map(w => [w.path, w]))
-  assert.ok(!by['navigation.position'] && !by['navigation.datetime'] && !by['displays.mast.page'] && !by['notifications.mob'] && !by['design.length'] && !by['providers.nmea.deltaRate'])
+  assert.ok(!by['displays.mast.page'] && !by['notifications.mob'] && !by['design.length'] && !by['providers.nmea.deltaRate'])
   assert.strictEqual(sug.filter(w => w.path === 'navigation.speedOverGround').length, 1)
+  assert.deepStrictEqual([by['navigation.position'].type, by['navigation.datetime'].type], ['position', 'clock'], 'not numbers: widgets of their own')
   assert.deepStrictEqual(sug.slice(0, 2).map(w => w.path), ['navigation.speedOverGround', 'navigation.courseOverGroundTrue'], 'well-known paths first, in a fixed order')
   assert.deepStrictEqual([by['navigation.speedOverGround'].label, by['navigation.speedOverGround'].unit, by['navigation.speedOverGround'].dec], ['SOG', 'kn', 1])
   assert.strictEqual(by['environment.wind.angleApparent'].unit, 'angle')
@@ -144,15 +145,15 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   const c = mdl.compile(g.doc)
   assert.deepStrictEqual(c.layout.pages.map(p => p.id), ['nav', 'wind', 'depth', 'steering', 'batteries', 'tanks', 'engine', 'outside', 'elec'])
   assert.deepStrictEqual(c.layout.pages.map(p => p.title).slice(0, 2), ['Navigation', 'Wind'])
-  assert.strictEqual(g.pages, 9); assert.strictEqual(g.widgets, 14); assert.deepStrictEqual(g.skipped, [])
-  assert.deepStrictEqual(g.doc.pages.map(p => p.layout.size), ['1x2', '1x2', '1x1', '1x1', '1x2', '1x1', '1x2', '1x2', '1x1'], 'grid sized to the page')
+  assert.strictEqual(g.pages, 9); assert.strictEqual(g.widgets, 16); assert.deepStrictEqual(g.skipped, [])
+  assert.deepStrictEqual(g.doc.pages.map(p => p.layout.size), ['2x2', '1x2', '1x1', '1x1', '1x2', '1x1', '1x2', '1x2', '1x1'], 'grid sized to the page')
   const five = [1, 2, 3, 4, 5].map(i => ({ path: `electrical.batteries.b${i}.voltage`, units: 'V', kind: 'number' }))
   assert.deepStrictEqual(mdl.generate(five, { perPage: 8 }).doc.pages.map(p => p.layout.size), ['2x3'])
   assert.deepStrictEqual(mdl.generate(five, { perPage: 4 }).doc.pages.map(p => p.layout.size), ['2x3'], 'a single value left over joins the page before')
   const six = [1, 2, 3, 4, 5, 6].map(i => ({ path: `electrical.batteries.b${i}.voltage`, units: 'V', kind: 'number' }))
   assert.deepStrictEqual(mdl.generate(six, { perPage: 4 }).doc.pages.map(p => p.layout.size), ['2x2', '1x2'])
   assert.deepStrictEqual(mdl.generate(five, { perPage: 8, orientation: 'landscape' }).doc.pages.map(p => p.layout.size), ['3x2'])
-  assert.deepStrictEqual(c.layout.pages[0].widgets.map(w => [w.id, w.unit]), [['sog', 'kn'], ['cog', 'bearing']])
+  assert.deepStrictEqual(c.layout.pages[0].widgets.map(w => [w.id, w.unit]), [['sog', 'kn'], ['cog', 'bearing'], ['utc', undefined], ['pos', undefined]])
   assert.deepStrictEqual(c.warnings, [])
   // round trip through MDL text
   assert.deepStrictEqual(mdl.compile(mdl.print(g.doc)).layout, c.layout)
@@ -160,9 +161,9 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   const l = mdl.generate(entries, { orientation: 'landscape', style: 'stack', perPage: 1, groups: ['nav', 'wind'] })
   const lc = mdl.compile(l.doc).layout
   assert.deepStrictEqual([lc.w, lc.h], [1280, 720])
-  assert.deepStrictEqual(lc.pages.map(p => [p.id, p.title]), [['nav', 'Navigation'], ['nav2', 'Navigation 2'], ['wind', 'Wind'], ['wind2', 'Wind 2']])
+  assert.deepStrictEqual(lc.pages.map(p => [p.id, p.title]), [['nav', 'Navigation'], ['nav2', 'Navigation 2'], ['nav3', 'Navigation 3'], ['nav4', 'Navigation 4'], ['wind', 'Wind'], ['wind2', 'Wind 2']])
   const ls = mdl.generate(entries, { orientation: 'landscape', perPage: 6, groups: ['nav', 'wind', 'batteries'] }).doc.pages
-  assert.deepStrictEqual(ls.map(p => p.layout.size), ['2x1', '2x1', '2x1'])
+  assert.deepStrictEqual(ls.map(p => p.layout.size), ['2x2', '2x1', '2x1'])
   assert.deepStrictEqual(mdl.generate([{ path: 'navigation.headingTrue', units: 'rad', kind: 'null' }, { path: 'x.y', kind: 'null' }]).doc.pages[0].widgets.map(w => w.id), ['hdg'], 'null with a unit counts')
   // add pages to an existing layout: its pages and ids are kept, new ids do not clash
   const base = mdl.parse(EXAMPLE)
@@ -185,26 +186,89 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.strictEqual(mdl.generate(entries, { groups: [] }).pages, 0)
 }
 
+/* ----------------------------------------- drawn widgets, zones, graphs -- */
+{
+  const one = (line, extra = '') => mdl.compile(`display orientation=landscape\npage a "A"\n  layout stack\n  ${line}\n${extra}`).layout.pages[0].widgets[0]
+  const bad = (line, re) => assert.throws(() => one(line), re, line)
+  // the example with every new type: compiles without warnings, survives print and parse
+  const INST = fs.readFileSync(__dirname + '/examples/instruments.mdl', 'utf8')
+  const ic = mdl.compile(INST)
+  assert.deepStrictEqual(ic.warnings, [])
+  assert.deepStrictEqual(mdl.NEW_TYPES.types.filter(t => !ic.layout.pages.some(p => p.widgets.some(w => w.t === t))), [], 'every new type is in the example')
+  assert.deepStrictEqual(mdl.compile(mdl.print(mdl.parse(INST))).layout, ic.layout)
+  // paths: one scalar per entry, in the order widgets.c expects
+  assert.deepStrictEqual([one('position p').path, one('position p').p], ['navigation.position.latitude', ['navigation.position.longitude']])
+  assert.deepStrictEqual(one('compass c waypoint=x.y').p, ['', 'x.y'])
+  assert.deepStrictEqual([one('wind w aws=a.b heading=c.d').p, one('wind w').unit, one('wind w').tack], [['a.b', '', '', 'c.d'], 'kn', 40])
+  assert.deepStrictEqual([one('horizon h').path, one('horizon h').p], ['navigation.attitude.roll', ['navigation.attitude.pitch']])
+  assert.deepStrictEqual([one('battery b path=electrical.batteries.1 soc=x.soc').path, one('battery b path=electrical.batteries.1').p.length], ['x.soc', 4])
+  assert.deepStrictEqual([one('graph g path=a.b').mins, one('timer t').mins, one('heel h').max, one('clock c tz=-3.5').tz], [10, 5, 40, -210])
+  bad('graph g', /needs path/); bad('battery b', /needs path/); bad('alert a path=a.b', /notifications/); bad('horizon h path=navigation.attitude.roll', /pitch=/)
+  bad('timer t minutes=61', /range/); bad('timer t put=a.b', /timer/); bad('heel h max=2', /max/); bad('clock c format=roman', /format/); bad('clock c tz=20', /range/)
+  // zones
+  assert.deepStrictEqual(one('value v path=a.b zones="..3:alarm, 3..5.5:warn,-2..:nominal"').zones, [[null, 3, 'alarm'], [3, 5.5, 'warn'], [-2, null, 'nominal']])
+  bad('value v path=a.b zones=5..3:warn', /greater/); bad('value v path=a.b zones=..:warn', /FROM\.\.TO/); bad('value v path=a.b zones=1..2:red', /unknown/)
+  bad('value v path=a.b zones=1..2:warn,2..3:warn,3..4:warn,4..5:warn,5..6:warn', /max 4/); bad('led l path=a.b zones=1..2:warn', /zones/)
+  const z = one('value v path=a.b zones="..3:alarm,3..5:warn"').zones
+  assert.deepStrictEqual([-50, 3, 4, 6, NaN].map(v => mdl.zoneOf(z, v)), [3, 3, 2, 0, 0], 'same as test_layout.c')
+  assert.strictEqual(mdl.zonesFromMeta([{ upper: 3, state: 'alarm' }, { lower: 0, upper: 1, state: 'nominal' }, { lower: 283.15, upper: 293.15, state: 'alert' }, null, { state: 'warn' }, { lower: NaN, state: 'warn' }], 'C'), '..-270.15:alarm,10..20:warn')
+  assert.strictEqual(mdl.zonesFromMeta('junk'), '')
+  const gz = mdl.generate([{ path: 'environment.depth.belowTransducer', units: 'm', kind: 'number', zones: [{ upper: 2, state: 'alarm' }] }])
+  assert.strictEqual(gz.doc.pages[0].widgets[0].attrs.zones, '..2:alarm', 'zones from the server')
+  mdl.compile(gz.doc)
+  // select
+  const sel = 'select s path=a.b put=a.b options='
+  assert.deepStrictEqual([one(sel + '"Off:0,On,Eco mode:eco"').opts, one(sel + '"Off:0,On,Eco mode:eco"').vals, one(sel + '"A:0,B:1"').ev], [['Off', 'On', 'Eco mode'], ['0', 'On', 'eco'], ['change']])
+  bad('select s path=a.b', /options/); bad(sel + 'A:0', /2 to 6/); bad(sel + 'A,B,C,D,E,F,G', /2 to 6/); bad(sel + '"A label that is long:1,B"', /max 15/); bad(sel + 'A,B events=click', /change/)
+  const w = { vals: ['0', '1', 'eco', 'true'] }
+  assert.deepStrictEqual([undefined, 1, 'eco', false, 7, '1', {}].map(v => mdl.selectIndex(w, v)), [-1, 1, 2, 0, -1, 1, -1])
+  // limits: 16 graphs, 16 selects; paths of every kind count
+  const many = (n, f) => mdl.compile(`display orientation=landscape\npage a "A"\n  layout grid 6x5\n${Array.from({ length: n }, (_, i) => '  ' + f(i)).join('\n')}`)
+  many(16, i => `graph g${i} path=a.b${i}`)
+  assert.throws(() => many(17, i => i % 2 ? `graph g${i} path=a.b${i}` : `value g${i} path=a.b${i} minutes=5`), /max 16 graphs/)
+  assert.throws(() => many(17, i => `select g${i} path=a.b${i} options=A,B`), /max 16 select/)
+  assert.throws(() => many(26, i => `battery g${i} path=a.b${i}`), /128/)
+  // objects: what to subscribe to, members in and out
+  assert.deepStrictEqual(['navigation.position.latitude', 'notifications.a.b.message', 'electrical.switches.a.state', 'notifications.state', 'roll'].map(mdl.objectOf), ['navigation.position', 'notifications.a.b', null, null, null])
+  assert.deepStrictEqual(mdl.subscriptions(['a.b', 'navigation.position.latitude', 'navigation.position.longitude']), ['a.b', 'navigation.position.latitude', 'navigation.position', 'navigation.position.longitude'])
+  const vals = {}
+  mdl.storeValue(vals, 'notifications.a', { state: 'alarm', message: 'M', method: ['visual'] })
+  assert.deepStrictEqual([vals['notifications.a.state'], vals['notifications.a.message'], 'notifications.a.method' in vals], ['alarm', 'M', false])
+  mdl.storeValue(vals, 'notifications.a', null)
+  assert.strictEqual(vals['notifications.a.state'], null)
+  assert.deepStrictEqual(['normal', 'nominal', 'alert', 'warn', 'alarm', 'emergency', 'odd', undefined].map(mdl.alertLevel), [0, 0, 2, 2, 3, 3, -1, -1])
+  // texts: the same as test_layout.c
+  assert.deepStrictEqual([mdl.coord(40.853333, false), mdl.coord(-14.26812, true), mdl.coord(9.9999999, false), mdl.coord(91, false), mdl.coord(NaN, true)], ["40°51.200'N", "014°16.087'W", "10°00.000'N", '--', '--'])
+  assert.deepStrictEqual(mdl.clock('2026-12-31T23:30:05.123Z', 60, 'time'), { time: '00:30:05', date: '1 Jan 2027' })
+  assert.deepStrictEqual(mdl.clock('2028-03-01T00:10:00Z', -210, 'hm'), { time: '20:40', date: '29 Feb 2028' })
+  assert.deepStrictEqual([mdl.clock('2026-13-01T00:00:00Z', 0, 'hm'), mdl.clock('yesterday'), mdl.clock(null)], [null, null, null])
+}
+
 /* ------------------------------------------------ import from KIP / SKip -- */
 {
   const KIP = fs.readFileSync(__dirname + '/examples/kip-config.json', 'utf8')
   const info = mdl.kipInfo(KIP)
-  assert.deepStrictEqual(info, { source: 'KIP', version: 12, dashboards: [{ name: 'Sailing', widgets: 5 }, { name: 'Boat', widgets: 7 }, { name: 'Chart', widgets: 2 }] })
+  assert.deepStrictEqual(info, { source: 'KIP', version: 12, dashboards: [{ name: 'Sailing', widgets: 5 }, { name: 'Boat', widgets: 7 }, { name: 'Chart', widgets: 2 }, { name: 'Instruments', widgets: 7 }] })
   // free placement (default, landscape): KIP's 24 x 24 grid below the page indicator
   const r = mdl.importKip(KIP)
   const c = mdl.compile(r.doc)
   assert.deepStrictEqual(c.warnings, [])
   assert.deepStrictEqual([c.layout.w, c.layout.h], [1280, 720])
-  assert.deepStrictEqual(c.layout.pages.map(p => [p.id, p.title]), [['sailing', 'Sailing'], ['boat', 'Boat']])
-  assert.strictEqual(r.pages, 2); assert.strictEqual(r.widgets, 17)
-  assert.deepStrictEqual(r.skipped.map(s => [s.dashboard, s.reason]), [['Chart', 'a chart plotter has no DisplaySK widget'], ['Chart', 'a position has no DisplaySK widget']])
+  assert.deepStrictEqual(c.layout.pages.map(p => [p.id, p.title]), [['sailing', 'Sailing'], ['boat', 'Boat'], ['chart', 'Chart'], ['instruments', 'Instruments']])
+  assert.strictEqual(r.pages, 4); assert.strictEqual(r.widgets, 22)
+  assert.deepStrictEqual(r.skipped.map(s => [s.dashboard, s.reason]), [['Chart', 'a chart plotter has no DisplaySK widget']])
   assert.deepStrictEqual(r.notes, ['Boat: Air: unit "fahrenheit" shown as C'])
   const sail = Object.fromEntries(c.layout.pages[0].widgets.map(w => [w.id, w]))
   assert.deepStrictEqual(['t', 'path', 'unit', 'dec', 'x', 'y', 'w', 'h'].map(k => sail.sog[k]), ['value', 'navigation.speedOverGround', 'kn', 1, 4, 44, 312, 219], '"self." dropped, knots -> kn, box from x=0 y=0 w=6 h=8')
   assert.strictEqual(sail.stw.color, '#3298ff', 'KIP colour names')
-  // the wind steer widget: its four wind values in a 2 x 2 block of its box; the unset COG slot left out
-  assert.deepStrictEqual(['awa', 'aws', 'twa', 'tws'].map(id => [sail[id].unit, sail[id].x, sail[id].y]), [['angle', 644, 44], ['kn', 964, 44], ['angle', 644, 271], ['kn', 964, 271]])
-  assert.deepStrictEqual([sail.heading.t, sail.heading.unit, sail.heading.min, sail.heading.max, sail.heading.sweep, sail.heading.labels, sail.heading.major], ['dial', 'bearing', 0, 360, 360, false, 9], 'compass -> 360 dial, no numbers')
+  assert.deepStrictEqual([sail.wind.t, sail.wind.path, sail.wind.p, sail.wind.x], ['wind', 'environment.wind.angleApparent', ['environment.wind.speedApparent', 'environment.wind.angleTrueWater', 'environment.wind.speedTrue', 'navigation.headingTrue'], 644])
+  assert.deepStrictEqual([sail.heading.t, sail.heading.path], ['compass', 'navigation.headingTrue'])
+  assert.deepStrictEqual([c.layout.pages[2].widgets[0].t, c.layout.pages[2].widgets[0].path], ['position', 'navigation.position.latitude'])
+  const inst = Object.fromEntries(c.layout.pages[3].widgets.map(w => [w.id, w]))
+  assert.deepStrictEqual(Object.values(inst).map(w => w.t), ['horizon', 'heel', 'timer', 'graph', 'battery', 'clock', 'alert'])
+  assert.deepStrictEqual([inst.attitude.path, inst.attitude.p], ['navigation.attitude.roll', ['navigation.attitude.pitch']])
+  assert.deepStrictEqual([inst.start.mins, inst.wind2.mins, inst.wind2.unit, inst.utc.fmt, inst.house.path], [5, 10, 'kn', 'datetime', 'electrical.batteries.house.capacity.stateOfCharge'])
+  assert.deepStrictEqual([inst.bilge2.path, inst.bilge2.p], ['notifications.environment.inside.bilge.state', ['notifications.environment.inside.bilge.message']])
   const boat = Object.fromEntries(c.layout.pages[1].widgets.map(w => [w.id, w]))
   assert.deepStrictEqual(c.actions.nav_lights, { page: 'boat', put: 'electrical.switches.nav.state', emit: undefined, toggle: true, state: 'electrical.switches.nav.state', triggers: { click: undefined } }, 'switch -> toggle button')
   assert.deepStrictEqual(c.actions.horn.triggers, { press: true, release: false }, 'push button -> press/release')
@@ -222,7 +286,7 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   const gc = mdl.compile(g.doc).layout
   assert.deepStrictEqual([gc.w, gc.h, gc.pages.length, g.doc.pages[0].layout.size], [720, 1280, 1, '3x3'])
   assert.deepStrictEqual(g.skipped, [])
-  assert.strictEqual(mdl.compile(mdl.importKip(KIP, { placement: 'stack' }).doc).layout.pages[0].widgets.length, 8)
+  assert.strictEqual(mdl.compile(mdl.importKip(KIP, { placement: 'stack' }).doc).layout.pages[0].widgets.length, 5)
   // added to an existing layout: its pages kept, no id clashes, the doc given is not changed
   const base = mdl.parse(EXAMPLE)
   const before = mdl.compile(base).layout
@@ -393,7 +457,7 @@ function harness (opts, extra) {
     nightMode: 'day',
     layouts: [
       { id: 'sailing', name: 'Sailing', mdl: EXAMPLE },
-      { id: 'helm', name: 'Helm', mdl: 'page main "Main"\n  value sog label=SOG path=navigation.speedOverGround unit=kn\n  button lt "LIGHT" put=a.light toggle' }
+      { id: 'helm', name: 'Helm', mdl: 'page main "Main"\n  value sog label=SOG path=navigation.speedOverGround unit=kn\n  button lt "LIGHT" put=a.light toggle\n  select mode put=a.mode path=a.mode options="Off:0,Auto:auto,Yes:true"' }
     ],
     displays: [
       { id: 'mast', name: 'Mast', layout: 'sailing' },
@@ -424,6 +488,18 @@ function harness (opts, extra) {
   await h.put('displays.mast.event', { page: 'boat', id: 'dim', event: 'change', value: 0.4 })
   assert.deepStrictEqual(h.putSelf.pop(), ['electrical.switches.cabinDimmer.dimmingLevel', 0.4])
   assert.strictEqual((await h.put('displays.mast.event', 'junk')).statusCode, 400)
+  // a select sends the index of the option; its value is put and published
+  for (const [i, v] of [[0, 0], [1, 'auto'], [2, true]]) {
+    await h.put('displays.helm.event', { page: 'main', id: 'mode', event: 'change', value: i })
+    assert.deepStrictEqual(h.putSelf.pop(), ['a.mode', v])
+    assert.strictEqual(h.last('displays.helm.event').value, v)
+  }
+  const nput = h.putSelf.length
+  for (const v of [3, -1, 0.5, 'auto', undefined]) assert.match((await h.put('displays.helm.event', { page: 'main', id: 'mode', event: 'change', value: v })).message, /no option/)
+  assert.strictEqual(h.putSelf.length, nput)
+  // .reset: extremes, graph, timer
+  assert.strictEqual((await h.put('displays.helm.command', 'sog.reset=1')).statusCode, 200)
+  assert.deepStrictEqual(h.last('displays.helm.command').cmds, [{ id: 'sog', prop: 'reset', value: 1 }])
 
   // commands are per display
   assert.strictEqual((await h.put('displays.mast.command', 'sog.text="hi"; dpt.visible=0; soc.value=0.5; page wind; night on')).statusCode, 200)

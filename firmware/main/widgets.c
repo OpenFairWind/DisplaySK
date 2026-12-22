@@ -1,0 +1,891 @@
+/*
+ * Drawn widgets (widgets.h). Everything here is lines, arcs, triangles, rectangles
+ * and text drawn in LV_EVENT_DRAW_MAIN from wgt_t.d, a snapshot wgt_update() fills.
+ *
+ * Angles: LVGL's, in degrees, clockwise from 3 o'clock. "up" is -90.
+ */
+#include "widgets.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+LV_FONT_DECLARE(font_value_220);
+LV_FONT_DECLARE(font_value_160);
+LV_FONT_DECLARE(font_value_120);
+LV_FONT_DECLARE(font_value_80);
+
+#define NVAL     5
+#define RAD(a)   ((a) * 0.017453292519943295f)
+#define SKY_RGB  0x1C6FB8
+#define LAND_RGB 0x7A4A1E
+#define DEG      "\xC2\xB0"
+
+/* what is on screen; compared as bytes, so always filled from a zeroed struct */
+typedef struct {
+    bool ok[NVAL], has[NVAL];     /* value known; path set */
+    float v[NVAL];
+    int8_t side[NVAL];
+    uint8_t zone;
+    int8_t cur, level;
+    bool run;
+    char s[NVAL][32];
+    char msg[L_STR];
+    char label[L_LABEL];
+    uint32_t seq;                 /* graph: changes with every point */
+    float lo, hi;
+    uint32_t fg, dim, line, accent, port, stbd, warn, bg, panel, sky, land, on;   /* on: text on the accent color */
+} snap_t;
+
+struct wgt {
+    lv_obj_t *obj;
+    wgt_kind_t kind;
+    lwidget_t w;                  /* as built: geometry, range, zones */
+    lselect_t sel;
+    snap_t d;
+    int8_t hot;
+    uint16_t npts;
+    float *pts;                   /* graph points, oldest first */
+};
+
+typedef struct { lv_layer_t *layer; int x, y, w, h; } box_t;
+
+/* ------------------------------------------------------------- drawing -- */
+
+static lv_color_t rgb(uint32_t c) { return lv_color_hex(c); }
+
+static void line(const box_t *b, float x1, float y1, float x2, float y2, uint32_t c, int width, lv_opa_t opa)
+{
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.p1.x = lroundf(x1); d.p1.y = lroundf(y1);
+    d.p2.x = lroundf(x2); d.p2.y = lroundf(y2);
+    d.color = rgb(c);
+    d.width = width;
+    d.opa = opa;
+    d.round_start = d.round_end = width > 2;
+    lv_draw_line(b->layer, &d);
+}
+
+static void arc(const box_t *b, float cx, float cy, float r, float a0, float a1, uint32_t c, int width)
+{
+    if (r < 1 || a1 - a0 < 0.5f) return;
+    lv_draw_arc_dsc_t d;
+    lv_draw_arc_dsc_init(&d);
+    d.center.x = lroundf(cx); d.center.y = lroundf(cy);
+    d.radius = (uint16_t)r;
+    d.width = width;
+    d.color = rgb(c);
+    if (a1 - a0 >= 360) { d.start_angle = 0; d.end_angle = 360; }
+    else {
+        while (a0 < 0) { a0 += 360; a1 += 360; }
+        while (a0 >= 360) { a0 -= 360; a1 -= 360; }
+        d.start_angle = lroundf(a0);
+        d.end_angle = lroundf(a1);
+    }
+    lv_draw_arc(b->layer, &d);
+}
+
+static void tri(const box_t *b, float x1, float y1, float x2, float y2, float x3, float y3, uint32_t c)
+{
+    lv_draw_triangle_dsc_t d;
+    lv_draw_triangle_dsc_init(&d);
+    d.p[0].x = lroundf(x1); d.p[0].y = lroundf(y1);
+    d.p[1].x = lroundf(x2); d.p[1].y = lroundf(y2);
+    d.p[2].x = lroundf(x3); d.p[2].y = lroundf(y3);
+    d.color = rgb(c);
+    lv_draw_triangle(b->layer, &d);
+}
+
+static void rect(const box_t *b, float x, float y, float w, float h, uint32_t c, lv_opa_t opa, int radius, int border, uint32_t bc)
+{
+    if (w < 1 || h < 1) return;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = rgb(c);
+    d.bg_opa = opa;
+    d.radius = radius;
+    d.border_width = border;
+    d.border_color = rgb(bc);
+    lv_area_t a = { lroundf(x), lroundf(y), lroundf(x + w) - 1, lroundf(y + h) - 1 };
+    lv_draw_rect(b->layer, &d, &a);
+}
+
+/* a triangle on the ring of a dial: tip at radius rt, base at rb, half as wide as hw px */
+static void pointer(const box_t *b, float cx, float cy, float a, float rt, float rb, float hw, uint32_t c)
+{
+    float s = sinf(RAD(a)), k = cosf(RAD(a));
+    tri(b, cx + rt * k, cy + rt * s, cx + rb * k - hw * s, cy + rb * s + hw * k, cx + rb * k + hw * s, cy + rb * s - hw * k, c);
+}
+
+static int text_w(const char *t, const lv_font_t *f)
+{
+    lv_point_t p;
+    lv_text_get_size(&p, t, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return p.x;
+}
+
+/* al: 0 left, 1 centre, 2 right of x; y is the middle of the line */
+static void text(const box_t *b, const char *t, const lv_font_t *f, uint32_t c, float x, float y, int al)
+{
+    if (!t[0]) return;
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.text = t;
+    d.text_local = 1;
+    d.font = f;
+    d.color = rgb(c);
+    int w = text_w(t, f) + 2, h = lv_font_get_line_height(f);
+    int x0 = lroundf(al == 0 ? x : al == 1 ? x - w / 2.0f : x - w);
+    lv_area_t a = { x0, lroundf(y - h / 2.0f), x0 + w - 1, 0 };
+    a.y2 = a.y1 + h - 1;
+    lv_draw_label(b->layer, &d, &a);
+}
+
+static const lv_font_t *const k_text[] = { &lv_font_montserrat_48, &lv_font_montserrat_40, &lv_font_montserrat_28, &lv_font_montserrat_20 };
+static const lv_font_t *const k_num[] = { &font_value_220, &font_value_160, &font_value_120, &font_value_80 };
+
+static const lv_font_t *fit_text(const char *t, int w, int h)
+{
+    for (int i = 0; i < 3; i++) if (lv_font_get_line_height(k_text[i]) <= h && text_w(t, k_text[i]) <= w) return k_text[i];
+    return k_text[3];
+}
+
+/* the largest digit font that fits, or a text font when none does or t has other characters */
+static const lv_font_t *fit_num(const char *t, int w, int h)
+{
+    bool num = true;
+    for (const char *s = t; *s && num; s++) {
+        if ((uint8_t)s[0] == 0xC2 && (uint8_t)s[1] == 0xB0) s++;
+        else num = strchr("0123456789.-+ PS:'NEW", *s) != NULL;
+    }
+    for (int i = 0; num && i < 4; i++) if (lv_font_get_line_height(k_num[i]) <= h && text_w(t, k_num[i]) <= w) return k_num[i];
+    return fit_text(t, w, h);
+}
+
+static const lv_font_t *label_font(int h)
+{
+    return h >= 240 ? &lv_font_montserrat_40 : h >= 140 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+}
+
+static uint32_t side_color(const snap_t *d, int i, uint32_t def)
+{
+    if (!d->ok[i]) return d->line;
+    return d->side[i] < 0 ? d->port : d->side[i] > 0 ? d->stbd : def;
+}
+
+static uint32_t zone_color(const snap_t *d, uint8_t z, uint32_t def)
+{
+    return z == Z_ALARM ? d->port : z == Z_WARN ? d->warn : z == Z_NOMINAL ? d->stbd : def;
+}
+
+/* the widget's label, top left; returns the height it takes */
+static int head(const wgt_t *g, const box_t *b)
+{
+    if (!g->d.label[0]) return 0;
+    const lv_font_t *f = label_font(g->w.h);
+    int h = lv_font_get_line_height(f);
+    text(b, g->d.label, f, g->d.dim, b->x, b->y + h / 2.0f, 0);
+    return h;
+}
+
+/* ------------------------------------------------------------- widgets -- */
+
+static void draw_position(const wgt_t *g, const box_t *b)
+{
+    int hh = head(g, b), rh = (b->h - hh) / 2;
+    const snap_t *d = &g->d;
+    /* one size for both: the longitude is the longer */
+    const lv_font_t *f = fit_num(d->ok[1] ? d->s[1] : d->s[0], b->w, rh);
+    for (int i = 0; i < 2; i++) {
+        text(b, d->s[i], f, d->ok[i] ? d->fg : d->line, b->x + b->w / 2.0f, b->y + hh + rh * (i + 0.5f), 1);
+    }
+}
+
+static void draw_clock(const wgt_t *g, const box_t *b)
+{
+    int hh = head(g, b), h = b->h - hh;
+    const snap_t *d = &g->d;
+    uint32_t c = d->ok[0] ? d->fg : d->line;
+    float cx = b->x + b->w / 2.0f, y = b->y + hh;
+    if (g->w.clock_fmt == CF_DATE) { text(b, d->s[1], fit_text(d->s[1], b->w, h), c, cx, y + h / 2.0f, 1); return; }
+    int dh = 0;
+    if (g->w.clock_fmt == CF_DATETIME && d->ok[0]) {
+        const lv_font_t *f = fit_text(d->s[1], b->w, h / 3);
+        dh = lv_font_get_line_height(f);
+        text(b, d->s[1], f, d->dim, cx, b->y + b->h - dh / 2.0f, 1);
+    }
+    text(b, d->s[0], fit_num(d->s[0], b->w, h - dh), c, cx, y + (h - dh) / 2.0f, 1);
+}
+
+/* text inside a ring of radius r, at angle a: as far out as its size allows */
+static void ring_text(const box_t *b, const char *t, const lv_font_t *f, uint32_t c, float cx, float cy, float r, float a)
+{
+    float s = sinf(RAD(a)), k = cosf(RAD(a));
+    float rr = r - fabsf(k) * text_w(t, f) * 0.5f - fabsf(s) * lv_font_get_line_height(f) * 0.42f - 6;
+    text(b, t, f, c, cx + rr * k, cy + rr * s, 1);
+}
+
+/* a ring with a tick every 10 degrees; off turns it */
+static void ring(const box_t *b, const snap_t *d, float cx, float cy, float r, float off)
+{
+    arc(b, cx, cy, r, 0, 360, d->line, 4);
+    for (int a = 0; a < 360; a += 10) {
+        bool major = a % 30 == 0;
+        float t = RAD(a + off - 90), s = sinf(t), k = cosf(t), len = major ? r / 8 : r / 16;
+        line(b, cx + (r - 4) * k, cy + (r - 4) * s, cx + (r - 4 - len) * k, cy + (r - 4 - len) * s, major ? d->fg : d->dim, major ? 5 : 2, LV_OPA_COVER);
+    }
+}
+
+static void draw_compass(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    float r = (b->w < b->h ? b->w : b->h) / 2.0f, cx = b->x + b->w / 2.0f, cy = b->y + b->h / 2.0f;
+    float hdg = d->ok[0] ? d->v[0] : 0;
+    r -= 2;
+    if (d->label[0]) text(b, d->label, label_font(b->h / 2), d->dim, b->x, b->y + 16, 0);
+    ring(b, d, cx, cy, r, -hdg);
+    static const char *const card[12] = { "N", "30", "60", "E", "120", "150", "S", "210", "240", "W", "300", "330" };
+    const lv_font_t *fl = r >= 220 ? &lv_font_montserrat_40 : r >= 130 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+    for (int i = 0; i < 12; i++) {
+        bool cardinal = i % 3 == 0;
+        if (!cardinal && r < 130) continue;
+        ring_text(b, card[i], cardinal ? fl : (r >= 220 ? &lv_font_montserrat_28 : &lv_font_montserrat_20),
+             !d->ok[0] ? d->line : i == 0 ? d->port : cardinal ? d->fg : d->dim, cx, cy, r * 0.875f - 4, i * 30 - hdg - 90);
+    }
+    if (d->ok[0] && d->ok[1]) pointer(b, cx, cy, d->v[1] - hdg - 90, r * 0.97f, r * 0.82f, r * 0.07f, d->accent);
+    if (d->ok[0] && d->ok[2]) pointer(b, cx, cy, d->v[2] - hdg - 90, r * 0.97f, r * 0.82f, r * 0.07f, d->stbd);
+    pointer(b, cx, cy, -90, r * 0.84f, r, r * 0.08f, d->ok[0] ? d->fg : d->line);   /* the lubber line */
+    const lv_font_t *f = fit_num("000" DEG, (int)(r * 0.95f), (int)(r * 0.75f));
+    text(b, d->s[0], f, d->ok[0] ? d->fg : d->line, cx, cy, 1);
+}
+
+/* label over value in a corner of a round widget, in the room the circle leaves */
+static void corner(const wgt_t *g, const box_t *b, float cy, float r, int i, const char *label, bool right, bool bottom)
+{
+    const snap_t *d = &g->d;
+    if (!d->has[i]) return;
+    static const lv_font_t *const fs[] = { &lv_font_montserrat_48, &lv_font_montserrat_40, &lv_font_montserrat_28, &lv_font_montserrat_20 };
+    const lv_font_t *f = fs[3];
+    int lh = lv_font_get_line_height(fs[3]);
+    for (int k = 0; k < 4; k++) {
+        int hh = lh + lv_font_get_line_height(fs[k]);
+        float dy = bottom ? b->y + b->h - hh - cy : cy - (b->y + hh);
+        float room = b->w / 2.0f - (dy >= r ? 0 : dy <= 0 ? r : sqrtf(r * r - dy * dy));
+        if (text_w(d->s[i], fs[k]) + 6 <= room) { f = fs[k]; break; }
+    }
+    int vh = lv_font_get_line_height(f);
+    float x = right ? b->x + b->w : b->x, y = bottom ? b->y + b->h - lh - vh : b->y;
+    text(b, label, fs[3], d->dim, x, y + lh / 2.0f, right ? 2 : 0);
+    text(b, d->s[i], f, side_color(d, i, d->fg), x, y + lh + vh / 2.0f, right ? 2 : 0);
+}
+
+static void draw_wind(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    float r = (b->w < b->h ? b->w : b->h) / 2.0f - 2, cx = b->x + b->w / 2.0f, cy = b->y + b->h / 2.0f;
+    if (g->w.tack) {   /* close-hauled: +-20 degrees around the tacking angle */
+        float t0 = g->w.tack - 20 < 0 ? 0 : g->w.tack - 20, t1 = g->w.tack + 20;
+        arc(b, cx, cy, r, -90 - t1, -90 - t0, d->port, (int)(r / 9));
+        arc(b, cx, cy, r, -90 + t0, -90 + t1, d->stbd, (int)(r / 9));
+    }
+    ring(b, d, cx, cy, r, 0);
+    if (r >= 130) {
+        const lv_font_t *fl = r >= 220 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+        for (int a = 30; a < 360; a += 30) {
+            char t[12];
+            snprintf(t, sizeof t, "%d", a > 180 ? 360 - a : a);
+            ring_text(b, t, fl, d->dim, cx, cy, r * 0.875f - 4, a - 90);
+        }
+    }
+    const lv_font_t *fa = r >= 180 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+    /* true wind under apparent */
+    for (int k = 1; k >= 0; k--) {
+        int i = k ? 1 + PX_TWA : 0;
+        if (!d->ok[i]) continue;
+        float a = d->v[i] - 90, hw = r * (k ? 0.10f : 0.13f);
+        pointer(b, cx, cy, a, r * (k ? 0.64f : 0.55f), r * 0.98f, hw, k ? d->accent : d->fg);
+        if (r >= 100) text(b, k ? "T" : "A", fa, k ? d->on : d->bg, cx + r * 0.87f * cosf(RAD(a)), cy + r * 0.87f * sinf(RAD(a)), 1);
+    }
+    /* the middle: apparent wind speed, or the angle when there is no speed path */
+    int m = d->has[1 + PX_AWS] ? 1 + PX_AWS : 0;
+    const lv_font_t *f = fit_num(strlen(d->s[m]) < 4 ? "00.0" : d->s[m], (int)(r * 0.96f), (int)(r * 0.6f));
+    text(b, d->s[m], f, side_color(d, m, d->fg), cx, cy, 1);
+    char lab[24];
+    snprintf(lab, sizeof lab, m ? "AWS %s" : "AWA", unit_label((unit_t)g->w.unit));
+    text(b, lab, r >= 220 ? &lv_font_montserrat_28 : &lv_font_montserrat_20, d->dim, cx, cy + r * 0.32f, 1);
+    if (m) corner(g, b, cy, r, 0, "AWA", false, false);
+    corner(g, b, cy, r, 1 + PX_TWA, "TWA", true, false);
+    corner(g, b, cy, r, 1 + PX_TWS, "TWS", false, true);
+    corner(g, b, cy, r, 1 + PX_HDG, "HDG", true, true);
+}
+
+/* zones of the widget as arcs: a(v) = a0 + (v - lo) / (hi - lo) * sweep */
+static void zone_arcs(const wgt_t *g, const box_t *b, float cx, float cy, float r, int width, float lo, float hi, float a0, float sweep)
+{
+    for (int z = Z_NOMINAL; z <= Z_ALARM; z++) {   /* the most severe on top */
+        for (int i = 0; i < g->w.nzones; i++) {
+            if (g->w.zones[i].state != z) continue;
+            float f0 = (g->w.zones[i].lo - lo) / (hi - lo), f1 = (g->w.zones[i].hi - lo) / (hi - lo);
+            f0 = f0 > 0 ? f0 : 0; f1 = f1 < 1 ? f1 : 1;
+            if (f1 <= f0) continue;
+            float x = a0 + f0 * sweep, y = a0 + f1 * sweep;
+            arc(b, cx, cy, r, x < y ? x : y, x < y ? y : x, zone_color(&g->d, z, 0), width);
+        }
+    }
+}
+
+static void draw_heel(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    int hh = head(g, b);
+    float max = g->w.max, v = d->ok[0] ? d->v[0] : 0;
+    int fine = b->h >= 260 ? 54 : 0;   /* the +-5 degree level, for trimming */
+    float r = b->w / 1.8f, room = b->h - hh - fine - 10;
+    if (r > room) r = room;
+    float cx = b->x + b->w / 2.0f, cy = b->y + b->h - 4 - r - (room - r) / 2;
+    if (fine) {
+        float fw = b->w * 0.42f, fy = b->y + hh + 30 + (room - r) / 4, fx = v / 5;
+        rect(b, cx - fw, fy - 5, 2 * fw, 10, d->line, LV_OPA_COVER, 5, 0, 0);
+        for (int i = -5; i <= 5; i++) line(b, cx + i * fw / 5, fy - (i % 5 ? 9 : 16), cx + i * fw / 5, fy + (i % 5 ? 9 : 16), d->dim, i % 5 ? 2 : 4, LV_OPA_COVER);
+        fx = fx < -1 ? -1 : fx > 1 ? 1 : fx;
+        if (d->ok[0]) rect(b, cx + fx * fw - 13, fy - 13, 26, 26, side_color(d, 0, d->fg), LV_OPA_COVER, 13, 0, 0);
+    }
+    /* a clinometer: 0 at the bottom, starboard to the right, 60 degrees of arc each way */
+    int band = (int)(r / 14) + 4;
+    arc(b, cx, cy, r, 90, 150, d->port, band);
+    arc(b, cx, cy, r, 30, 90, d->stbd, band);
+    if (g->w.nzones) zone_arcs(g, b, cx, cy, r - band - 3, band, -max, max, 150, -120);
+    int step = max <= 15 ? 5 : max <= 50 ? 10 : 30;
+    const lv_font_t *fl = r >= 220 ? &lv_font_montserrat_28 : &lv_font_montserrat_20;
+    float in = r - band * (g->w.nzones ? 2 : 1) - 6;
+    for (int t = -(int)max / step * step; t <= max; t += step) {
+        float a = RAD(90 - t / max * 60), s = sinf(a), k = cosf(a);
+        line(b, cx + in * k, cy + in * s, cx + (in - r / 14) * k, cy + (in - r / 14) * s, d->fg, 4, LV_OPA_COVER);
+        char num[12];
+        snprintf(num, sizeof num, "%d", t < 0 ? -t : t);
+        float rr = in - r / 14 - lv_font_get_line_height(fl) * 0.6f;
+        text(b, num, fl, d->dim, cx + rr * k, cy + rr * s, 1);
+    }
+    if (d->ok[0]) {
+        float c = v < -max ? -max : v > max ? max : v;
+        pointer(b, cx, cy, 90 - c / max * 60, r, r * 0.74f, r * 0.055f, d->fg);
+    }
+    const lv_font_t *f = fit_num("00" DEG "S", (int)(r * 0.9f), (int)(r * 0.5f));
+    text(b, d->s[0], f, d->zone >= Z_WARN ? zone_color(d, d->zone, d->fg) : side_color(d, 0, d->fg), cx, cy + r * 0.3f, 1);
+}
+
+static void draw_horizon(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    float r = (b->w < b->h ? b->w : b->h) / 2.0f - 2, cx = b->x + b->w / 2.0f, cy = b->y + b->h / 2.0f;
+    bool ok = d->ok[0] || d->ok[1];
+    if (!ok) {
+        arc(b, cx, cy, r, 0, 360, d->line, 6);
+        text(b, "--", fit_num("--", (int)r, (int)r), d->line, cx, cy, 1);
+    } else {
+        /* the disc is sky; the land is the segment under a chord. Starboard down: the
+           horizon turns counter-clockwise. Bow up: it sinks. 30 degrees of pitch to the rim. */
+        float roll = d->ok[0] ? d->v[0] : 0, pitch = d->ok[1] ? d->v[1] : 0;
+        float px = r / 30, p = pitch * px, lim = r * 0.92f;
+        p = p > lim ? lim : p < -lim ? -lim : p;
+        float s = sinf(RAD(-roll)), k = cosf(RAD(-roll));      /* along the horizon: (k, s); down: (-s, k) */
+        float half = acosf(p / r) * 57.29578f;                 /* chord ends at 90 - roll -+ half */
+        float a0 = 90 - roll - half, a1 = 90 - roll + half;
+        arc(b, cx, cy, r, 0, 360, d->sky, (int)r + 1);
+        arc(b, cx, cy, r, a0, a1, d->land, (int)r + 1);
+        tri(b, cx, cy, cx + r * cosf(RAD(a0)), cy + r * sinf(RAD(a0)), cx + r * cosf(RAD(a1)), cy + r * sinf(RAD(a1)), p >= 0 ? d->sky : d->land);
+        float hx = cx - s * p, hy = cy + k * p, hl = sqrtf(r * r - p * p);
+        line(b, hx - k * hl, hy - s * hl, hx + k * hl, hy + s * hl, d->fg, 4, LV_OPA_COVER);
+        for (int t = -20; t <= 20; t += 5) {                   /* pitch ladder */
+            float q = p - t * px, l = r * (t % 10 ? 0.12f : 0.24f);
+            if (t == 0 || q * q + l * l > r * r * 0.6f) continue;
+            line(b, cx - s * q - k * l, cy + k * q - s * l, cx - s * q + k * l, cy + k * q + s * l, d->fg, 3, LV_OPA_COVER);
+        }
+        arc(b, cx, cy, r, 0, 360, d->line, 6);
+        for (int t = -60; t <= 60; t += 10) {                  /* heel scale, fixed to the boat */
+            float a = RAD(t - 90), l = t % 30 ? r * 0.06f : r * 0.11f;
+            line(b, cx + (r - 6) * cosf(a), cy + (r - 6) * sinf(a), cx + (r - 6 - l) * cosf(a), cy + (r - 6 - l) * sinf(a), d->fg, 3, LV_OPA_COVER);
+        }
+        pointer(b, cx, cy, -90 - roll, r * 0.88f, r * 0.76f, r * 0.05f, d->warn);
+        line(b, cx - r * 0.42f, cy, cx - r * 0.14f, cy, d->warn, 8, LV_OPA_COVER);   /* the boat */
+        line(b, cx + r * 0.14f, cy, cx + r * 0.42f, cy, d->warn, 8, LV_OPA_COVER);
+        rect(b, cx - 6, cy - 6, 12, 12, d->warn, LV_OPA_COVER, 6, 0, 0);
+    }
+    if (d->label[0]) text(b, d->label, label_font(b->h / 2), d->dim, b->x, b->y + 16, 0);
+    corner(g, b, cy, r, 0, "HEEL", false, true);
+    corner(g, b, cy, r, 1, "PITCH", true, true);
+}
+
+/* the points of a graph as a line in a box; breaks where there was no data or an angle wraps */
+static void plot(const wgt_t *g, const box_t *b, float x, float y, float w, float h, float lo, float hi, uint32_t c, int width)
+{
+    float px = 0, py = 0, pv = NAN;
+    bool wrap = g->w.unit == U_ANGLE || g->w.unit == U_BEARING;
+    for (int i = 0; i < g->npts; i++) {
+        float v = g->pts[i];
+        if (!isfinite(v)) { pv = NAN; continue; }
+        float f = (v - lo) / (hi - lo);
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        float nx = x + w * (L_HIST_N - g->npts + i) / (L_HIST_N - 1.0f), ny = y + h * (1 - f);
+        if (isfinite(pv) && !(wrap && fabsf(v - pv) > 180)) line(b, px, py, nx, ny, c, width, LV_OPA_COVER);
+        px = nx; py = ny; pv = v;
+    }
+}
+
+static void draw_graph(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    const lv_font_t *f = label_font(g->w.h), *fs = &lv_font_montserrat_20;
+    int hh = lv_font_get_line_height(f) + 6, fh = lv_font_get_line_height(fs);
+    char t[48];
+    const char *ul = unit_label((unit_t)g->w.unit);
+    snprintf(t, sizeof t, "%s%s%s", d->label, ul[0] && d->label[0] ? "  " : "", ul);
+    text(b, t, f, d->dim, b->x, b->y + hh / 2.0f - 3, 0);
+    text(b, d->s[0], f, d->zone >= Z_WARN ? zone_color(d, d->zone, d->fg) : side_color(d, 0, d->fg), b->x + b->w, b->y + hh / 2.0f - 3, 2);
+    char lo[32], hi[32];
+    snprintf(lo, sizeof lo, "%.*f", g->w.dec, (double)d->lo);
+    snprintf(hi, sizeof hi, "%.*f", g->w.dec, (double)d->hi);
+    int lw = text_w(lo, fs), lw2 = text_w(hi, fs), foot = b->h >= 180 ? fh + 4 : 0;
+    if (lw2 > lw) lw = lw2;
+    float x = b->x + lw + 12, y = b->y + hh + 4, w = b->x + b->w - x - 4, h = b->y + b->h - y - foot - 4;
+    if (w < 20 || h < 20) return;
+    for (int z = Z_NOMINAL; z <= Z_ALARM; z++) {
+        for (int i = 0; i < g->w.nzones; i++) {
+            if (g->w.zones[i].state != z) continue;
+            float a = (g->w.zones[i].lo - d->lo) / (d->hi - d->lo), e = (g->w.zones[i].hi - d->lo) / (d->hi - d->lo);
+            a = a > 0 ? a : 0; e = e < 1 ? e : 1;
+            if (e > a) rect(b, x, y + h * (1 - e), w, h * (e - a), zone_color(d, z, 0), LV_OPA_30, 0, 0, 0);
+        }
+    }
+    for (int i = 0; i <= 2; i++) line(b, x, y + h * i / 2, x + w, y + h * i / 2, d->line, 2, LV_OPA_COVER);
+    text(b, hi, fs, d->dim, x - 10, y + fh / 2.0f - 4, 2);
+    text(b, lo, fs, d->dim, x - 10, y + h - fh / 2.0f + 4, 2);
+    if (foot) {
+        snprintf(t, sizeof t, "-%g min", (double)g->w.mins);
+        text(b, t, fs, d->dim, x, b->y + b->h - fh / 2.0f, 0);
+        text(b, "now", fs, d->dim, x + w, b->y + b->h - fh / 2.0f, 2);
+    }
+    plot(g, b, x, y, w, h, d->lo, d->hi, d->accent, 4);
+}
+
+/* where button i is */
+static void button_box(const wgt_t *g, const box_t *b, int i, float *x, float *y, float *w, float *h)
+{
+    int n = wgt_buttons(g);
+    float gap = 10;
+    float top = b->y, hh = b->h;
+    bool column;
+    if (g->w.type == WT_TIMER) {
+        hh = b->h * 0.3f;
+        if (hh < 48) hh = 48;
+        if (hh > 110) hh = 110;
+        top = b->y + b->h - hh;
+        column = false;
+    } else {
+        int lh = g->d.label[0] ? lv_font_get_line_height(label_font(g->w.h)) + 6 : 0;
+        top += lh;
+        hh -= lh;
+        column = hh > b->w * 0.8f;
+        for (int k = 0; k < n && !column; k++) {   /* names too long side by side */
+            column = hh / n >= 34 && text_w(g->sel.opt[k], k_text[3]) + 12 > b->w / n;
+        }
+        if (column) gap = hh / n < 60 ? 4 : 10;
+    }
+    *w = column ? b->w : (b->w - gap * (n - 1)) / (float)n;
+    *h = column ? (hh - gap * (n - 1)) / n : hh;
+    *x = column ? b->x : b->x + i * (*w + gap);
+    *y = column ? top + i * (*h + gap) : top;
+}
+
+static void draw_buttons(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    static const char *const tm[TM_BUTTONS] = { "START", "SYNC", "RESET" };
+    int n = wgt_buttons(g);
+    float x, y, w, h;
+    const lv_font_t *f = k_text[1];
+    for (int i = 0; i < n; i++) {   /* one size for all of them */
+        const char *t = g->w.type == WT_TIMER ? tm[i] : g->sel.opt[i];
+        button_box(g, b, i, &x, &y, &w, &h);
+        const lv_font_t *k = fit_text(t, (int)w - 16, (int)h - 4 < lv_font_get_line_height(f) ? (int)h - 4 : lv_font_get_line_height(f));
+        if (lv_font_get_line_height(k) < lv_font_get_line_height(f)) f = k;
+    }
+    for (int i = 0; i < n; i++) {
+        bool on = i == d->cur, hot = i == g->hot;
+        const char *t = g->w.type == WT_TIMER ? (i == 0 && d->run ? "PAUSE" : tm[i]) : g->sel.opt[i];
+        button_box(g, b, i, &x, &y, &w, &h);
+        rect(b, x, y, w, h, on ? d->accent : d->panel, LV_OPA_COVER, 14, hot ? 8 : 3, hot ? d->stbd : on ? d->accent : d->line);
+        text(b, t, f, on ? d->on : d->fg, x + w / 2, y + h / 2, 1);
+    }
+}
+
+static void draw_select(const wgt_t *g, const box_t *b)
+{
+    head(g, b);
+    draw_buttons(g, b);
+}
+
+static void draw_timer(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    float x, y, w, h;
+    int hh = head(g, b);
+    button_box(g, b, 0, &x, &y, &w, &h);
+    int room = (int)(y - b->y) - hh;
+    text(b, d->s[0], fit_num(d->s[0], b->w, room), zone_color(d, d->zone, d->fg), b->x + b->w / 2.0f, b->y + hh + room / 2.0f, 1);
+    draw_buttons(g, b);
+}
+
+static void draw_battery(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    int hh = head(g, b), cells = 0;
+    for (int i = 1; i < NVAL; i++) cells += d->ok[i];
+    float h = b->h - hh - 6, y = b->y + hh + 6;
+    int fh = h >= 200 ? 52 : h >= 90 ? 36 : 0;
+    int rows = cells > 2 && b->w < 520 ? 2 : 1;
+    if (!cells || h - fh * rows < 40) rows = h - fh < 40 ? 0 : (cells > 0);
+    float bh = h - fh * rows, nub = b->w * 0.025f + 4, bw = b->w - nub;
+    if (bh > bw * 0.6f) bh = bw * 0.6f;
+    rect(b, b->x + bw - 2, y + bh * 0.3f, nub, bh * 0.4f, d->line, LV_OPA_COVER, 4, 0, 0);
+    rect(b, b->x, y, bw, bh, d->bg, LV_OPA_COVER, 14, 5, d->line);
+    float f = d->ok[0] ? d->v[0] / 100 : 0;
+    f = f < 0 ? 0 : f > 1 ? 1 : f;
+    rect(b, b->x + 9, y + 9, (bw - 18) * f, bh - 18, zone_color(d, d->zone, d->stbd), LV_OPA_COVER, 8, 0, 0);
+    /* the percentage in the background's color where the charge is behind it: at night all is red */
+    const lv_font_t *fp = fit_num(d->s[0], (int)bw - 40, (int)bh - 10);
+    lv_area_t clip = b->layer->_clip_area, part = clip;
+    int edge = lroundf(b->x + 9 + (bw - 18) * f);
+    if (part.x1 < edge) part.x1 = edge;
+    b->layer->_clip_area = part;
+    if (part.x1 <= part.x2) text(b, d->s[0], fp, d->ok[0] ? d->fg : d->line, b->x + bw / 2, y + bh / 2, 1);
+    part = clip;
+    if (part.x2 >= edge) part.x2 = edge - 1;
+    b->layer->_clip_area = part;
+    if (part.x1 <= part.x2) text(b, d->s[0], fp, d->bg, b->x + bw / 2, y + bh / 2, 1);
+    b->layer->_clip_area = clip;
+    if (!rows || !cells) return;
+    int per = (cells + rows - 1) / rows, k = 0;
+    float cw = b->w / (float)per;
+    int fi = fh >= 52 ? 1 : 2;   /* k_text[] */
+    for (int i = 1; i < NVAL; i++) while (d->ok[i] && fi < 3 && text_w(d->s[i], k_text[fi]) + 10 > cw) fi++;
+    for (int i = 1; i < NVAL && k < per * rows; i++) {
+        if (!d->ok[i]) continue;
+        text(b, d->s[i], k_text[fi], i == 1 + PX_AMP && d->v[i] > 0 ? d->stbd : d->fg, b->x + cw * (k % per + 0.5f), y + bh + fh * (k / per + 0.5f), 1);
+        k++;
+    }
+}
+
+static void draw_alert(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    bool bad = d->level >= Z_WARN;
+    uint32_t c = zone_color(d, bad ? d->level : Z_NONE, d->panel);
+    /* on the filled panel the text is the page's background: readable by day and by night */
+    uint32_t tc = bad ? d->bg : d->level < 0 ? d->line : d->stbd, lc = bad ? d->bg : d->dim;
+    if (bad || g->w.bg.slot == C_NONE) rect(b, b->x, b->y, b->w, b->h, c, LV_OPA_COVER, 14, bad ? 0 : 3, d->line);
+    const lv_font_t *fl = label_font(g->w.h);
+    int lh = d->label[0] ? lv_font_get_line_height(fl) : 0, pad = 12;
+    text(b, d->label, fl, lc, b->x + pad, b->y + pad + lh / 2.0f, 0);
+    int room = b->h - 2 * pad - lh, mh = d->msg[0] ? room / 2 : 0;
+    const lv_font_t *f = fit_text(d->s[0], b->w - 2 * pad, room - mh);
+    text(b, d->s[0], f, tc, b->x + b->w / 2.0f, b->y + pad + lh + (room - mh) / 2.0f, 1);
+    if (!mh) return;
+    /* the message wraps; smaller when it needs more lines than there is room for */
+    const lv_font_t *fm = k_text[3];
+    lv_point_t sz = { 0, 0 };
+    for (int i = 1; i < 4; i++) {
+        lv_text_get_size(&sz, d->msg, k_text[i], 0, 0, b->w - 2 * pad, LV_TEXT_FLAG_NONE);
+        fm = k_text[i];
+        if (sz.y <= mh) break;
+    }
+    lv_draw_label_dsc_t l;
+    lv_draw_label_dsc_init(&l);
+    l.text = d->msg;
+    l.text_local = 1;
+    l.font = fm;
+    l.color = rgb(bad ? d->bg : d->fg);
+    l.align = LV_TEXT_ALIGN_CENTER;
+    int y = b->y + b->h - pad - mh + (sz.y < mh ? (mh - sz.y) / 2 : 0);
+    lv_area_t a = { b->x + pad, y, b->x + b->w - pad - 1, y + sz.y - 1 };
+    lv_draw_label(b->layer, &l, &a);
+}
+
+static void draw_bar_zones(const wgt_t *g, const box_t *b)
+{
+    float lo = g->w.min, hi = g->w.max;
+    for (int z = Z_NOMINAL; z <= Z_ALARM; z++) {
+        for (int i = 0; i < g->w.nzones; i++) {
+            if (g->w.zones[i].state != z) continue;
+            float f0 = (g->w.zones[i].lo - lo) / (hi - lo), f1 = (g->w.zones[i].hi - lo) / (hi - lo);
+            f0 = f0 > 0 ? f0 : 0; f1 = f1 < 1 ? f1 : 1;
+            if (f1 <= f0) continue;
+            if (g->w.vert) rect(b, b->x, b->y + b->h * (1 - f1), b->w, b->h * (f1 - f0), zone_color(&g->d, z, 0), LV_OPA_COVER, 0, 0, 0);
+            else rect(b, b->x + b->w * f0, b->y, b->w * (f1 - f0), b->h, zone_color(&g->d, z, 0), LV_OPA_COVER, 0, 0, 0);
+        }
+    }
+}
+
+static box_t box_of(const wgt_t *g, lv_layer_t *layer)
+{
+    lv_area_t a;
+    lv_obj_get_coords(g->obj, &a);
+    return (box_t){ layer, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a) };
+}
+
+static void draw_cb(lv_event_t *e)
+{
+    const wgt_t *g = lv_event_get_user_data(e);
+    box_t b = box_of(g, lv_event_get_layer(e));
+    if (b.w < 6 || b.h < 6) return;
+    if (g->kind == WGT_SPARK) {
+        /* half accent, half background, but opaque: overlapping line ends would show as dots */
+        uint32_t c = ((g->d.accent >> 1) & 0x7F7F7F) + ((g->d.bg >> 1) & 0x7F7F7F);
+        if (g->npts > 1) plot(g, &b, b.x, b.y, b.w, b.h, g->d.lo, g->d.hi, c, 4);
+        return;
+    }
+    if (g->kind == WGT_BAR_ZONES) { draw_bar_zones(g, &b); return; }
+    if (g->kind == WGT_DIAL_ZONES) {
+        float r = (b.w < b.h ? b.w : b.h) / 2.0f;
+        zone_arcs(g, &b, b.x + b.w / 2.0f, b.y + b.h / 2.0f, r, (int)(r / 14) + 3, g->w.min, g->w.max, g->w.rot, g->w.sweep);
+        return;
+    }
+    if (b.w < 40 || b.h < 24) return;
+    switch (g->w.type) {
+    case WT_POSITION: draw_position(g, &b); break;
+    case WT_CLOCK:    draw_clock(g, &b); break;
+    case WT_COMPASS:  draw_compass(g, &b); break;
+    case WT_WIND:     draw_wind(g, &b); break;
+    case WT_HEEL:     draw_heel(g, &b); break;
+    case WT_HORIZON:  draw_horizon(g, &b); break;
+    case WT_GRAPH:    draw_graph(g, &b); break;
+    case WT_SELECT:   draw_select(g, &b); break;
+    case WT_TIMER:    draw_timer(g, &b); break;
+    case WT_BATTERY:  draw_battery(g, &b); break;
+    case WT_ALERT:    draw_alert(g, &b); break;
+    default: break;
+    }
+}
+
+static void delete_cb(lv_event_t *e)
+{
+    wgt_t *g = lv_event_get_user_data(e);
+    lv_free(g->pts);
+    lv_free(g);
+}
+
+/* ------------------------------------------------------------ snapshot -- */
+
+/* value i of the snapshot: number, text and side, in unit u */
+static void take(snap_t *d, int i, const layout_t *L, int path, int64_t now, unit_t u, int dec, float step)
+{
+    double si;
+    d->has[i] = path >= 0;
+    if (!layout_path_num(L, path, now, &si)) { strcpy(d->s[i], "--"); return; }
+    double v = unit_to_display(u, si);
+    if (!isfinite(v)) { strcpy(d->s[i], "--"); return; }
+    d->ok[i] = true;
+    d->v[i] = step > 0 ? roundf((float)v / step) * step : (float)v;   /* no redraw for less than this */
+    if (d->v[i] == 0) d->v[i] = 0;                                     /* no -0: compared as bytes */
+    d->side[i] = (int8_t)unit_format(u, dec, si, d->s[i], sizeof(d->s[i]));
+}
+
+static void add_suffix(char *s, size_t n, const char *suffix)
+{
+    size_t l = strlen(s);
+    if (strcmp(s, "--")) snprintf(s + l, n - l, "%s", suffix);
+}
+
+/* copy the points and choose the scale */
+static void take_graph(wgt_t *g, snap_t *d, const layout_t *L, const lwidget_t *w)
+{
+    if (w->hist < 0) return;
+    const lhist_t *h = &L->hist[w->hist];
+    d->seq = (uint32_t)h->next ^ ((uint32_t)h->head << 20) ^ h->n;
+    if (d->seq == g->d.seq && g->npts == h->n) { d->lo = g->d.lo; d->hi = g->d.hi; return; }
+    float lo = INFINITY, hi = -INFINITY;
+    g->npts = g->pts ? h->n : 0;
+    for (int i = 0; i < g->npts; i++) {
+        float v = g->pts[i] = layout_hist_at(h, i);
+        if (!isfinite(v)) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    if (w->type == WT_GRAPH && w->max > w->min) { d->lo = w->min; d->hi = w->max; return; }
+    if (lo > hi) { d->lo = 0; d->hi = 1; return; }
+    /* a flat line stays flat: never zoom in further than ten steps of the last decimal */
+    float least = 10 * powf(10, -(float)w->dec), pad = (hi - lo) * 0.08f, mid = (lo + hi) / 2;
+    if (hi - lo + 2 * pad < least) { lo = mid - least / 2; hi = mid + least / 2; }
+    else { lo -= pad; hi += pad; }
+    d->lo = lo;
+    d->hi = hi;
+}
+
+void wgt_update(wgt_t *g, const layout_t *L, const lwidget_t *w, int64_t now)
+{
+    if (!g) return;
+    static snap_t d;   /* LVGL task only */
+    memset(&d, 0, sizeof d);
+    d.cur = d.level = -1;
+    d.fg = layout_color(L, w->color, C_FG);
+    d.dim = layout_slot(L, C_DIM);
+    d.line = layout_slot(L, C_LINE);
+    d.accent = layout_color(L, g->kind == WGT_WIDGET && w->type != WT_GRAPH ? (lcolor_t){ 0 } : w->color, C_ACCENT);
+    d.port = layout_slot(L, C_PORT);
+    d.stbd = layout_slot(L, C_STBD);
+    d.bg = layout_slot(L, C_BG);
+    d.panel = layout_slot(L, C_PANEL);
+    d.warn = layout_color(L, (lcolor_t){ C_RGB, L_WARN_RGB }, C_ACCENT);
+    d.sky = layout_color(L, (lcolor_t){ C_RGB, SKY_RGB }, C_ACCENT);
+    d.land = layout_color(L, (lcolor_t){ C_RGB, LAND_RGB }, C_PANEL);
+    if (L->night_mode) d.sky = d.bg;       /* dark sky, dim land */
+    d.on = L->night_mode ? d.bg : layout_slot(L, C_FG);
+    snprintf(d.label, sizeof d.label, "%s", w->label);
+    if (w->type == WT_GRAPH) d.fg = layout_slot(L, C_FG);
+
+    if (g->kind == WGT_SPARK) take_graph(g, &d, L, w);
+    else if (g->kind == WGT_WIDGET) switch (w->type) {
+    case WT_POSITION: {
+        double lat, lon;
+        d.ok[0] = layout_path_num(L, w->path, now, &lat);
+        d.ok[1] = layout_path_num(L, w->extra[PX_LON], now, &lon);
+        layout_coord_text(d.ok[0] ? lat : NAN, false, d.s[0], sizeof d.s[0]);
+        layout_coord_text(d.ok[1] ? lon : NAN, true, d.s[1], sizeof d.s[1]);
+        for (int i = 0; i < 2; i++) if (d.s[i][0] == '-') d.ok[i] = false;
+        break;
+    }
+    case WT_CLOCK: {
+        const lpath_t *p = w->path >= 0 ? &L->paths[w->path] : NULL;
+        bool live = p && p->kind == V_STR && p->ts && (L->stale_s <= 0 || now - p->ts <= (int64_t)L->stale_s * 1000);
+        d.ok[0] = live && layout_clock_text(p->str, w->tz, (clockfmt_t)w->clock_fmt, d.s[0], sizeof d.s[0], d.s[1], sizeof d.s[1]);
+        if (!d.ok[0]) { strcpy(d.s[0], "--"); strcpy(d.s[1], "--"); }
+        break;
+    }
+    case WT_COMPASS:
+        take(&d, 0, L, w->path, now, U_BEARING, 0, 0.5f);
+        take(&d, 1, L, w->extra[PX_COG], now, U_BEARING, 0, 0.5f);
+        take(&d, 2, L, w->extra[PX_WPT], now, U_BEARING, 0, 0.5f);
+        break;
+    case WT_WIND:
+        take(&d, 0, L, w->path, now, U_ANGLE, 0, 0.5f);
+        take(&d, 1 + PX_AWS, L, w->extra[PX_AWS], now, (unit_t)w->unit, w->dec, 0);
+        take(&d, 1 + PX_TWA, L, w->extra[PX_TWA], now, U_ANGLE, 0, 0.5f);
+        take(&d, 1 + PX_TWS, L, w->extra[PX_TWS], now, (unit_t)w->unit, w->dec, 0);
+        take(&d, 1 + PX_HDG, L, w->extra[PX_HDG], now, U_BEARING, 0, 0.5f);
+        d.v[1 + PX_AWS] = d.v[1 + PX_TWS] = 0;   /* shown as text only */
+        break;
+    case WT_HEEL:
+        take(&d, 0, L, w->path, now, U_ANGLE, 0, 0.1f);
+        if (d.ok[0]) d.zone = layout_zone(w, d.v[0]);
+        break;
+    case WT_HORIZON:
+        take(&d, 0, L, w->path, now, U_ANGLE, 0, 0.2f);
+        take(&d, 1, L, w->extra[PX_PITCH], now, U_DEG, 0, 0.2f);
+        break;
+    case WT_GRAPH: {
+        take(&d, 0, L, w->path, now, (unit_t)w->unit, w->dec, 0);
+        if (d.ok[0]) d.zone = layout_zone(w, d.v[0]);
+        d.v[0] = 0;
+        take_graph(g, &d, L, w);
+        break;
+    }
+    case WT_SELECT:
+        d.cur = (int8_t)layout_select_index(L, w);
+        break;
+    case WT_TIMER: {
+        int64_t ms = layout_timer_ms(w, now);
+        layout_timer_text(ms, d.s[0], sizeof d.s[0]);
+        d.run = w->tm_run;
+        d.zone = ms <= 0 ? (w->tm_run ? Z_NOMINAL : Z_NONE) : !w->tm_run ? Z_NONE : ms <= 10000 ? Z_ALARM : ms <= 60000 ? Z_WARN : Z_NONE;
+        break;
+    }
+    case WT_BATTERY: {
+        double s;
+        take(&d, 0, L, w->path, now, U_PCT, 0, 0.5f);
+        add_suffix(d.s[0], sizeof d.s[0], "%");
+        if (d.ok[0]) d.zone = w->nzones ? layout_zone(w, d.v[0]) : d.v[0] <= 20 ? Z_ALARM : d.v[0] <= 40 ? Z_WARN : Z_NONE;
+        take(&d, 1 + PX_VOLT, L, w->extra[PX_VOLT], now, U_V, 1, 0.1f);
+        add_suffix(d.s[1 + PX_VOLT], sizeof d.s[0], " V");
+        take(&d, 1 + PX_AMP, L, w->extra[PX_AMP], now, U_A, 1, 0.1f);
+        add_suffix(d.s[1 + PX_AMP], sizeof d.s[0], " A");
+        take(&d, 1 + PX_TEMP, L, w->extra[PX_TEMP], now, U_C, 0, 1);
+        add_suffix(d.s[1 + PX_TEMP], sizeof d.s[0], " " DEG "C");
+        /* time left, only while it means something */
+        if (layout_path_num(L, w->extra[PX_LEFT], now, &s) && s > 0 && s < 100 * 3600) {
+            int m = (int)(s / 60);
+            d.ok[1 + PX_LEFT] = true;
+            snprintf(d.s[1 + PX_LEFT], sizeof d.s[0], "%d h %02d", m / 60, m % 60);
+        }
+        break;
+    }
+    case WT_ALERT: {
+        d.level = (int8_t)layout_alert_level(L, w->path);
+        const lpath_t *p = w->path >= 0 ? &L->paths[w->path] : NULL, *q = w->extra[PX_MSG] >= 0 ? &L->paths[w->extra[PX_MSG]] : NULL;
+        if (d.level >= Z_WARN) {
+            size_t i = 0;
+            for (; p->str[i] && i < sizeof d.s[0] - 1; i++) d.s[0][i] = p->str[i] >= 'a' && p->str[i] <= 'z' ? p->str[i] - 32 : p->str[i];
+            if (q && q->kind == V_STR) snprintf(d.msg, sizeof d.msg, "%s", q->str);
+        } else {
+            strcpy(d.s[0], d.level == Z_NONE ? "OK" : "--");
+        }
+        break;
+    }
+    default: break;
+    }
+    if (!memcmp(&d, &g->d, sizeof d)) return;
+    g->d = d;
+    lv_obj_invalidate(g->obj);
+}
+
+/* ------------------------------------------------------------- objects -- */
+
+wgt_t *wgt_create(lv_obj_t *parent, const lwidget_t *w, wgt_kind_t kind)
+{
+    wgt_t *g = lv_malloc_zeroed(sizeof(*g));
+    if (!g) return NULL;
+    g->kind = kind;
+    g->w = *w;
+    g->hot = -1;
+    if (w->hist >= 0) g->pts = lv_malloc_zeroed(sizeof(float) * L_HIST_N);   /* NULL: an empty graph */
+    g->obj = lv_obj_create(parent);
+    lv_obj_remove_style_all(g->obj);
+    lv_obj_set_size(g->obj, lv_pct(100), lv_pct(100));
+    lv_obj_set_scrollable(g->obj, false);
+    lv_obj_set_clickable(g->obj, false);
+    lv_obj_add_event_cb(g->obj, draw_cb, LV_EVENT_DRAW_MAIN, g);
+    lv_obj_add_event_cb(g->obj, delete_cb, LV_EVENT_DELETE, g);
+    return g;
+}
+
+void wgt_set_options(wgt_t *g, const lselect_t *s) { if (g) g->sel = *s; }
+
+lv_obj_t *wgt_obj(wgt_t *g) { return g ? g->obj : NULL; }
+
+int wgt_buttons(const wgt_t *g)
+{
+    return !g || g->kind != WGT_WIDGET ? 0 : g->w.type == WT_TIMER ? TM_BUTTONS : g->w.type == WT_SELECT ? g->sel.n : 0;
+}
+
+int wgt_hit(wgt_t *g, const lv_point_t *p)
+{
+    float x, y, w, h;
+    int n = wgt_buttons(g);
+    if (!n) return -1;
+    box_t b = box_of(g, NULL);
+    for (int i = 0; i < n; i++) {
+        button_box(g, &b, i, &x, &y, &w, &h);
+        if (p->x >= x && p->x < x + w && p->y >= y && p->y < y + h) return i;
+    }
+    return -1;
+}
+
+void wgt_set_hot(wgt_t *g, int button)
+{
+    if (!g || g->hot == button) return;
+    g->hot = (int8_t)button;
+    lv_obj_invalidate(g->obj);
+}
+
+int wgt_hot(const wgt_t *g) { return g ? g->hot : -1; }
+int wgt_current(const wgt_t *g) { return g && g->d.cur >= 0 ? g->d.cur : 0; }
