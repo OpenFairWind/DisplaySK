@@ -485,6 +485,8 @@ static void sets(const char *p, const char *v) { layout_set_path(g_layout, p, V_
 static void demo_drawn(const char *path)
 {
     static const struct { const char *end; double v; const char *s; } t[] = {
+        { "autopilot.state", 0, "auto" }, { "autopilot.target.headingMagnetic", 215 / 57.29577951308232, NULL },
+        { "autopilot.target.windAngleApparent", -35 / 57.29577951308232, NULL }, { "autopilot.target", 215 / 57.29577951308232, NULL },
         { "angleApparent", -34 / 57.29577951308232, NULL }, { "angleTrueWater", -52 / 57.29577951308232, NULL },
         { "wind.speedApparent", 9.4, NULL }, { "wind.speedTrue", 7.6, NULL },
         { "headingMagnetic", 212 / 57.29577951308232, NULL }, { "headingTrue", 212 / 57.29577951308232, NULL },
@@ -642,6 +644,125 @@ static int box_px(int wi, uint32_t c)   /* pixels of a color in a widget */
     return count_px(w->x + w->w / 2, w->y + w->h / 2, w->w, w->h, c);
 }
 
+/* the middle of button b of the autopilot (widgets.h: AP_*, the modes, the two tacks) */
+static void pilot_button(int wi, int b, int *x, int *y)
+{
+    const lwidget_t *w = &g_layout->wd[wi];
+    int modes = g_layout->sel[w->sel].n, cols = b < AP_STANDBY ? 4 : b < AP_MODES + modes ? modes + 1 : 2;
+    int col = b < AP_STANDBY ? b : b < AP_MODES + modes ? b - AP_STANDBY : b - AP_MODES - modes;
+    int up = b < AP_STANDBY ? 2 : b < AP_MODES + modes ? 0 : 1;            /* rows from the bottom */
+    *x = w->x + 14 + (w->w - 28) * (2 * col + 1) / (2 * cols);
+    *y = w->y + w->h - 14 - 48 - up * 107;                                  /* rows of 97, 10 between */
+}
+
+static void test_pilot_widget(void)
+{
+    enum { AUTO = AP_MODES, WIND, ROUTE, TACK_P, TACK_S };
+    int x, y;
+    g_layout->current = 5;
+    run(400);
+    int wi = widget_center("ap", &x, &y);
+#define PRESS(b) (pilot_button(wi, b, &x, &y), tap(x, y, 80))
+#define LAST(e) (nev == 1 && !strcmp(events[0], "pilot/ap/" e))
+    printf("autopilot: nothing known yet: STANDBY goes out at the first tap, corrections and tacks do nothing\n");
+    nev = 0;
+    PRESS(AP_P10); PRESS(AP_M1); PRESS(TACK_P); PRESS(TACK_P);
+    assert(nev == 0);
+    PRESS(AP_STANDBY);
+    assert(LAST("standby"));
+    printf("autopilot: a mode needs a second tap, on the same button and within 4 s\n");
+    sets("steering.autopilot.state", "standby");
+    setv("navigation.headingMagnetic", 3.7);
+    run(200);
+    nev = 0;
+    PRESS(AUTO);
+    assert(nev == 0 && box_px(wi, L_WARN_RGB) > 2000);        /* CONFIRM, amber */
+    save("pilot_confirm.ppm");
+    run(4200);
+    assert(box_px(wi, L_WARN_RGB) == 0);
+    PRESS(AUTO);                                                /* too late: this is a first tap again */
+    assert(nev == 0);
+    PRESS(WIND);                                                /* another button: neither */
+    assert(nev == 0);
+    PRESS(AUTO);
+    assert(nev == 0);
+    PRESS(AUTO);
+    assert(LAST("mode=0.000"));
+    nev = 0;
+    PRESS(AUTO);
+    assert(nev == 0);                                           /* sent once */
+    PRESS(AP_STANDBY);
+    assert(LAST("standby"));                                    /* and STANDBY takes the question away */
+    nev = 0;
+    PRESS(AUTO);
+    assert(nev == 0);
+    run(4200);
+    printf("autopilot: engaged: the mode is lit, each correction is one tap, a tack needs two\n");
+    uint32_t acc = layout_slot(g_layout, C_ACCENT);
+    pilot_button(wi, AUTO, &x, &y);
+    assert(!near(px(x, y + 40), acc));
+    sets("steering.autopilot.state", "auto");
+    setv("steering.autopilot.target.headingMagnetic", 3.7);
+    run(200);
+    assert(near(px(x, y + 40), acc));
+    static const struct { int b; const char *e; } step[] = { { AP_M10, "-10.000" }, { AP_M1, "-1.000" }, { AP_P1, "1.000" }, { AP_P10, "10.000" } };
+    for (int i = 0; i < 4; i++) {
+        char want[48];
+        nev = 0;
+        PRESS(step[i].b);
+        snprintf(want, sizeof want, "pilot/ap/adjust=%s", step[i].e);
+        assert(nev == 1 && !strcmp(events[0], want));
+    }
+    nev = 0;
+    PRESS(TACK_P); PRESS(TACK_S);
+    assert(nev == 0);
+    PRESS(TACK_S);
+    assert(LAST("tack=1.000"));
+    nev = 0;
+    PRESS(TACK_P);
+    sets("steering.autopilot.state", "standby");               /* let go meanwhile, by the wheel */
+    run(200);
+    PRESS(TACK_P);
+    assert(nev == 0);
+    printf("autopilot: a swipe that starts on a button presses nothing; a refusal is shown and goes\n");
+    sets("steering.autopilot.state", "wind");
+    setv("steering.autopilot.target.windAngleApparent", -0.6);
+    pilot_button(wi, AP_P10, &x, &y);
+    swipe(x, y, x + 500, y);
+    assert(nev == 0 && g_layout->current == 4);
+    g_layout->current = 5;
+    run(400);
+    assert(box_px(wi, L_WARN_RGB) == 0);
+    cJSON *t = cJSON_CreateString("The autopilot did not answer");
+    layout_command(g_layout, "ap", "text", t);
+    cJSON_Delete(t);
+    run(200);
+    assert(box_px(wi, L_WARN_RGB) > 200);
+    save("pilot_refused.ppm");
+    t = cJSON_CreateString("");
+    layout_command(g_layout, "ap", "text", t);
+    cJSON_Delete(t);
+    run(200);
+    assert(box_px(wi, L_WARN_RGB) == 0);
+    printf("autopilot: by keys: starts on STANDBY, arrows go by rows, a mode needs Enter twice\n");
+    nev = 0;
+    assert(ui_key(HK_ENTER) && framed_is_widget(wi));
+    ui_key(HK_ENTER); ui_key(HK_ENTER);
+    assert(LAST("standby"));
+    nev = 0;
+    ui_key(HK_RIGHT); ui_key(HK_ENTER);
+    assert(nev == 0);
+    ui_key(HK_ENTER);
+    assert(LAST("mode=0.000"));
+    nev = 0;
+    ui_key(HK_UP); ui_key(HK_UP); ui_key(HK_ENTER);            /* over the tacks, to -1 */
+    assert(LAST("adjust=-1.000"));
+    ui_key(HK_ESC); ui_key(HK_ESC);
+    assert(!framed());
+#undef PRESS
+#undef LAST
+}
+
 static void test_instruments(const char *fn)
 {
     int x, y, wi;
@@ -763,6 +884,8 @@ static void test_instruments(const char *fn)
     run(300);
     assert(box_px(wi, red) == 0);
 
+    test_pilot_widget();
+
     printf("instruments: absurd values and sizes: nothing breaks\n");
     static const double odd[] = { NAN, INFINITY, -INFINITY, 1e20, -1e20, 1e-30, 0, 12345678 };
     for (size_t k = 0; k < sizeof odd / sizeof odd[0]; k++) {
@@ -771,14 +894,14 @@ static void test_instruments(const char *fn)
     }
     for (int i = 0; i < g_layout->npaths; i++) sets(g_layout->paths[i].path, "a string where a number was expected, longer than the buffer it is copied into");
     for (int p = 0; p < g_layout->npages; p++) { g_layout->current = p; run(400); }
-    static const char *const types[] = { "position", "clock", "compass", "wind", "heel", "horizon", "graph", "select", "timer", "battery", "alert", "value", "bar", "dial" };
+    static const char *const types[] = { "position", "clock", "compass", "wind", "heel", "horizon", "graph", "select", "timer", "battery", "alert", "autopilot", "value", "bar", "dial" };
     static const int sizes[][2] = { { 1, 1 }, { 30, 700 }, { 700, 30 }, { 60, 60 }, { 120, 90 }, { 1280, 720 } };
     for (size_t k = 0; k < sizeof sizes / sizeof sizes[0]; k++) {
         static char json[16384];
         int o = snprintf(json, sizeof json, "{\"v\":2,\"w\":1280,\"h\":720,\"pages\":[{\"id\":\"odd\",\"widgets\":[");
         for (size_t i = 0; i < sizeof types / sizeof types[0]; i++) {
             o += snprintf(json + o, sizeof json - o, "%s{\"id\":\"o%d\",\"t\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"label\":\"LABEL\",\"path\":\"p.a\",\"p\":[\"p.b\",\"p.a\",\"p.b\",\"p.a\"],"
-                          "\"unit\":\"angle\",\"minmax\":true,\"vert\":true,\"mins\":1,\"tack\":40,\"min\":0,\"max\":1e-9,\"opts\":[\"One\",\"Two\",\"Three\",\"Four\",\"Five\",\"Six\"],\"vals\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"],"
+                          "\"unit\":\"angle\",\"minmax\":true,\"vert\":true,\"mins\":1,\"tack\":40,\"tacks\":true,\"text\":\"A message on the widget\",\"min\":0,\"max\":1e-9,\"opts\":[\"One\",\"Two\",\"Three\",\"Four\",\"Five\",\"Six\"],\"vals\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"],"
                           "\"zones\":[[null,-1,\"alarm\"],[1,null,\"alarm\"],[5,2,\"warn\"]]}", i ? "," : "", (int)i, types[i], (int)(i * 90), (int)(i * 30), sizes[k][0], sizes[k][1]);
         }
         snprintf(json + o, sizeof json - o, "]}]}");

@@ -1,7 +1,7 @@
 #pragma once
 /*
  * The drawn widgets: position, clock, compass, wind, heel, horizon, graph, select,
- * timer, battery and alert, and the parts the older widgets borrow (a graph behind a
+ * timer, battery, alert and autopilot, and the parts the older widgets borrow (a graph behind a
  * number, colored zones on dials and bars). Each is one LVGL object that draws itself
  * from a snapshot of its values, so it never reads g_layout while LVGL renders.
  *
@@ -36,5 +36,10 @@ int wgt_buttons(const wgt_t *g);
 int wgt_hit(wgt_t *g, const lv_point_t *p);
 void wgt_set_hot(wgt_t *g, int button);
 int wgt_hot(const wgt_t *g);
-/* The button the widget's state stands for: the selected option, or 0. */
+/* Where a button is on the screen. */
+void wgt_button_area(wgt_t *g, int button, lv_area_t *a);
+/* A button of an autopilot widget was pressed: true = send this event. False: it asks for a
+   second press first (a mode, a tack), or does nothing now (a correction with the pilot off). */
+bool wgt_pilot_press(wgt_t *g, int button, int64_t now, const char **event, int *value);
+/* The button the widget's state stands for: the selected option, STANDBY of an autopilot, or 0. */
 int wgt_current(const wgt_t *g);

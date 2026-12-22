@@ -87,7 +87,8 @@ EOF
 instruments)
   sh "$HERE/instruments.sh" "$BIN" "$WORK/i" "$SERVER"
   cp "$WORK/i/wind.ppm" "$WORK/player-instruments.ppm"
-  cp "$WORK/i/power_eco.ppm" "$WORK/player-instruments-power.ppm" ;;
+  cp "$WORK/i/power_eco.ppm" "$WORK/player-instruments-power.ppm"
+  cp "$WORK/i/pilot_refused.ppm" "$WORK/player-autopilot.ppm" ;;
 *) echo "mode: desktop, nm or instruments"; exit 2 ;;
 esac
 python3 - "$WORK" "$OUT" <<'EOF'

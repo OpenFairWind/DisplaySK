@@ -204,6 +204,28 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.deepStrictEqual([one('battery b path=electrical.batteries.1 soc=x.soc').path, one('battery b path=electrical.batteries.1').p.length], ['x.soc', 4])
   assert.deepStrictEqual([one('graph g path=a.b').mins, one('timer t').mins, one('heel h').max, one('clock c tz=-3.5').tz], [10, 5, 40, -210])
   bad('graph g', /needs path/); bad('battery b', /needs path/); bad('alert a path=a.b', /notifications/); bad('horizon h path=navigation.attitude.roll', /pitch=/)
+  // autopilot: fixed paths, its modes, no actions of its own
+  const ap = one('autopilot ap tacks=on')
+  assert.deepStrictEqual([ap.path, ap.p, ap.opts, ap.vals, ap.tacks, ap.ev], ['steering.autopilot.state',
+    ['steering.autopilot.target', 'steering.autopilot.target.headingMagnetic', 'steering.autopilot.target.windAngleApparent', 'steering.autopilot.mode', 'steering.autopilot.engaged', 'navigation.headingMagnetic'],
+    ['Auto', 'Wind'], ['auto', 'wind'], true, undefined])
+  assert.deepStrictEqual([one('autopilot ap').tacks, one('autopilot ap heading=a.b').p[5]], [undefined, 'a.b'])
+  bad('autopilot ap path=a.b', /steering\.autopilot/); bad('autopilot ap put=a.b', /own buttons/); bad('autopilot ap events=click', /own buttons/); bad('autopilot ap goto=next', /own buttons/)
+  bad('autopilot ap options="Off:standby,Auto:auto"', /STANDBY/); bad('autopilot ap options="A:a,B:b,C:c,D:d,E:e"', /max 4/)
+  assert.match(mdl.compile('page a "A"\n  layout free\n  autopilot ap x=0 y=0 w=300 h=300').warnings.join(), /hard to hit/)
+  const ps = vals => { const s = mdl.pilotState(ap, p => vals[p.replace('steering.autopilot.', '')]); return [s.name, s.engaged, s.opt, s.wind, s.num] }
+  assert.deepStrictEqual(ps({}), ['--', false, -1, false, undefined], 'same cases as test_layout.c')
+  assert.deepStrictEqual(ps({ state: 'auto', target: 1, 'target.headingMagnetic': 2 }), ['AUTO', true, 0, false, 2])
+  assert.deepStrictEqual(ps({ state: 'wind', target: 1 }), ['WIND', true, 1, true, 1])
+  assert.deepStrictEqual(ps({ state: 'standby', engaged: true, target: 1, 'navigation.headingMagnetic': 3 }), ['STANDBY', false, -1, false, 3])
+  assert.deepStrictEqual(ps({ state: 'enabled', mode: 'wind', engaged: true }), ['WIND', true, 1, true, undefined])
+  assert.deepStrictEqual(ps({ state: 'enabled', mode: 'gps' }), ['GPS', true, -1, false, undefined])
+  assert.deepStrictEqual(ps({ engaged: false }), ['STANDBY', false, -1, false, undefined])
+  // KIP's autopilot head becomes one
+  const kap = JSON.parse(fs.readFileSync(__dirname + '/examples/kip-config.json', 'utf8'))
+  const kc = kap.dashboards[0].configuration[0]
+  kc.selector = 'widget-autopilot'; kc.input.widgetProperties = { type: 'widget-autopilot', uuid: 'x', config: { displayName: 'Pilot' } }
+  assert.ok(mdl.compile(mdl.importKip(JSON.stringify(kap)).doc).layout.pages.some(p => p.widgets.some(w => w.t === 'autopilot' && w.label === 'Pilot')))
   bad('timer t minutes=61', /range/); bad('timer t put=a.b', /timer/); bad('heel h max=2', /max/); bad('clock c format=roman', /format/); bad('clock c tz=20', /range/)
   // zones
   assert.deepStrictEqual(one('value v path=a.b zones="..3:alarm, 3..5.5:warn,-2..:nominal"').zones, [[null, 3, 'alarm'], [3, 5.5, 'warn'], [-2, null, 'nominal']])
@@ -739,6 +761,69 @@ function harness (opts, extra) {
     const ho = harness({}, { dir: hs.dir })
     assert.ok(ho.routes['GET /splash/:hash'])
     ho.plugin.stop()
+  }
+
+  /* ------------------------------------------------------- autopilot -- */
+  {
+    const PM = 'page p "P"\n  autopilot ap options="Auto:auto,Wind:wind" tacks=on\n  autopilot plain\n'
+    const hp = harness({ layouts: [{ id: 'l', mdl: PM }], displays: [{ id: 'mast', layout: 'l' }] })
+    const press = (event, value, id = 'ap') => new Promise(resolve => hp.puts['displays.mast.event']('vessels.self', 'displays.mast.event', { page: 'p', id, event, value }, resolve))
+    const note = () => hp.last('displays.mast.command').cmds[0]
+    const set = (state, rest = {}) => { hp.self = {}; for (const [k, v] of Object.entries({ state, ...rest })) hp.self['steering.autopilot.' + k] = { value: v } }
+    // no v2 API: PUT the paths of @signalk/signalk-autopilot
+    set('auto')
+    for (const [e, v] of [['standby'], ['mode', 1], ['adjust', -10], ['tack', 1], ['tack', -1]]) assert.strictEqual((await press(e, v)).statusCode, 200, e)
+    assert.deepStrictEqual(hp.putSelf, [['steering.autopilot.state', 'standby'], ['steering.autopilot.state', 'wind'], ['steering.autopilot.actions.adjustHeading', -10],
+      ['steering.autopilot.actions.tack', 'starboard'], ['steering.autopilot.actions.tack', 'port']])
+    assert.strictEqual(hp.last('displays.mast.event').value, -1)
+    // nonsense never reaches the pilot
+    hp.putSelf.length = 0
+    for (const [e, v, id] of [['mode', 2], ['mode', -1], ['mode', 'wind'], ['mode', 0.5], ['adjust', 90], ['adjust', '10'], ['adjust', null], ['tack', 0], ['tack', 1, 'plain'], ['click'], ['constructor']]) assert.strictEqual((await press(e, v, id)).statusCode, 400, `${e} ${v}`)
+    // engaged is checked on the server too; standby always goes
+    for (const st of ['standby', undefined]) {
+      set(st)
+      assert.match((await press('adjust', 1)).message, /not engaged/)
+      assert.match((await press('tack', 1)).message, /not engaged/)
+    }
+    assert.deepStrictEqual(note(), { id: 'ap', prop: 'text', value: 'Autopilot is not engaged' })
+    assert.deepStrictEqual(hp.putSelf, [])
+    await press('standby')
+    assert.deepStrictEqual(hp.putSelf.pop(), ['steering.autopilot.state', 'standby'])
+    // refused, or nobody there
+    set('auto')
+    const put = hp.app.putSelfPath
+    hp.app.putSelfPath = (p, v, cb) => Promise.resolve({ state: 'COMPLETED', statusCode: 405, message: 'PUT not supported for ' + p })
+    assert.strictEqual((await press('mode', 0)).statusCode, 400)
+    assert.strictEqual(note().value, 'No autopilot on the server')
+    hp.app.putSelfPath = put
+    // the v2 API: the provider the server uses
+    const calls = []
+    const fn = name => async (...a) => { calls.push([name, ...a]) }
+    const info = { options: { states: [{ name: 'standby' }, { name: 'auto' }], modes: [] }, engaged: true }
+    const prov = { getData: async () => info, setState: fn('setState'), setMode: fn('setMode'), engage: fn('engage'), disengage: fn('disengage'), adjustTarget: fn('adjust'), tack: fn('tack') }
+    hp.app.autopilotApi = { autopilotProviders: new Map([['px', prov]]), defaultProviderId: 'px', defaultDeviceId: 'dev' }
+    hp.putSelf.length = 0
+    await press('mode', 0); await press('adjust', 10); await press('tack', -1); await press('standby')
+    assert.deepStrictEqual(calls.map(c => c[0]), ['setState', 'adjust', 'tack', 'disengage'])
+    assert.deepStrictEqual([calls[0].slice(1), calls[2].slice(1), calls[3].slice(1)], [['auto', 'dev'], ['port', 'dev'], ['dev']])
+    assert.ok(Math.abs(calls[1][1] - 10 * Math.PI / 180) < 1e-12)
+    for (const d of [-10, -1, 1, 10]) assert.strictEqual(Math.floor(d * Math.PI / 180 * 180 / Math.PI), d, 'signalk-autopilot rounds down')
+    assert.deepStrictEqual(hp.putSelf, [])
+    assert.match((await press('mode', 1)).message, /no mode wind/)
+    // a pilot with modes besides its states
+    Object.assign(info, { options: { states: [{ name: 'enabled' }, { name: 'disabled' }], modes: ['auto', 'wind'] }, engaged: false })
+    calls.length = 0
+    await press('mode', 1)
+    assert.deepStrictEqual(calls, [['setMode', 'wind', 'dev'], ['engage', 'dev']])
+    // standby: when the API fails, the PUT path is tried
+    prov.disengage = async () => { throw new Error('bus down') }
+    assert.strictEqual((await press('standby')).statusCode, 200)
+    assert.deepStrictEqual(hp.putSelf.pop(), ['steering.autopilot.state', 'standby'])
+    prov.tack = async () => { throw { message: 'Unsupported' } }   // eslint-disable-line no-throw-literal
+    await press('tack', 1)
+    assert.strictEqual(note().value, 'Unsupported')
+    hp.plugin.stop()
+    assert.strictEqual(note().value, '', 'the message does not stay when the plugin stops')
   }
 
   // a broken stored layout falls back to the example and reports the error

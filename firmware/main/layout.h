@@ -17,10 +17,10 @@
 #define L_LABEL        16
 #define L_PATH         96
 #define L_STR          64   /* string values: notification messages are longer than L_TEXT */
-#define L_MAX_EXTRA    4    /* further paths of a widget that shows several values ("p") */
+#define L_MAX_EXTRA    6    /* further paths of a widget that shows several values ("p") */
 #define L_MAX_ZONES    4
 #define L_MAX_OPTS     6
-#define L_MAX_SELECT   16   /* select widgets (more are skipped) */
+#define L_MAX_SELECT   16   /* select and autopilot widgets (more are skipped) */
 #define L_MAX_HIST     16   /* graphs: graph widgets, and values with "mins" */
 #define L_HIST_N       120  /* points per graph */
 
@@ -32,7 +32,8 @@ typedef enum {
 typedef enum {
     WT_VALUE, WT_TEXT, WT_BUTTON, WT_BAR, WT_DIAL, WT_SLIDER, WT_LED,
     /* drawn by widgets.c */
-    WT_POSITION, WT_CLOCK, WT_COMPASS, WT_WIND, WT_HEEL, WT_HORIZON, WT_GRAPH, WT_SELECT, WT_TIMER, WT_BATTERY, WT_ALERT
+    WT_POSITION, WT_CLOCK, WT_COMPASS, WT_WIND, WT_HEEL, WT_HORIZON, WT_GRAPH, WT_SELECT, WT_TIMER, WT_BATTERY, WT_ALERT,
+    WT_AUTOPILOT
 } wtype_t;
 
 /* What the entries of lwidget_t.extra[] are, by type (mdl.js expandPaths) */
@@ -42,11 +43,17 @@ enum { PX_AWS = 0, PX_TWA, PX_TWS, PX_HDG };          /* wind: path is the appar
 enum { PX_PITCH = 0 };                                /* horizon: path is the roll */
 enum { PX_VOLT = 0, PX_AMP, PX_TEMP, PX_LEFT };       /* battery: path is the state of charge */
 enum { PX_MSG = 0 };                                  /* alert: path is the state */
+enum { PX_TGT = 0, PX_TGT_HDG, PX_TGT_AWA, PX_MODE, PX_ENGAGED, PX_HEAD };   /* autopilot: path is the state */
 
 typedef enum { Z_NONE, Z_NOMINAL, Z_WARN, Z_ALARM } zstate_t;
 typedef struct { float lo, hi; uint8_t state; } lzone_t;   /* display units; -INFINITY / INFINITY = open */
 
 typedef enum { CF_TIME, CF_HM, CF_DATE, CF_DATETIME } clockfmt_t;
+/* The buttons of an autopilot widget: the four corrections, STANDBY, then the modes
+   (its options), then tack to port and to starboard when the layout asks for them. */
+enum { AP_M10, AP_M1, AP_P1, AP_P10, AP_STANDBY, AP_MODES };
+#define AP_CONFIRM_MS 4000   /* a mode or a tack needs a second tap within this time */
+
 typedef enum { TM_STARTSTOP, TM_SYNC, TM_RESET, TM_BUTTONS } timerbtn_t;
 
 enum { EV_CLICK = 1, EV_LONG = 2, EV_PRESS = 4, EV_RELEASE = 8, EV_CHANGE = 16 };
@@ -86,7 +93,7 @@ typedef struct {
     int16_t extra[L_MAX_EXTRA];   /* index in paths[] or -1; see PX_* */
     lzone_t zones[L_MAX_ZONES];
     uint8_t nzones, clock_fmt;
-    bool minmax, vert;
+    bool minmax, vert, tacks;     /* tacks: an autopilot with tack buttons */
     int16_t tz;                   /* minutes added to UTC */
     int16_t tack;                 /* degrees, 0 = no bands */
     float mins;                   /* graph length, timer start; 0 = none */
@@ -199,6 +206,19 @@ zstate_t layout_zone(const lwidget_t *w, double disp);
 int layout_alert_level(const layout_t *L, int path);
 /* Option a select widget's path selects, or -1 */
 int layout_select_index(const layout_t *L, const lwidget_t *w);
+
+/* What an autopilot widget shows. Its state is the last one heard: when it is older than the
+   stale time it is kept but no longer fresh (drawn dim), because some pilots send it only
+   when it changes. */
+typedef struct {
+    bool known, engaged, fresh;
+    int opt;             /* the option that is active, or -1 */
+    bool wind;           /* steering to a wind angle */
+    bool has_num, num_fresh;
+    double num;          /* rad: the target, or the heading when not engaged */
+    char name[L_TEXT];   /* AUTO, STANDBY, ... or -- */
+} lpilot_t;
+void layout_pilot(const layout_t *L, const lwidget_t *w, int64_t now, lpilot_t *out);
 
 /* Race timer: ms to the start (negative = since the start), and its three buttons */
 int64_t layout_timer_ms(const lwidget_t *w, int64_t now);

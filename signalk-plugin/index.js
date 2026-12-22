@@ -16,7 +16,8 @@
  *                              under it; null once it announced itself as <to>
  *   display -> server (PUT)
  *     displays.announce        {id, fw, w, h, touch, board, net, rssi, rename}   on connect + every minute
- *     displays.<id>.event      {page, id, event, value?}  touch events
+ *     displays.<id>.event      {page, id, event, value?}  touch events (an autopilot widget:
+ *                              standby, mode, adjust, tack: carried out by the plugin)
  *     displays.<id>.page       page index after a swipe / goto
  *   anyone -> server (PUT)
  *     displays.<id>.page | night | command
@@ -568,7 +569,9 @@ module.exports = function (app) {
     }
     seen(id)
     // a select sends which option was chosen (its index); its value is in the layout
-    const sel = compiledOf(id).layout.pages.flatMap(p => p.widgets).find(w => w.id === ev.id && w.t === 'select')
+    const widget = compiledOf(id).layout.pages.flatMap(p => p.widgets).find(w => w.id === ev.id)
+    if (widget && widget.t === 'autopilot') return handlePilot(id, widget, ev)
+    const sel = widget && widget.t === 'select' ? widget : null
     if (sel && ev.event === 'change') {
       if (!Number.isInteger(ev.value) || !(ev.value in sel.vals)) throw new Error(`${ev.id}: no option ${JSON.stringify(ev.value)}`)
       ev = Object.assign({}, ev, { value: mdl.literal(sel.vals[ev.value]) })
@@ -585,23 +588,115 @@ module.exports = function (app) {
     }
     if (a.emit) publish(a.emit, value)
     if (a.put) {
-      await new Promise(resolve => {
-        const done = reply => {
-          if (reply && reply.state === 'PENDING') return
-          if (reply && reply.statusCode && reply.statusCode >= 300) {
-            app.error(`PUT ${a.put}=${JSON.stringify(value)} failed: ${reply.message || reply.statusCode}`)
-          }
-          resolve()
-        }
-        try {
-          const r = app.putSelfPath(a.put, value, done)
-          if (r && r.state && r.state !== 'PENDING') done(r)
-          else if (r && typeof r.then === 'function') r.then(done, e => { app.error(`PUT ${a.put}: ${e.message}`); resolve() })
-        } catch (e) {
-          app.error(`PUT ${a.put} failed: ${e.message}`)
-          resolve()
-        }
-      })
+      const err = await putPath(a.put, value)
+      if (err) app.error(`PUT ${a.put}=${JSON.stringify(value)} failed: ${err}`)
+    }
+  }
+
+  // PUT a path of this vessel; resolves to null, or to why it failed
+  function putPath (p, value) {
+    return new Promise(resolve => {
+      const done = reply => {
+        if (reply && reply.state === 'PENDING') return
+        resolve(reply && reply.statusCode && reply.statusCode >= 300 ? String(reply.message || reply.statusCode) : null)
+      }
+      try {
+        const r = app.putSelfPath(p, value, done)
+        if (r && r.state && r.state !== 'PENDING') done(r)
+        else if (r && typeof r.then === 'function') r.then(done, e => resolve(e.message))
+      } catch (e) {
+        resolve(e.message)
+      }
+    })
+  }
+
+  /* -------------------------------------------------------- autopilot -- */
+
+  const PILOT = 'steering.autopilot'
+  const PILOT_STEPS = [-10, -1, 1, 10]
+  const PILOT_MS = 10000       // an autopilot that has not answered by then did not do it
+  const pilotNote = {}         // "display widget" -> timer that takes the message away
+
+  // The pilot registered with the server's autopilot API (v2), or null. The server gives
+  // plugins no function to command it, only to provide one, so this looks inside.
+  function pilotProvider () {
+    const api = app.autopilotApi
+    if (!api || !(api.autopilotProviders instanceof Map) || !api.defaultDeviceId) return null
+    const provider = api.autopilotProviders.get(api.defaultProviderId)
+    return provider ? { provider, device: api.defaultDeviceId } : null
+  }
+
+  async function pilotV2 ({ provider, device }, cmd, value) {
+    if (cmd === 'standby') return provider.disengage(device)
+    if (cmd === 'adjust') return provider.adjustTarget(value * Math.PI / 180, device)
+    if (cmd === 'tack') return provider.tack(value < 0 ? 'port' : 'starboard', device)
+    const info = await provider.getData(device)
+    const o = (info && info.options) || {}
+    const states = (o.states || []).map(s => s.name)
+    if (states.includes(value) || (!states.length && !(o.modes || []).length)) return provider.setState(value, device)
+    if (!(o.modes || []).includes(value)) throw new Error(`The pilot has no mode ${value}`)
+    await provider.setMode(value, device)          // pilots with states like enabled/disabled
+    if (!info.engaged) await provider.engage(device)
+  }
+
+  // the paths of @signalk/signalk-autopilot, also on servers without the v2 API
+  async function pilotV1 (cmd, value) {
+    const err = cmd === 'adjust' ? await putPath(PILOT + '.actions.adjustHeading', value)
+      : cmd === 'tack' ? await putPath(PILOT + '.actions.tack', value < 0 ? 'port' : 'starboard')
+        : await putPath(PILOT + '.state', cmd === 'standby' ? 'standby' : value)
+    if (err) throw new Error(/not supported|no .*handler/i.test(err) ? 'No autopilot on the server' : err)
+  }
+
+  function inTime (promise) {
+    let t
+    return Promise.race([promise, new Promise((resolve, reject) => { t = setTimeout(() => reject(new Error('The autopilot did not answer')), PILOT_MS) })]).finally(() => clearTimeout(t))
+  }
+
+  async function pilotCommand (cmd, value) {
+    const v2 = pilotProvider()
+    if (cmd !== 'standby') return inTime(v2 ? pilotV2(v2, cmd, value) : pilotV1(cmd, value))
+    // letting go of the helm: when one way fails, try the other
+    if (!v2) return inTime(pilotV1(cmd))
+    try { await inTime(pilotV2(v2, cmd)) } catch (e) {
+      app.error(`autopilot standby (v2 API): ${(e && e.message) || e}; trying PUT ${PILOT}.state`)
+      try { await inTime(pilotV1(cmd)) } catch (e2) { throw e }
+    }
+  }
+
+  // a line of text on the widget, for 6 seconds
+  function notePilot (id, wid, message) {
+    const key = `${id} ${wid}`
+    const show = text => publish(`displays.${id}.command`, { seq: Date.now(), cmds: [{ id: wid, prop: 'text', value: text }] })
+    clearTimeout(pilotNote[key])
+    delete pilotNote[key]
+    show([...message].slice(0, 31).join(''))
+    pilotNote[key] = setTimeout(() => { delete pilotNote[key]; show('') }, 6000)
+    if (pilotNote[key].unref) pilotNote[key].unref()
+  }
+
+  // A button of an autopilot widget. The display already asked for the second tap; what it
+  // sends is checked again here, against what the server knows now.
+  async function handlePilot (id, w, ev) {
+    let value
+    if (ev.event === 'mode') {
+      if (!Number.isInteger(ev.value) || !(ev.value in w.vals)) throw new Error(`${ev.id}: no mode ${JSON.stringify(ev.value)}`)
+      value = w.vals[ev.value]
+    } else if (ev.event === 'adjust') {
+      if (!PILOT_STEPS.includes(ev.value)) throw new Error(`${ev.id}: adjust must be ${PILOT_STEPS.join(', ')}`)
+      value = ev.value
+    } else if (ev.event === 'tack') {
+      if (!w.tacks || ![-1, 1].includes(ev.value)) throw new Error(`${ev.id}: no such tack`)
+      value = ev.value
+    } else if (ev.event !== 'standby') throw new Error(`${ev.id}: unknown event ${ev.event}`)
+    publish(`displays.${id}.event`, { display: id, page: ev.page, id: ev.id, event: ev.event, value, time: new Date().toISOString() })
+    try {
+      if ((ev.event === 'adjust' || ev.event === 'tack') && !mdl.pilotState(w, currentValue).engaged) throw new Error('Autopilot is not engaged')
+      await pilotCommand(ev.event, value)
+    } catch (e) {
+      const why = String((e && e.message) || e || 'refused')
+      app.error(`autopilot ${ev.event}${value === undefined ? '' : ' ' + value} from display ${id}: ${why}`)
+      notePilot(id, ev.id, why)
+      throw new Error(why)
     }
   }
 
@@ -851,6 +946,12 @@ module.exports = function (app) {
     timers = []
     unsubs.forEach(u => typeof u === 'function' && u())
     unsubs = []
+    for (const [key, t] of Object.entries(pilotNote)) {   // no message left on a display
+      const [id, wid] = key.split(' ')
+      clearTimeout(t)
+      delete pilotNote[key]
+      publish(`displays.${id}.command`, { seq: Date.now(), cmds: [{ id: wid, prop: 'text', value: '' }] })
+    }
   }
 
   // for tests

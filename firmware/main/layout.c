@@ -206,7 +206,7 @@ static const struct { const char *n; uint8_t t; } k_types[] = {
     {"dial", WT_DIAL}, {"slider", WT_SLIDER}, {"led", WT_LED},
     {"position", WT_POSITION}, {"clock", WT_CLOCK}, {"compass", WT_COMPASS}, {"wind", WT_WIND},
     {"heel", WT_HEEL}, {"horizon", WT_HORIZON}, {"graph", WT_GRAPH}, {"select", WT_SELECT},
-    {"timer", WT_TIMER}, {"battery", WT_BATTERY}, {"alert", WT_ALERT},
+    {"timer", WT_TIMER}, {"battery", WT_BATTERY}, {"alert", WT_ALERT}, {"autopilot", WT_AUTOPILOT},
 };
 
 static float finite_or(const cJSON *j, float def)
@@ -236,6 +236,7 @@ static bool parse_more(layout_t *L, lwidget_t *w, const cJSON *wj)
     }
     w->minmax = jbool(wj, "minmax", false);
     w->vert = jbool(wj, "vert", false);
+    w->tacks = jbool(wj, "tacks", false);
     const char *f = jstr(wj, "fmt");
     w->clock_fmt = !f ? CF_TIME : !strcmp(f, "hm") ? CF_HM : !strcmp(f, "date") ? CF_DATE : !strcmp(f, "datetime") ? CF_DATETIME : CF_TIME;
     double tz = jnum(wj, "tz", 0);
@@ -255,7 +256,7 @@ static bool parse_more(layout_t *L, lwidget_t *w, const cJSON *wj)
             w->hist = L->nhist++;
         }
     }
-    if (w->type == WT_SELECT) {
+    if (w->type == WT_SELECT || w->type == WT_AUTOPILOT) {
         if (L->nsel >= L_MAX_SELECT) return false;
         lselect_t *s = &L->sel[L->nsel];
         memset(s, 0, sizeof(*s));
@@ -466,11 +467,14 @@ int layout_set_json(layout_t *L, const char *path, const cJSON *val, int64_t now
             if (cJSON_IsNull(m)) layout_set_path(L, p, V_NONE, 0, NULL, now);
             else n += set_scalar(L, p, m, now);
         }
-    } else if (cJSON_IsNull(val)) {
+    } else if (cJSON_IsNull(val)) {   /* no value any more: an object's members */
+        /* A plain path keeps its last number until it is stale: one source may send null while
+         * another sends the value. The autopilot's own paths are cleared at once: no target in standby. */
+        bool pilot = !strncmp(path, "steering.autopilot.", 19);
         size_t len = strlen(path);
         for (int i = 0; i < L->npaths; i++) {
             lpath_t *p = &L->paths[i];
-            if (object_len(p->path) == len && !strncmp(p->path, path, len)) { p->kind = V_NONE; p->num = 0; p->str[0] = 0; p->ts = now ? now : 1; }
+            if ((pilot && !strcmp(p->path, path)) || (object_len(p->path) == len && !strncmp(p->path, path, len))) { p->kind = V_NONE; p->num = 0; p->str[0] = 0; p->ts = now ? now : 1; }
         }
     } else {
         n = set_scalar(L, path, val, now);
@@ -656,6 +660,63 @@ int layout_select_index(const layout_t *L, const lwidget_t *w)
         }
     }
     return -1;
+}
+
+/* --------------------------------------------------------- autopilot -- */
+
+static const lpath_t *str_path(const layout_t *L, int i)
+{
+    return i >= 0 && L->paths[i].ts && L->paths[i].kind == V_STR && L->paths[i].str[0] ? &L->paths[i] : NULL;
+}
+
+static bool pilot_off(const char *s)
+{
+    static const char *const off[] = { "standby", "off", "disabled", "disengaged" };
+    for (size_t i = 0; i < sizeof(off) / sizeof(off[0]); i++) if (!strcmp(s, off[i])) return true;
+    return false;
+}
+
+void layout_pilot(const layout_t *L, const lwidget_t *w, int64_t now, lpilot_t *o)
+{
+    memset(o, 0, sizeof(*o));
+    o->opt = -1;
+    strcpy(o->name, "--");
+    const lpath_t *st = str_path(L, w->path), *md = str_path(L, w->extra[PX_MODE]);
+    int e = w->extra[PX_ENGAGED];
+    const lpath_t *en = e >= 0 && L->paths[e].ts && L->paths[e].kind == V_BOOL ? &L->paths[e] : NULL;
+    const char *mode = NULL;
+    if (st || en) {
+        o->known = true;
+        /* the state first: "engaged" may be an old value from another source */
+        o->engaged = st && pilot_off(st->str) ? false : en ? en->num != 0 : true;
+        o->fresh = fresh(L, st ? st : en, now);
+        if (!o->engaged) strcpy(o->name, "STANDBY");
+        else {
+            /* some pilots name the mode in "state", others say "enabled" there and use "mode" */
+            const lpath_t *c[2] = { st, md };
+            for (int k = 0; k < 2 && o->opt < 0 && w->sel >= 0; k++) {
+                const lselect_t *s = &L->sel[w->sel];
+                for (int i = 0; c[k] && i < s->n && o->opt < 0; i++) if (!strcmp(s->val[i], c[k]->str)) { o->opt = i; mode = c[k]->str; }
+            }
+            if (!mode) mode = md ? md->str : st ? st->str : "engaged";
+            const char *n = o->opt >= 0 ? L->sel[w->sel].opt[o->opt] : mode;
+            size_t i = 0;
+            for (; n[i] && i < sizeof(o->name) - 1; i++) o->name[i] = n[i] >= 'a' && n[i] <= 'z' ? n[i] - 32 : n[i];
+            o->name[i] = 0;
+            o->wind = strstr(mode, "wind") || strstr(mode, "Wind");
+        }
+    }
+    int num = w->extra[PX_HEAD];
+    if (o->engaged) {
+        int a = o->wind ? w->extra[PX_TGT_AWA] : w->extra[PX_TGT_HDG], b = w->extra[PX_TGT];
+        double v;
+        num = layout_path_num(L, a, now, &v) ? a : layout_path_num(L, b, now, &v) ? b
+            : a >= 0 && L->paths[a].ts && L->paths[a].kind == V_NUM ? a : b;
+    }
+    if (num < 0 || !L->paths[num].ts || L->paths[num].kind != V_NUM || !isfinite(L->paths[num].num)) return;
+    o->num_fresh = fresh(L, &L->paths[num], now);
+    o->has_num = o->engaged || o->num_fresh;   /* an old heading is no heading */
+    o->num = L->paths[num].num;
 }
 
 /* ---------------------------------------------------------- race timer -- */

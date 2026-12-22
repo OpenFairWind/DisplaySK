@@ -1,9 +1,10 @@
 #!/bin/sh
 # The drawn widgets on a built player, headless, against a TEST Signal K server with the
-# plugin and signalk-plugin/test-e2e/boat.js running for the display id "inst":
+# plugin and signalk-plugin/test-e2e/boat.js (and fake-pilot, installed by reset.sh) running for the display id "inst":
 #   instruments.sh <player binary> <out dir> <host:port>
-# Goes through the five pages, taps Eco on the CHARGER select (boat.js is the charger: the
-# mode must change on the server), starts the timer, and checks what the player logged.
+# Goes through the six pages, taps Eco on the CHARGER select (boat.js is the charger: the
+# mode must change on the server), starts the timer, engages the pretend autopilot (AUTO needs two
+# taps), corrects it, is refused a tack in auto mode, and checks what the player logged.
 # Restart boat.js between runs: it starts with the charger on. Snapshots (.ppm) of every page are left in <out dir>.
 set -u
 BIN=$1; OUT=$2; SERVER=$3
@@ -33,6 +34,26 @@ wait 1200
 tap 128 631
 wait 2500
 snap $OUT/start.ppm
+key 19
+wait 1200
+tap 127 637
+wait 1500
+tap 713 422
+wait 500
+tap 322 637
+wait 700
+snap $OUT/pilot_confirm.ppm
+tap 322 637
+wait 1500
+snap $OUT/pilot_auto.ppm
+tap 713 422
+wait 1500
+snap $OUT/pilot_plus10.ppm
+tap 615 530
+wait 500
+tap 615 530
+wait 1500
+snap $OUT/pilot_refused.ppm
 quit
 EOF
 SDL_VIDEODRIVER=dummy ${RUN:-} "$BIN" --backend sdl --server "$SERVER" --id inst --data-dir "$OUT/data" \
@@ -47,11 +68,15 @@ done
 wait $PID; RC=$?
 fail() { echo "FAIL: $1"; tail -30 "$LOG"; exit 1; }
 [ $RC -eq 0 ] || fail "exit code $RC"
-grep -q 'new layout: 5 pages, 18 widgets' "$LOG" || fail "the instruments layout did not arrive (is boat.js running for \"inst\"?)"
-grep -qiE 'refused|assert|Sanitizer' "$LOG" && fail "errors in the log"
-for p in wind nav trim power power_eco start; do [ -s "$OUT/$p.ppm" ] || fail "no snapshot $p"; done
+grep -q 'new layout: 6 pages, 21 widgets' "$LOG" || fail "the instruments layout did not arrive (is boat.js running for \"inst\"?)"
+[ "$(grep -c 'PUT refused' "$LOG")" = 1 ] && grep -q 'PUT refused.*wind mode only' "$LOG" || fail "the tack in auto mode, and only that, must be refused"
+grep -qiE 'assert|Sanitizer' "$LOG" && fail "errors in the log"
+for p in wind nav trim power power_eco start pilot_confirm pilot_auto pilot_plus10 pilot_refused; do [ -s "$OUT/$p.ppm" ] || fail "no snapshot $p"; done
 MODE=$(curl -s "$API/electrical/chargers/main/mode/value")
 [ "$MODE" = '"eco"' ] || fail "the tap on CHARGER did not set eco: $MODE"
 cmp -s "$OUT/power.ppm" "$OUT/power_eco.ppm" && fail "the select did not change"
+STATE=$(curl -s "$API/steering/autopilot/state/value")
+[ "$STATE" = '"auto"' ] || fail "two taps on Auto did not engage the autopilot: $STATE"
+cmp -s "$OUT/pilot_auto.ppm" "$OUT/pilot_plus10.ppm" && fail "+10 did not change the target"
 grep 'new layout' "$LOG"
 echo "instruments OK"

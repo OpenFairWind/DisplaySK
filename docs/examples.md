@@ -102,7 +102,8 @@ page wind "Wind"
 ![The drawn widgets, day palette](display-instruments.png)
 
 *Wind; compass, position, clock and depth; heel and horizon; batteries, tanks with zones, bus
-voltage and a charger selector; start timer and two notifications. Pages in
+voltage and a charger selector; start timer and two notifications; autopilot, compass and
+rudder. Pages in
 [`pages/instruments/`](pages/instruments/).*
 
 ![The drawn widgets, night palette](display-instruments-night.png)
@@ -110,6 +111,16 @@ voltage and a charger selector; start timer and two notifications. Pages in
 ![The Power page in the editor, with a tank in its alarm zone](screenshots/editor-instruments-power.png)
 
 *The same widgets in the editor's preview: a fuel tank in its alarm zone fills its box.*
+
+![The autopilot widget in the editor](screenshots/editor-autopilot.png)
+
+*The Autopilot page in the editor, with the test server's pretend autopilot in standby: the
+corrections and the tacks are dim until it is engaged ([how it works](../MDL.md#autopilot)).*
+
+<img src="players/player-autopilot.png" width="480" alt="The Autopilot page on a player: a tack refused">
+
+*The same page on a player, engaged in Auto. The pretend autopilot refused a tack, and the
+display says why.*
 
 ## 3. Building a page in the editor
 
@@ -216,7 +227,8 @@ that PUTs its path.*
 | Race timer | `timer` |
 | BMS | a `battery` for each battery chosen |
 | Zones state panel | an `alert` for each path |
-| Autopilot, Freeboard-SK, AIS radar, chargers, inverters, AC, anchor alarms, other race widgets, web page, video | left out, listed in Details |
+| Autopilot | `autopilot` with the modes Auto and Wind (add others with `options=`) |
+| Freeboard-SK, AIS radar, chargers, inverters, AC, anchor alarms, other race widgets, web page, video | left out, listed in Details |
 
 Units follow KIP's format: knots → `kn`, km/h, m/s, °C, m, ft, nm, V, A, % (percent), degrees
 → `bearing` for headings, courses and directions, `angle` (port/starboard) for the other

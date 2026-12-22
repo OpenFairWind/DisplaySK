@@ -44,6 +44,8 @@ struct wgt {
     lselect_t sel;
     snap_t d;
     int8_t hot;
+    int8_t armed;                 /* autopilot: the button that waits for its second tap, -1 = none */
+    int64_t armed_at;
     uint16_t npts;
     float *pts;                   /* graph points, oldest first */
 };
@@ -469,6 +471,12 @@ static void draw_graph(const wgt_t *g, const box_t *b)
     plot(g, b, x, y, w, h, d->lo, d->hi, d->accent, 4);
 }
 
+static float pilot_row(const wgt_t *g, const box_t *b)   /* height of its rows of buttons */
+{
+    float h = b->h * (g->w.tacks ? 0.16f : 0.2f);
+    return h < 40 ? 40 : h > 110 ? 110 : h;
+}
+
 /* where button i is */
 static void button_box(const wgt_t *g, const box_t *b, int i, float *x, float *y, float *w, float *h)
 {
@@ -476,6 +484,18 @@ static void button_box(const wgt_t *g, const box_t *b, int i, float *x, float *y
     float gap = 10;
     float top = b->y, hh = b->h;
     bool column;
+    if (g->w.type == WT_AUTOPILOT) {   /* corrections, tacks, then STANDBY and the modes at the bottom */
+        int rows = g->w.tacks ? 3 : 2, modes = g->sel.n, tack0 = AP_MODES + modes, row, col, cols;
+        float rh = pilot_row(g, b);
+        if (i < AP_STANDBY) { row = 0; col = i; cols = 4; }
+        else if (i < tack0) { row = rows - 1; col = i - AP_STANDBY; cols = modes + 1; }
+        else { row = 1; col = i - tack0; cols = 2; }
+        *w = (b->w - gap * (cols - 1)) / (float)cols;
+        *h = rh;
+        *x = b->x + col * (*w + gap);
+        *y = b->y + b->h - rh * (rows - row) - gap * (rows - row - 1);
+        return;
+    }
     if (g->w.type == WT_TIMER) {
         hh = b->h * 0.3f;
         if (hh < 48) hh = 48;
@@ -535,6 +555,49 @@ static void draw_timer(const wgt_t *g, const box_t *b)
     int room = (int)(y - b->y) - hh;
     text(b, d->s[0], fit_num(d->s[0], b->w, room), zone_color(d, d->zone, d->fg), b->x + b->w / 2.0f, b->y + hh + room / 2.0f, 1);
     draw_buttons(g, b);
+}
+
+static void draw_pilot(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    static const char *const fix[] = { "-10", "-1", "+1", "+10", "STANDBY" };
+    int hh = head(g, b), n = wgt_buttons(g), tack0 = AP_MODES + g->sel.n;
+    float x, y, w, h;
+    /* the state: green while the pilot steers, dim when it was not confirmed lately */
+    const lv_font_t *fl = label_font(g->w.h);
+    if (!hh) hh = lv_font_get_line_height(fl);
+    text(b, d->s[1], fl, !d->ok[1] ? d->line : d->run ? d->stbd : d->fg, b->x + b->w, b->y + hh / 2.0f, 2);
+    /* the number: the target, or the heading in standby; under it the heading or why a command failed */
+    button_box(g, b, 0, &x, &y, &w, &h);
+    int room = (int)(y - b->y) - hh - 6;
+    int fh = room >= 170 ? 48 : room >= 96 ? 28 : 0;
+    const lv_font_t *fs = fh == 48 ? k_text[1] : k_text[3];
+    int nh = room - 2 * fh;
+    float cx = b->x + b->w / 2.0f, top = b->y + hh;
+    bool alone = d->msg[0] && !fh;     /* no room for both: the message */
+    if (fh) text(b, d->s[2], fs, d->dim, cx, top + fh / 2.0f, 1);
+    if (!alone) text(b, d->s[0], fit_num(d->s[0], b->w, nh), side_color(d, 0, d->fg), cx, top + fh + nh / 2.0f, 1);
+    if (d->msg[0]) text(b, d->msg, fit_text(d->msg, b->w, fh ? fh : room), d->warn, cx, fh ? y - 6 - fh / 2.0f : top + room / 2.0f, 1);
+    else if (fh) text(b, d->s[3], fs, d->dim, cx, y - 6 - fh / 2.0f, 1);
+
+    const lv_font_t *f = k_text[1];
+    for (int i = AP_STANDBY; i < n; i++) {   /* one size for the words */
+        const char *t = i == AP_STANDBY ? fix[i] : i < tack0 ? g->sel.opt[i - AP_MODES] : i == tack0 ? "TACK PORT" : "TACK STBD";
+        button_box(g, b, i, &x, &y, &w, &h);
+        const lv_font_t *k = fit_text(t, (int)w - 16, (int)h - 4);
+        if (lv_font_get_line_height(k) < lv_font_get_line_height(f)) f = k;
+    }
+    for (int i = 0; i < n; i++) {
+        const char *t = i <= AP_STANDBY ? fix[i] : i < tack0 ? g->sel.opt[i - AP_MODES] : i == tack0 ? "TACK PORT" : "TACK STBD";
+        bool armed = i == d->level, on = !armed && i == d->cur, hot = i == g->hot;
+        bool off = !d->run && (i < AP_STANDBY || i >= tack0);   /* these need the pilot engaged */
+        uint32_t c = armed ? d->bg : on ? d->on : off ? d->line : d->fg;
+        uint32_t edge = hot ? d->stbd : armed ? d->warn : i == AP_STANDBY ? d->port : on ? d->accent : d->line;
+        if (armed) t = "CONFIRM";
+        button_box(g, b, i, &x, &y, &w, &h);
+        rect(b, x, y, w, h, armed ? d->warn : on ? d->accent : d->panel, LV_OPA_COVER, 14, hot ? 8 : i == AP_STANDBY ? 5 : 3, edge);
+        text(b, t, armed ? fit_text(t, (int)w - 12, (int)h - 4) : i < AP_STANDBY ? fit_text("+10", (int)w - 16, (int)h - 4) : f, c, x + w / 2, y + h / 2, 1);
+    }
 }
 
 static void draw_battery(const wgt_t *g, const box_t *b)
@@ -664,6 +727,7 @@ static void draw_cb(lv_event_t *e)
     case WT_TIMER:    draw_timer(g, &b); break;
     case WT_BATTERY:  draw_battery(g, &b); break;
     case WT_ALERT:    draw_alert(g, &b); break;
+    case WT_AUTOPILOT: draw_pilot(g, &b); break;
     default: break;
     }
 }
@@ -831,6 +895,28 @@ void wgt_update(wgt_t *g, const layout_t *L, const lwidget_t *w, int64_t now)
         }
         break;
     }
+    case WT_AUTOPILOT: {
+        lpilot_t p;
+        layout_pilot(L, w, now, &p);
+        if (g->armed >= 0 && (now - g->armed_at >= AP_CONFIRM_MS || (!p.engaged && g->armed >= AP_MODES + g->sel.n))) g->armed = -1;
+        d.level = g->armed;
+        d.run = p.engaged;
+        d.cur = !p.known || !p.fresh ? -1 : !p.engaged ? AP_STANDBY : p.opt >= 0 ? AP_MODES + p.opt : -1;
+        d.ok[1] = p.fresh;
+        snprintf(d.s[1], sizeof d.s[1], "%s", p.name);
+        d.ok[0] = p.has_num && p.num_fresh;
+        if (p.has_num) d.side[0] = (int8_t)unit_format(p.wind ? U_ANGLE : U_BEARING, 0, p.num, d.s[0], sizeof d.s[0]);
+        else strcpy(d.s[0], "--");
+        strcpy(d.s[2], !p.engaged ? "HEADING" : p.wind ? "WIND TARGET" : "TARGET");
+        double hdg;
+        if (p.engaged && layout_path_num(L, w->extra[PX_HEAD], now, &hdg)) {
+            char t[24];
+            unit_format(U_BEARING, 0, hdg, t, sizeof t);
+            snprintf(d.s[3], sizeof d.s[3], "HDG %s", t);
+        }
+        snprintf(d.msg, sizeof d.msg, "%s", w->text);
+        break;
+    }
     default: break;
     }
     if (!memcmp(&d, &g->d, sizeof d)) return;
@@ -846,7 +932,7 @@ wgt_t *wgt_create(lv_obj_t *parent, const lwidget_t *w, wgt_kind_t kind)
     if (!g) return NULL;
     g->kind = kind;
     g->w = *w;
-    g->hot = -1;
+    g->hot = g->armed = -1;
     if (w->hist >= 0) g->pts = lv_malloc_zeroed(sizeof(float) * L_HIST_N);   /* NULL: an empty graph */
     g->obj = lv_obj_create(parent);
     lv_obj_remove_style_all(g->obj);
@@ -864,7 +950,9 @@ lv_obj_t *wgt_obj(wgt_t *g) { return g ? g->obj : NULL; }
 
 int wgt_buttons(const wgt_t *g)
 {
-    return !g || g->kind != WGT_WIDGET ? 0 : g->w.type == WT_TIMER ? TM_BUTTONS : g->w.type == WT_SELECT ? g->sel.n : 0;
+    if (!g || g->kind != WGT_WIDGET) return 0;
+    if (g->w.type == WT_AUTOPILOT) return AP_MODES + g->sel.n + (g->w.tacks ? 2 : 0);
+    return g->w.type == WT_TIMER ? TM_BUTTONS : g->w.type == WT_SELECT ? g->sel.n : 0;
 }
 
 int wgt_hit(wgt_t *g, const lv_point_t *p)
@@ -888,4 +976,35 @@ void wgt_set_hot(wgt_t *g, int button)
 }
 
 int wgt_hot(const wgt_t *g) { return g ? g->hot : -1; }
-int wgt_current(const wgt_t *g) { return g && g->d.cur >= 0 ? g->d.cur : 0; }
+int wgt_current(const wgt_t *g)
+{
+    if (g && g->w.type == WT_AUTOPILOT) return AP_STANDBY;   /* the keyboard starts on the safe one */
+    return g && g->d.cur >= 0 ? g->d.cur : 0;
+}
+
+void wgt_button_area(wgt_t *g, int i, lv_area_t *a)
+{
+    float x, y, w, h;
+    box_t b = box_of(g, NULL);
+    button_box(g, &b, i, &x, &y, &w, &h);
+    *a = (lv_area_t){ (int32_t)x, (int32_t)y, (int32_t)(x + w) - 1, (int32_t)(y + h) - 1 };
+}
+
+/* A wet screen can press a button by itself. So what makes the boat turn a lot needs two
+   taps, while STANDBY always goes out at the first one, whatever the display knows. */
+bool wgt_pilot_press(wgt_t *g, int i, int64_t now, const char **event, int *value)
+{
+    static const int step[] = { -10, -1, 1, 10 };
+    int tack0 = AP_MODES + g->sel.n;
+    bool armed = g->armed == i && now - g->armed_at < AP_CONFIRM_MS;
+    if (i < 0 || i >= wgt_buttons(g)) return false;
+    g->armed = -1;
+    *value = 0;
+    if (i == AP_STANDBY) { *event = "standby"; return true; }
+    if ((i < AP_STANDBY || i >= tack0) && !g->d.run) return false;
+    if (i < AP_STANDBY) { *event = "adjust"; *value = step[i]; return true; }
+    if (!armed) { g->armed = (int8_t)i; g->armed_at = now; return false; }
+    *event = i < tack0 ? "mode" : "tack";
+    *value = i < tack0 ? i - AP_MODES : i == tack0 ? -1 : 1;
+    return true;
+}

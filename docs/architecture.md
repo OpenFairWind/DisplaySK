@@ -231,7 +231,7 @@ otherwise the widget shows `--` in the `line` colour. This makes a dead sensor
 visible, where a frozen number would look current.
 
 The instruments that LVGL has no widget for (`wind`, `compass`, `heel`, `horizon`, `graph`,
-`battery`…) are drawn by `widgets.c`: one LVGL object with a draw callback. On each refresh it
+`battery`, `autopilot`…) are drawn by `widgets.c`: one LVGL object with a draw callback. On each refresh it
 takes a snapshot of its values, rounded to what can be seen, and redraws only when the
 snapshot changed; the callback draws from that snapshot and never touches `g_layout`. The
 editor draws the same geometry as SVG (`public/instruments.js`). Graphs, extremes and

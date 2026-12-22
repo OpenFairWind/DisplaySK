@@ -787,11 +787,12 @@
     select: { label: 'MODE', path: 'electrical.chargers.main.mode', put: 'electrical.chargers.main.mode', options: 'Off:off,On:on' },
     timer: { label: 'START', minutes: '5' },
     battery: { label: 'BATTERY', path: 'electrical.batteries.house' },
-    alert: { label: 'ANCHOR', path: 'notifications.navigation.anchor' }
+    alert: { label: 'ANCHOR', path: 'notifications.navigation.anchor' },
+    autopilot: { label: 'AUTOPILOT', options: 'Auto:auto,Wind:wind' }
   }
   // instruments that are as wide as high; the others that need room
   const ROUND = ['dial', 'compass', 'wind', 'horizon']
-  const LARGE = { graph: [480, 300], heel: [480, 360], timer: [400, 300], battery: [400, 260], position: [480, 220], select: [480, 160] }
+  const LARGE = { graph: [480, 300], heel: [480, 360], timer: [400, 300], battery: [400, 260], position: [480, 220], select: [480, 160], autopilot: [560, 500] }
 
   function addWidget (type) {
     const p = page()
@@ -914,6 +915,7 @@
         if (live(p)) return S.values[p]
         if (w.t === 'select') return MDL.literal(w.vals[0])
         const d = Instruments.demo(p)
+        if (w.t === 'autopilot') return d
         return d !== undefined || /\.message$/.test(p) ? d : MDL.toSI(w.unit || 'raw', w.unit === 'angle' ? -42 : w.unit === 'bearing' ? 212 : 14.8)
       },
       hist: p => live(p) ? S.hist[p] || [] : null
@@ -1323,6 +1325,10 @@
     const buttons = h('div', { class: 'btnrow' },
       h('button', { onclick: duplicateWidget }, '⧉ Duplicate'),
       h('button', { class: 'danger', onclick: deleteWidget }, '✕ Delete'))
+    if (w.type === 'autopilot') {
+      els.push(h('p', { class: 'muted' }, 'STANDBY works with one tap. A mode or a tack needs a second tap within 4 seconds; the corrections work only while the autopilot is engaged. The plugin sends the commands to the autopilot of the Signal K server.'), buttons)
+      return els
+    }
     if (w.type === 'timer') {   // its buttons work on the display itself
       els.push(h('p', { class: 'muted' }, 'START / PAUSE, SYNC (to the nearest minute) and RESET work on the display; nothing is sent.'), buttons)
       return els
@@ -1556,7 +1562,7 @@
   }
 
   function renderPalette () {
-    const icons = { value: '123', text: 'Aa', button: '▢', bar: '▬', dial: '◔', slider: '⊸', led: '●', position: '⌖', clock: '◷', compass: '✥', wind: '➢', heel: '⌒', horizon: '◒', graph: '⩘', select: '☰', timer: '⏱', battery: '▮', alert: '⚠' }
+    const icons = { value: '123', text: 'Aa', button: '▢', bar: '▬', dial: '◔', slider: '⊸', led: '●', position: '⌖', clock: '◷', compass: '✥', wind: '➢', heel: '⌒', horizon: '◒', graph: '⩘', select: '☰', timer: '⏱', battery: '▮', alert: '⚠', autopilot: '⎈' }
     $('palette').replaceChildren(h('span', { class: 'muted' }, 'Add:'),
       ...MDL.TYPES.map(t => h('button', { class: 'small', title: 'Add a ' + t, onclick: () => addWidget(t) }, icons[t] + ' ' + t)))
   }

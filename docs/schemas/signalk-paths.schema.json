@@ -78,8 +78,8 @@
       "properties": {
         "page": { "type": "string" },
         "id": { "type": "string" },
-        "event": { "enum": ["click", "long", "press", "release", "change"] },
-        "value": { "type": "number", "description": "SI value, sliders only" }
+        "event": { "enum": ["click", "long", "press", "release", "change", "standby", "mode", "adjust", "tack"], "description": "The last four: the buttons of an autopilot widget" },
+        "value": { "type": ["number", "string", "boolean"], "description": "PUT: a number. slider: SI value; select, autopilot mode: index of the option; adjust: -10, -1, 1 or 10 degrees; tack: -1 port, 1 starboard. The delta has the value of the option instead of its index" }
       }
     },
     "eventDelta": {
