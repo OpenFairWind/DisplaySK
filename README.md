@@ -403,6 +403,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
   * **C6 reset over the ribbon**: UEXT has no reset line, and ESP-Hosted's SPI link only comes up when the C6 restarts after the P4 starts listening. The P4 pulses UEXT pin 4 (its GPIO38, the unused UART0 RX) and the C6 restarts on it. No extra wire.
   * Flash the C6 with the matching slave (same `esp_hosted` version as the P4 firmware, plus that reset handler): `sh coprocessor/prepare_c6_slave.sh` in `firmware/` after a P4 build, then `idf.py set-target esp32c6 build flash` in `build/c6-hosted/slave` through the C6's own USB port.
   * UEXT pin 1 joins the two boards' 3.3 V. Power the pair from the P4; the C6's own USB is for flashing and logs.
+  * **3D-printable case** for the two boards and a 12 V converter, with a VESA mount: [enclosures/olimex-p4-c6](enclosures/olimex-p4-c6/README.md).
 * **Spare pin**: the BSP sets up GPIO23 as a backlight PWM output. On the Waveshare board that is a spare header pin, so leave it unconnected.
 
 * **Orientation**: the display is set to portrait or landscape at runtime. The panel is native 1280×720 landscape. Portrait layouts rotate it by 90°, landscape layouts don't rotate it, and "upside down" adds 180° (so 270° or 180°).
