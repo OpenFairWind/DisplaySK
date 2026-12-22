@@ -24,7 +24,7 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 ## What's new in v0.5.0
 
-Not released yet: build it from this repository. Inspired by the widget library of [SKip](https://github.com/halos-org/skip#widget-library).
+[Download v0.5.0](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.5.0): plugin, remote, firmware for the three board profiles, and ready-built players. Inspired by the widget library of [SKip](https://github.com/halos-org/skip#widget-library).
 
 * **Eleven new widgets**, drawn on the display: `wind`, `compass`, `heel`, `horizon`, `position`, `clock`, `graph`, `battery`, `select` (a row of choices, for example a charger's mode), `alert` (a Signal K notification) and `timer` (start countdown). See [MDL.md](MDL.md#widgets).
 * **Autopilot controls**: the `autopilot` widget shows the state, target and heading, and has STANDBY, the modes, ±1°, ±10° and tack buttons. STANDBY takes one tap; engaging, changing mode and tacking take two, because spray can press a touch screen. The plugin drives the server's autopilot. See [MDL.md](MDL.md#autopilot), and its safety note.
@@ -32,6 +32,8 @@ Not released yet: build it from this repository. Inspired by the widget library 
 * `value` can show its lowest and highest value (`minmax=on`) and a small graph behind the number (`minutes=`). `bar` can stand upright (`vertical=on`).
 * **The editor** previews all of them with live values, and **KIP / SKip** and **From Signal K** use them. A display with older firmware skips the new widgets, and the Displays tab says so.
 * **Fixed**: the display could stop for good while it drew a page, when LVGL resized a touch widget at the wrong moment.
+* **Fixed**: a dial with a range under 1 (`min=0 max=0.5`) could crash the players on x86 computers.
+* A 3D-printable [case](enclosures/olimex-p4-c6/README.md) for the Olimex boards and a 12 V converter, not printed yet.
 * Versions: firmware, players and `displaysk-editor` 0.5.0; the remote is still 0.2.0.
 * Tested in the simulator, with the players on macOS, Linux and Windows (Wine), and on the Olimex + ESP32-C6 board with simulated boat data. The autopilot controls were tested on the same players and board with a pretend autopilot and with the emulator of `@signalk/signalk-autopilot` 2.6.0. Not yet: a real autopilot, the Waveshare kit, a real Raspberry Pi, real boat data, or the new buttons touched by hand on a board.
 
