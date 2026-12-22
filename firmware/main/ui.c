@@ -495,7 +495,9 @@ static void build_widget(lv_obj_t *scr, const layout_t *L, int i)
         lv_obj_set_size(s, d, d);
         lv_obj_center(s);
         lv_scale_set_mode(s, LV_SCALE_MODE_ROUND_INNER);
-        lv_scale_set_range(s, (int32_t)w->min, (int32_t)w->max);
+        int32_t lo = (int32_t)w->min, hi = (int32_t)w->max;
+        if (hi <= lo) hi = lo + 1;   /* whole numbers: 0..0.5 is empty, and LVGL divides by the range (a crash on x86 players) */
+        lv_scale_set_range(s, lo, hi);
         lv_scale_set_angle_range(s, w->sweep);
         lv_scale_set_rotation(s, w->rot);
         lv_scale_set_total_tick_count(s, w->ticks);
