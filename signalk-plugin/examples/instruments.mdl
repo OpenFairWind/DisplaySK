@@ -37,3 +37,10 @@ page start "Start"
   timer race label=START minutes=5 rowspan=2
   alert anchor label=ANCHOR path=notifications.navigation.anchor
   alert bilge  label=BILGE  path=notifications.environment.inside.bilge
+
+# STANDBY works with one tap; a mode or a tack needs a second one within 4 seconds
+page pilot "Autopilot"
+  layout free
+  autopilot ap     x=20 y=64 w=800 h=636 label=AUTOPILOT options="Auto:auto,Wind:wind,Route:route" tacks=on
+  compass   aphdg  x=840 y=64 w=420 h=420 label=HDG path=navigation.headingMagnetic cog=navigation.courseOverGroundTrue
+  value     rudder x=840 y=500 w=420 h=200 label=RUDDER path=steering.rudderAngle unit=angle dec=0

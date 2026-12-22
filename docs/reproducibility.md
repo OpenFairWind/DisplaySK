@@ -120,6 +120,7 @@ stops the run instead of being silently ignored. The scenarios are:
 | 14 | Opening Settings: a 3 s hold on a value, a swipe that starts on the page title, a tap on the title; then `indicator=off` and a 3 s hold on the page | only the tap on the title opens them (the swipe still pages); with no title, the hold on the page does |
 | 15 | Splash screen (`splash.c`, `splash_store.c`; the `splash` partition in memory): the built-in logo at start; first Signal K value, timeout, tap and key; a BMP wider than the screen; an animated GIF; a damaged image in flash; timeout 0 | logo centred on white; each event closes it; the BMP shrunk to the width on its background; the GIF changes frames; the damaged image falls back to the logo; no splash with 0 |
 | 16 | Drawn widgets (`examples/instruments.mdl`): every page, values, zones, a select tapped and by keys, the timer's buttons, graphs, a new layout that keeps them, night | the right event with the option's index; the timer runs while another page shows; pixels in the zone's colour |
+| 17 | Autopilot (`examples/instruments.mdl`, page 6): nothing known, standby, engaged; every button by touch and by keys; a swipe that starts on a button; a refusal | STANDBY at the first tap; modes and tacks only at the second one, on the same button, within 4 s; corrections and tacks only while engaged |
 
 The stub mutex stops the run when it is taken twice: on the device that is a deadlock.
 
@@ -185,6 +186,7 @@ The tests write screenshots into `test-e2e/`; the documentation uses:
 | `e2e.py` | `13_imported_layout.png` | `screenshots/editor-imported-layout.png` |
 | `e2e.py` | `14_instruments_wind.png` | `screenshots/editor-instruments.png` |
 | `e2e.py` | `15_instruments_power.png` | `screenshots/editor-instruments-power.png` |
+| `e2e.py` | `16_autopilot.png` | `screenshots/editor-autopilot.png` |
 | `e2e_remote.py` | `r1_start.png` | `screenshots/remote-displays.png` |
 | `e2e_remote.py` | `r2_edit_Anchoring.png` | `screenshots/remote-edit-scene.png` |
 | `e2e_remote.py` | `r3_anchoring.png` | `screenshots/remote-scene-applied.png` |
@@ -233,8 +235,9 @@ players/raspberry-pi-lite/build.sh --docker armhf           # 32-bit Raspberry P
 ```
 
 `players/common/test/instruments.sh BIN OUT HOST:PORT` shows the drawn widgets on a built
-player, taps the charger selector and the timer, and checks that the charger's mode changed on
-the server. It needs a test server (§3.5) and the pretend boat, which also works for a board
+player, taps the charger selector, the timer and the autopilot, and checks on the server that the
+charger's mode changed and the autopilot engaged. It needs a test server (§3.5), which has a pretend
+autopilot (`test-e2e/fake-pilot`, installed by `reset.sh`), and the pretend boat, which also works for a board
 (give it the board's display id):
 
 ```sh
@@ -268,7 +271,7 @@ docker run --rm -v "$PWD:/src" displaysk-build:arm64 sh /src/players/common/test
 | Script mode | Output in `docs/players/` |
 |---|---|
 | `desktop` | `player-page1.png`, `player-page2.png`, `player-page3.png` (a swipe, then →), `player-settings-system.png` |
-| `instruments` | `player-instruments.png`, `player-instruments-power.png` (needs `boat.js`, below) |
+| `instruments` | `player-instruments.png`, `player-instruments-power.png`, `player-autopilot.png` (needs `boat.js`, below) |
 | `nm` | `player-settings-wifi.png`, `player-wifi-wrong.png`, `player-wifi-joined.png` |
 
 The values on the pages come from live sample data, so they differ between runs.

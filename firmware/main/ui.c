@@ -246,11 +246,17 @@ static double slider_si(const lwidget_t *w, lv_obj_t *slider)
     return unit_to_si(w->unit, disp);
 }
 
-/* A button inside a widget: an option of a select, or one of the timer's. */
+/* A button inside a widget: an option of a select, one of the timer's or of the autopilot's. */
 static void press_button(wui_t *u, const lwidget_t *w, const char *page, int b)
 {
     if (w->type == WT_SELECT) {
         sk_client_send_event(page, w->id, "change", true, b);   /* the plugin knows the option's value */
+        return;
+    }
+    if (w->type == WT_AUTOPILOT) {
+        const char *ev;
+        int v;
+        if (wgt_pilot_press(u->g, b, now_ms(), &ev, &v)) sk_client_send_event(page, w->id, ev, strcmp(ev, "standby") != 0, v);
         return;
     }
     lock();   /* the timer runs in the layout, so it goes on when the page changes */
@@ -325,7 +331,7 @@ static void widget_event_cb(lv_event_t *e)
 
 static void make_active(wui_t *u, lv_obj_t *obj, const lwidget_t *w)
 {
-    if (!w->events && w->goto_page == GOTO_NONE && w->type != WT_TIMER) return;
+    if (!w->events && w->goto_page == GOTO_NONE && w->type != WT_TIMER && w->type != WT_AUTOPILOT) return;
     lv_obj_set_clickable(obj, true);
     lv_obj_add_event_cb(obj, widget_event_cb, LV_EVENT_ALL, u);
 }
@@ -865,7 +871,7 @@ static lv_obj_t *focus_target(const lwidget_t *w, wui_t *u)
 
 static bool focusable(const lwidget_t *w)
 {
-    return !w->hidden && (w->events || w->goto_page != GOTO_NONE || w->type == WT_TIMER);
+    return !w->hidden && (w->events || w->goto_page != GOTO_NONE || w->type == WT_TIMER || w->type == WT_AUTOPILOT);
 }
 
 static void frame(int idx, bool on)
@@ -989,7 +995,7 @@ static void focus_activate(void)
         frame(s_focus, true);
         return;
     }
-    if (wgt_buttons(u->g)) {   /* a select or the timer: the arrows choose a button, Enter presses it */
+    if (wgt_buttons(u->g)) {   /* a select, the timer, the autopilot: the arrows choose a button, Enter presses it */
         if (!s_edit) {
             s_edit = true;
             wgt_set_hot(u->g, wgt_current(u->g));
@@ -999,7 +1005,7 @@ static void focus_activate(void)
             snprintf(page, sizeof(page), "%s", g_layout->pages[w.page].id);
             unlock();
             press_button(u, &w, page, wgt_hot(u->g));
-            if (w.type == WT_SELECT) {   /* chosen; the timer stays, for the next signal */
+            if (w.type == WT_SELECT) {   /* chosen; the others stay, for the next press */
                 s_edit = false;
                 wgt_set_hot(u->g, -1);
             }
@@ -1011,6 +1017,26 @@ static void focus_activate(void)
     lv_obj_send_event(o, LV_EVENT_PRESSED, NULL);
     lv_obj_send_event(o, LV_EVENT_RELEASED, NULL);
     lv_obj_send_event(o, LV_EVENT_CLICKED, NULL);   /* may change the page (goto) */
+}
+
+/* Up and down between the rows of buttons of an autopilot; false: its buttons are one row or column. */
+static bool slide_row(kn_dir_t dir)
+{
+    wgt_t *g = s_w[s_focus].g;
+    lock();
+    bool pilot = g_layout->gen == s_gen && s_focus < g_layout->nwidgets && g_layout->wd[s_focus].type == WT_AUTOPILOT;
+    unlock();
+    if (!g || !pilot) return false;
+    kn_rect_t r[AP_MODES + L_MAX_OPTS + 2];
+    int n = wgt_buttons(g);
+    for (int i = 0; i < n; i++) {
+        lv_area_t a;
+        wgt_button_area(g, i, &a);
+        r[i] = (kn_rect_t){ a.x1, a.y1, a.x2, a.y2 };
+    }
+    int k = keynav_move(r, n, wgt_hot(g), dir);
+    if (k >= 0) wgt_set_hot(g, k);
+    return true;
 }
 
 static void slide(int d)
@@ -1057,8 +1083,8 @@ bool ui_key(uint32_t key)
         /* up is more on a slider, but the button above in a column */
         case HK_RIGHT: slide(1); break;
         case HK_LEFT:  slide(-1); break;
-        case HK_UP:    slide(s_w[s_focus].g ? -1 : 1); break;
-        case HK_DOWN:  slide(s_w[s_focus].g ? 1 : -1); break;
+        case HK_UP:    if (!slide_row(KN_UP)) slide(s_w[s_focus].g ? -1 : 1); break;
+        case HK_DOWN:  if (!slide_row(KN_DOWN)) slide(s_w[s_focus].g ? 1 : -1); break;
         case HK_ENTER: case ' ':    focus_activate(); break;
         case HK_ESC:                /* back to the old value, still framed */
             if (s_w[s_focus].g) wgt_set_hot(s_w[s_focus].g, -1);

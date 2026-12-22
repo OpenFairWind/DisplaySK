@@ -1,0 +1,9 @@
+{
+  "name": "displaysk-fake-pilot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A pretend autopilot for the DisplaySK tests. Never install it on a boat.",
+  "main": "index.js",
+  "keywords": ["signalk-node-server-plugin"],
+  "license": "Apache-2.0"
+}

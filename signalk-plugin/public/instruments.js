@@ -331,6 +331,35 @@
       return o
     },
 
+    autopilot (w, b, env, th, head) {
+      const p = MDL.pilotState(w, env.get)
+      const fl = labelFont(w.h); const hh = head.h || lineH(fl)
+      const n = w.opts.length; const rows = w.tacks ? 3 : 2; const rh = clamp(b.h * (w.tacks ? 0.16 : 0.2), 40, 110)
+      const rowY = r => b.y + b.h - rh * (rows - r) - 10 * (rows - r - 1)
+      const room = rowY(0) - b.y - hh - 6; const fh = room >= 170 ? 48 : room >= 96 ? 28 : 0; const nh = room - 2 * fh
+      const fs = T(fh === 48 ? 40 : 20); const cx = b.x + b.w / 2; const top = b.y + hh
+      const q = p.num === undefined ? { text: '--', side: 0 } : MDL.format(p.wind ? 'angle' : 'bearing', 0, p.num)
+      let o = head.svg + text(p.name, fl, !p.known ? th.line : p.engaged ? th.stbd : env.fg, b.x + b.w, b.y + hh / 2, 2)
+      if (fh) o += text(!p.engaged ? 'HEADING' : p.wind ? 'WIND TARGET' : 'TARGET', fs, th.dim, cx, top + fh / 2)
+      o += text(q.text, fitNum(q.text, b.w, nh), p.num === undefined ? th.line : q.side < 0 ? th.port : q.side > 0 ? th.stbd : env.fg, cx, top + fh + nh / 2)
+      if (fh && w.text) o += text(w.text, fitText(w.text, b.w, fh), th.warn, cx, rowY(0) - 6 - fh / 2)
+      else if (fh && p.engaged && p.heading !== undefined) o += text('HDG ' + MDL.format('bearing', 0, p.heading).text, fs, th.dim, cx, rowY(0) - 6 - fh / 2)
+      const row = (r, names, lit, off, safe) => {
+        const bw = (b.w - 10 * (names.length - 1)) / names.length
+        return names.map((t, i) => {
+          const x = b.x + i * (bw + 10); const on = i === lit; const s = safe && i === 0
+          return rect(x, rowY(r), bw, rh, on ? th.accent : th.panel, 14, s ? 5 : 3, s ? th.port : on ? th.accent : th.line) +
+            text(t, r === 0 ? fitText('+10', bw - 16, rh - 4) : words, on ? th.on : off ? th.line : th.fg, x + bw / 2, rowY(r) + rh / 2)
+        }).join('')
+      }
+      const tack = w.tacks ? ['TACK PORT', 'TACK STBD'] : []; const last = ['STANDBY', ...w.opts]
+      const wide = k => (b.w - 10 * (k - 1)) / k - 16
+      const words = T(Math.min(40, ...last.map(t => fitText(t, wide(n + 1), rh - 4).px), ...tack.map(t => fitText(t, wide(2), rh - 4).px)))
+      o += row(0, ['-10', '-1', '+1', '+10'], -1, !p.engaged)
+      if (w.tacks) o += row(1, tack, -1, !p.engaged)
+      return o + row(rows - 1, last, !p.known ? -1 : p.engaged ? (p.opt < 0 ? -1 : p.opt + 1) : 0, false, true)
+    },
+
     alert (w, b, env, th) {
       const state = env.get(w.path); const msg = env.get(w.p[0])
       const level = state === null ? 0 : MDL.alertLevel(state)
@@ -400,6 +429,7 @@
   }
 
   const DEMO = [
+    ['autopilot.state', 'auto'], ['autopilot.target.headingMagnetic', 215 * D], ['autopilot.target.windAngleApparent', -35 * D], ['autopilot.target', 215 * D],
     ['angleApparent', -34 * D], ['angleTrueWater', -52 * D], ['angleTrueGround', -52 * D], ['wind.speedApparent', 9.4], ['wind.speedTrue', 7.6],
     ['headingMagnetic', 212 * D], ['headingTrue', 212 * D], ['courseOverGroundTrue', 221 * D], ['courseOverGroundMagnetic', 221 * D], ['earingTrue', 254 * D],
     ['.latitude', 40.853333], ['.longitude', 14.26812], ['.roll', 14 * D], ['.pitch', 4 * D],

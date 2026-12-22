@@ -18,7 +18,7 @@
   const UNITS = ['raw', 'kn', 'm/s', 'km/h', 'deg', 'angle', 'bearing', 'm', 'ft', 'nm', 'C', 'V', 'A', '%']
   const UNIT_LABELS = { raw: '', kn: 'kn', 'm/s': 'm/s', 'km/h': 'km/h', deg: '', angle: '', bearing: '', m: 'm', ft: 'ft', nm: 'nm', C: '°C', V: 'V', A: 'A', '%': '%' }
   const TYPES = ['value', 'text', 'button', 'bar', 'dial', 'slider', 'led',
-    'position', 'clock', 'compass', 'wind', 'heel', 'horizon', 'graph', 'select', 'timer', 'battery', 'alert']
+    'position', 'clock', 'compass', 'wind', 'heel', 'horizon', 'graph', 'select', 'timer', 'battery', 'alert', 'autopilot']
   /* widget types that displays older than firmware 0.5.0 do not draw (they skip them) */
   const NEW_TYPES = { since: '0.5.0', types: TYPES.slice(7) }
   const ZONE_STATES = ['nominal', 'warn', 'alarm']
@@ -56,11 +56,12 @@
     zones: { kind: 'text', help: 'Colored ranges in display units, e.g. ..3:alarm,3..5:warn (nominal, warn, alarm)' },
     format: { kind: 'enum', values: CLOCK_FORMATS, help: 'time 14:05:09, hm 14:05, date, or datetime' },
     tz: { kind: 'number', min: -12, max: 14, help: 'Hours added to UTC (e.g. 2, -3.5)' },
-    options: { kind: 'text', help: 'Choices as Label:value, e.g. Off:0,On:1,Charge:2 (up to 6)' },
+    options: { kind: 'text', help: 'Choices as Label:value, e.g. Off:0,On:1,Charge:2 (up to 6; autopilot: its modes, up to 4)' },
+    tacks: { kind: 'bool', help: 'Buttons that tack to port and to starboard (if the autopilot can)' },
     aws: { kind: 'path', help: 'Apparent wind speed' },
     twa: { kind: 'path', help: 'True wind angle' },
     tws: { kind: 'path', help: 'True wind speed' },
-    heading: { kind: 'path', help: 'Heading, shown under the wind' },
+    heading: { kind: 'path', help: 'Heading, shown with the wind or the autopilot' },
     tack: { kind: 'int', min: 0, max: 90, help: 'Close-hauled angle: center of the red and green bands (0 = none)' },
     cog: { kind: 'path', help: 'Course over ground marker' },
     waypoint: { kind: 'path', help: 'Bearing to waypoint marker' },
@@ -107,7 +108,8 @@
     select: ['options'],
     timer: ['minutes'],
     battery: ['soc', 'zones'],
-    alert: []
+    alert: [],
+    autopilot: ['options', 'heading', 'tacks']
   }
   /* the path a new widget of these types starts from, when path= is left out */
   const DEFAULT_PATH = {
@@ -116,7 +118,8 @@
     compass: 'navigation.headingTrue',
     wind: 'environment.wind.angleApparent',
     heel: 'navigation.attitude.roll',
-    horizon: 'navigation.attitude'
+    horizon: 'navigation.attitude',
+    autopilot: 'steering.autopilot'
   }
   /* attributes the editor shows first for each type */
   const TYPE_MAIN = {
@@ -137,10 +140,11 @@
     select: ['label', 'path', 'options'],
     timer: ['label', 'minutes'],
     battery: ['label', 'path', 'soc', 'zones'],
-    alert: ['label', 'path']
+    alert: ['label', 'path'],
+    autopilot: ['label', 'options', 'heading', 'tacks']
   }
   const ATTR_ORDER = ['label', 'path', 'aws', 'twa', 'tws', 'heading', 'cog', 'waypoint', 'pitch', 'soc', 'state', 'options', 'unit', 'dec',
-    'min', 'max', 'minutes', 'minmax', 'vertical', 'zones', 'format', 'tz', 'tack', 'sweep', 'rotation', 'ticks', 'major', 'labels',
+    'min', 'max', 'minutes', 'minmax', 'vertical', 'zones', 'format', 'tz', 'tack', 'tacks', 'sweep', 'rotation', 'ticks', 'major', 'labels',
     'x', 'y', 'w', 'h', 'weight', 'span', 'rowspan', 'font', 'align', 'color', 'bg', 'oncolor', 'offcolor',
     'radius', 'events', 'put', 'emit', 'value', 'trigger', 'goto']
 
@@ -380,6 +384,11 @@
         w.path = base + '.state'
         w.p = [base + '.message']
         break
+      case 'autopilot':   // Signal K has one place for it, and the plugin steers that one
+        if (base !== 'steering.autopilot') throw new MdlError(`${where}: an autopilot always works on steering.autopilot: leave path= out`)
+        w.path = base + '.state'
+        w.p = ['.target', '.target.headingMagnetic', '.target.windAngleApparent', '.mode', '.engaged'].map(x => base + x).concat(kv.heading || 'navigation.headingMagnetic')
+        break
       case 'graph': need('environment.wind.speedTrue'); break
       case 'select': need('electrical.chargers.main.mode'); break
     }
@@ -537,7 +546,14 @@
         if (kw === 'select') {
           if (!kv.options) throw new MdlError(`${where}: select needs options=, e.g. options="Off:0,On:1"`)
           Object.assign(w, parseOptions(kv.options, where))
-          if (++nselects > LIMITS.selects) throw new MdlError(`${where}: max ${LIMITS.selects} select widgets`)
+          if (++nselects > LIMITS.selects) throw new MdlError(`${where}: max ${LIMITS.selects} select and autopilot widgets`)
+        }
+        if (kw === 'autopilot') {
+          Object.assign(w, parseOptions(kv.options || 'Auto:auto,Wind:wind', where))
+          if (w.opts.length > 4) throw new MdlError(`${where}: max 4 modes in options=`)
+          if (w.vals.some(v => /^(standby|off|disabled|disengaged)$/i.test(v))) throw new MdlError(`${where}: STANDBY has its own button: options= lists the other modes`)
+          if (++nselects > LIMITS.selects) throw new MdlError(`${where}: max ${LIMITS.selects} select and autopilot widgets`)
+          if (kv.tacks !== undefined && bool(kv.tacks)) w.tacks = true
         }
         if (kw === 'heel') {
           if (w.max === undefined) w.max = 40
@@ -558,6 +574,8 @@
         if (events.length) w.ev = events
         if (['slider', 'select'].includes(kw) && !events.includes('change')) throw new MdlError(`${where}: a ${kw} must send "change"`)
         if (kw === 'timer' && (kv.put || kv.emit || kv.goto || events.length)) throw new MdlError(`${where}: a timer runs on the display: no events, action or goto`)
+
+        if (kw === 'autopilot' && (kv.put || kv.emit || kv.goto || events.length)) throw new MdlError(`${where}: an autopilot has its own buttons: no events, action or goto`)
 
         if (['bar', 'slider'].includes(kw)) {
           if (w.min === undefined) w.min = 0
@@ -658,6 +676,12 @@
       }
     }
 
+    for (const p of pages) {
+      for (const { w, where } of p.items) {
+        if (w.t === 'autopilot' && (w.w < 400 || w.h < 300)) warnings.push(`${where}: "${w.id}" is ${w.w}x${w.h}: its buttons are hard to hit below 400x300`)
+      }
+    }
+
     // goto targets, path budget
     const paths = new Set()
     for (const p of pages) {
@@ -696,6 +720,33 @@
   }
 
   /* ------------------------------------------------- unit formatting -- */
+
+  /* What an autopilot widget shows, from its values: the same rules as layout.c layout_pilot().
+     get(path) -> value or undefined. num is the target (rad), or the heading when not engaged. */
+  function pilotState (w, get) {
+    const str = p => { const v = get(p); return typeof v === 'string' && v ? v : undefined }
+    const num = p => { const v = get(p); return typeof v === 'number' && Number.isFinite(v) ? v : undefined }
+    const [tgt, tgtHdg, tgtAwa, modePath, engagedPath, head] = w.p
+    const st = str(w.path)
+    const md = str(modePath)
+    const en = typeof get(engagedPath) === 'boolean' ? get(engagedPath) : undefined
+    const o = { known: st !== undefined || en !== undefined, engaged: false, opt: -1, wind: false, name: '--', heading: num(head) }
+    if (o.known) {
+      o.engaged = pilotOff(st) ? false : en !== undefined ? en : true
+      if (!o.engaged) o.name = 'STANDBY'
+      else {
+        let mode = [st, md].find(x => x !== undefined && w.vals.includes(x))
+        o.opt = mode === undefined ? -1 : w.vals.indexOf(mode)
+        if (mode === undefined) mode = md || st || 'engaged'
+        o.name = (o.opt >= 0 ? w.opts[o.opt] : mode).replace(/[a-z]/g, c => c.toUpperCase())
+        o.wind = /[wW]ind/.test(mode)
+      }
+    }
+    const t = num(o.wind ? tgtAwa : tgtHdg)
+    o.num = !o.engaged ? o.heading : t !== undefined ? t : num(tgt)
+    return o
+  }
+  const pilotOff = s => ['standby', 'off', 'disabled', 'disengaged'].includes(s)
 
   const RAD2DEG = 57.29577951308232
 
@@ -1343,7 +1394,7 @@
   }
   KIP_MULTI['widget-windsteer'] = KIP_MULTI['widget-racesteer'] = KIP_MULTI['widget-wind-steer']
   const KIP_NAMES = {
-    'widget-autopilot': 'an autopilot head', 'widget-data-chart': 'a data chart',
+    'widget-data-chart': 'a data chart',
     'widget-ais-radar': 'an AIS radar', 'widget-freeboardsk': 'a chart plotter', 'widget-iframe': 'a web page',
     'widget-video': 'a video', 'widget-bms': 'a battery monitor', 'widget-solar-charger': 'a solar charger',
     'widget-charger': 'a charger', 'widget-alternator': 'an alternator', 'widget-inverter': 'an inverter', 'widget-ac': 'an AC monitor',
@@ -1533,6 +1584,7 @@
         if (!name) r.parts[0].attrs.label = KNOWN[path] ? KNOWN[path][1] : labelOf(path)
         break
       }
+      case 'widget-autopilot': r = own('autopilot', {}); break
       case 'widget-racetimer':
         r = own('timer', { minutes: String(Math.max(1, Math.min(60, Math.round(Math.abs(+cfg.timerLength || 300) / 60)))) })
         break
@@ -1728,7 +1780,7 @@
     splashHash, splashSniff, SPLASH,
     parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf, defaultGroups, kipInfo, importKip,
     objectOf, subscriptions, storeValue, zoneOf, coord, clock, selectIndex, alertLevel, literal, zonesFromMeta,
-    NEW_TYPES, ZONE_STATES, CLOCK_FORMATS, DEFAULT_PATH, MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
+    pilotState, pilotOff, NEW_TYPES, ZONE_STATES, CLOCK_FORMATS, DEFAULT_PATH, MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
     DISPLAY_DEFAULTS, DEFAULT_THEMES, SIZES, orientationOf
   }
 })

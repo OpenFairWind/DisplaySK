@@ -39,6 +39,7 @@ function values () {
     'environment.wind.angleTrueWater': (-52 + s(17, 7)) * D,
     'environment.wind.speedTrue': 7.6 + s(31, 1.4),
     'navigation.headingMagnetic': (212 + s(29, 5)) * D,
+    'steering.rudderAngle': s(11, 6) * D,
     'navigation.courseOverGroundTrue': (221 + s(29, 4)) * D,
     'navigation.courseGreatCircle.nextPoint.bearingTrue': 254 * D,
     'navigation.speedThroughWater': 3.3 + s(19, 0.3),

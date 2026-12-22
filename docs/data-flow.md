@@ -164,6 +164,27 @@ Action semantics (`index.js handleEvent()`):
 `put=` sends a Signal K PUT, which needs a provider with a PUT handler for that path.
 `emit=` publishes a delta from the plugin, for consumers such as Node-RED.
 
+### Autopilot
+
+The buttons of an `autopilot` widget send `standby`, `mode` (the index of the mode), `adjust`
+(−10, −1, 1, 10) or `tack` (−1 port, 1 starboard). The rules are checked twice:
+
+| Rule | Display (`widgets.c wgt_pilot_press()`) | Plugin (`index.js handlePilot()`) |
+|---|---|---|
+| `standby` | sent at the first tap, always | always carried out; if the autopilot API fails, the PUT path is tried too |
+| `mode`, `tack` | second tap on the same button within 4 s | the mode must be in the layout, the tack enabled there |
+| `adjust`, `tack` | only while the pilot is engaged | only while the server says it is engaged; no other step than ±1 and ±10 |
+
+`pilotCommand()` calls the provider of the server's default autopilot (the v2 autopilot API:
+`disengage`, `setState` or `setMode`, `adjustTarget`, `tack`). signalk-server has no function
+for a plugin to do that, so it reads the API's own list of providers (`app.autopilotApi`):
+check it when a new server version comes out. Without a provider it PUTs
+`steering.autopilot.state`, `.actions.adjustHeading` (degrees) and `.actions.tack`. A command
+that fails, or gets no answer in 10 s, puts its reason on the widget for 6 s, with the
+command `<id>.text=`.
+
+While the display is not connected, a button's event is dropped, not kept for later.
+
 ## 4. Commands
 
 Commands change a display at runtime without editing the layout, in the style of
@@ -247,6 +268,11 @@ their members (`navigation.position.latitude`, `navigation.attitude.roll`,
 object, and splits the object when it arrives; the editor does the same
 (`mdl.js objectOf()`, `layout.c layout_object_path()`).
 
+A `null` for an object clears its members, and a `null` on `steering.autopilot.*` clears that
+path (there is no target in standby). On any other path the display ignores it and keeps the
+last value until it is stale: with several sources, one may send `null` while another sends
+the value.
+
 ## 7. Limits
 
 | Quantity | Limit | Where enforced |
@@ -254,8 +280,8 @@ object, and splits the object when it arrives; the editor does the same
 | Pages per layout | 16 | `mdl.js LIMITS`, `layout.h L_MAX_PAGES` |
 | Widgets per layout / per page | 160 / 32 | both |
 | Distinct Signal K paths | 128 | both |
-| Graphs / `select` widgets | 16 / 16 | both |
-| Zones per widget, options per select | 4, 6 | both |
+| Graphs / `select` and `autopilot` widgets | 16 / 16 | both |
+| Zones per widget, options per select, modes per autopilot | 4, 6, 4 | both (the modes: `mdl.js`) |
 | Ids, labels, text, path | 15, 15, 31, 95 | `mdl.js` counts characters, `layout.c` stores bytes: keep non-ASCII text short |
 | Page title | 23 | both |
 | WebSocket message | 96 KB | `sk_client.c RX_MAX` |

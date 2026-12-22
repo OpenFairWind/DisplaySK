@@ -98,6 +98,7 @@ page <id> ["Title"]
 | `timer` | Start countdown with START/PAUSE, SYNC (to the nearest minute) and RESET. After zero it counts up. | `minutes=` (1–60, default 5) | none (it runs on the display) |
 | `battery` | State of charge, volts, amps, temperature and time left of one battery | `soc=` (another state of charge path) `zones=` (on the %) | none |
 | `alert` | A notification: OK, or its state and message | | none |
+| `autopilot` | The autopilot's state, target and heading, with buttons to correct it, let it go, change its mode and tack. See [Autopilot](#autopilot). | `options="Auto:auto,Wind:wind"` (its modes, 2 to 4) `tacks=on` `heading=` (default `navigation.headingMagnetic`) | its own |
 
 These keys work on all widgets:
 
@@ -107,7 +108,7 @@ These keys work on all widgets:
 * **Grid layout**: `span=`, `rowspan=`
 * **Stack layout**: `weight=`
 
-![The drawn widgets on five pages](docs/display-instruments.png)
+![The drawn widgets on six pages](docs/display-instruments.png)
 
 *`signalk-plugin/examples/instruments.mdl` on the display, demo values ([night](docs/display-instruments-night.png)).*
 
@@ -128,6 +129,29 @@ About the new widgets:
 * **Graphs, extremes and timers** are kept on the display's memory: they survive page changes and layout edits that keep the widget, but not a restart. Every graph has 120 points, whatever its length.
 * **Alerts only show** the notification. They make no sound and cannot silence it.
 * They need **firmware 0.5.0** (or player 0.5.0). Older displays skip widgets they don't know; the editor's Displays tab says so.
+
+### Autopilot
+
+```
+autopilot ap label=AUTOPILOT options="Auto:auto,Wind:wind,Route:route" tacks=on
+```
+
+![The autopilot page](docs/pages/instruments/page6_pilot.png)
+
+| Button | Does | Taps |
+|---|---|---|
+| **STANDBY** | Lets go of the helm. It is sent whatever the display knows about the autopilot. | 1 |
+| **-10 -1 +1 +10** | Changes the target by that many degrees. Only while the autopilot is engaged. | 1 |
+| The modes (`options=`) | Engages the autopilot in that mode, or changes the mode | **2** |
+| **TACK PORT**, **TACK STBD** (`tacks=on`) | Tacks. Only while the autopilot is engaged. | **2** |
+
+* **Two taps**: the first one turns the button amber (**CONFIRM**), and the second one, within 4 seconds, sends the command. Rain and spray can press a touch screen, so nothing that turns the boat a lot goes out at the first touch. The corrections do go out at the first touch.
+* **What it shows** comes from the autopilot, never from the tap: the state (green while it steers), the target heading or wind angle, and the heading. A state or a target older than `stale` seconds is drawn dim. When a command fails, the reason shows for 6 seconds.
+* **Modes** are `Label:value`, where the value is a state (or a mode) of your autopilot, for example `auto`, `wind` or `route`.
+* **Which autopilot**: the default one of the Signal K server, on `steering.autopilot`. The plugin sends the commands through the server's autopilot API (signalk-server 2, for plugins that provide an autopilot), or with PUTs to the paths of [`@signalk/signalk-autopilot`](https://github.com/SignalK/signalk-autopilot) (`steering.autopilot.state`, `.actions.adjustHeading`, `.actions.tack`) when no autopilot uses the API.
+* It takes no `path=`, `events=`, action or `goto=`. Give it at least 400×300 pixels.
+
+> **Safety**: this is a convenience, not the autopilot's own control head. It depends on the network, the Signal K server and the plugin. Keep the real control within reach, and try every button in open water first.
 
 **Units** convert the Signal K SI value for display:
 
@@ -155,6 +179,7 @@ Any widget becomes **active** when it has `events=`, an action, or `goto=`.
 | `long` | Held for the long-press time (1 s by default) |
 | `press` / `release` | Finger down / finger up. A release is always sent after a press, even if the finger slides away. |
 | `change` | A slider was released (the value is in Signal K SI units), or a choice of a `select` was tapped (its value). |
+| `standby`, `mode`, `adjust`, `tack` | A button of an `autopilot` (value: the mode; the degrees; −1 port, 1 starboard). It always sends these; they are not for `events=`. |
 
 Each event reaches the plugin as `{page, id, event, value}`. The plugin re-publishes
 it on **`displays.<id>.event`** (with the display id added), so Node-RED, other plugins or KIP can react to any
@@ -202,13 +227,13 @@ See `signalk-plugin/examples/default.mdl`. It has four pages:
 * Nav
 * Boat: light switches with toggle, a horn with press/release, a battery bar, a dimmer slider, a bilge LED and a goto button
 
-`signalk-plugin/examples/instruments.mdl` shows every drawn widget: wind, compass, position, clock, heel, horizon, graph, batteries, selector, timer and alerts.
+`signalk-plugin/examples/instruments.mdl` shows every drawn widget: wind, compass, position, clock, heel, horizon, graph, batteries, selector, timer, alerts and the autopilot.
 
 `signalk-plugin/examples/boat-data.mdl` is a full-size one: 16 grid pages and 80 values from a real boat, made with the editor's **⚡ From Signal K** and edited by hand ([docs/examples.md §8](docs/examples.md#8-a-real-boats-data-made-with-from-signal-k)).
 
 ## Limits
 
 * 16 pages, 160 widgets (32 per page) and 128 different Signal K paths
-* 16 graphs (`graph`, or `value` with `minutes=`) and 16 `select` widgets
+* 16 graphs (`graph`, or `value` with `minutes=`) and 16 `select` and `autopilot` widgets
 * Ids: 15 characters. Text: 31 characters. Labels: 15 characters. `select` option labels and values: 15 characters each.
 * Large numbers use a digits-only font. A `value` widget that receives a string (for example `ON`) switches to a text font.

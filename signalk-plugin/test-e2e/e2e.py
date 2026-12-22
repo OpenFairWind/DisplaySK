@@ -413,6 +413,13 @@ with sync_playwright() as p:
     pg.screenshot(path='15_instruments_power.png')
     show(4, 'bilge'); time.sleep(1)
     assert 'ALARM' in svg('bilge') and '&lt;b&gt;in&lt;/b&gt;' in svg('bilge') and pg.locator('.w[data-id="bilge"] b').count() == 0, 'text from Signal K is escaped'
+    show(5, 'ap')                           # the server's autopilot, in standby
+    pg.wait_for_function("document.querySelector('.w[data-id=\"ap\"]').textContent.includes('HEADING')")
+    assert all(t in svg('ap') for t in ['STANDBY', 'TACK PORT', '+10', 'Route']) and 'TARGET' not in svg('ap')
+    pg.click('.w[data-id="ap"]')
+    labels = pg.locator('#inspector .field label').all_inner_texts()
+    pg.screenshot(path='16_autopilot.png')
+    assert 'tacks' in labels and 'Action' not in labels and 'path' not in labels, labels
     # every new type from the palette, on a free page: compiles, draws, no NaN
     pg.click('text=+ Page')
     pg.select_option('.inspector select >> nth=0', 'free')
@@ -442,6 +449,35 @@ with sync_playwright() as p:
     assert 'firmware 0.4.4 does not show: position, clock' in pg.locator('tr:has(td b:text-is("bridge"))').inner_text()
     pg.click('#save'); time.sleep(2.5)
     assert next(d for d in state()['displays'] if d['id'] == 'bridge')['pages'][0]['id'] == 'wind'
+
+    # the buttons of the autopilot, as a display sends them, to the pretend pilot of the server
+    # (test-e2e/fake-pilot, registered with the autopilot API)
+    import urllib.error
+    self_url = BASE + '/signalk/v1/api/vessels/self/'
+    def press(event, value=None):
+        body = json.dumps({'value': {k: v for k, v in dict(page='pilot', id='ap', event=event, value=value).items() if v is not None}}).encode()
+        r = urllib.request.Request(self_url + 'displays/bridge/event', body, {'Content-Type': 'application/json'}, method='PUT')
+        try: a = json.load(urllib.request.urlopen(r))
+        except urllib.error.HTTPError as e: a = json.load(e)
+        for _ in range(50):                 # the answer may come later: ask for it
+            if a.get('state') != 'PENDING': break
+            time.sleep(0.1)
+            href = a['href']
+            a = json.load(urllib.request.urlopen(self_url.split('/signalk/')[0] + href))
+        return a['statusCode']
+    def value(path): return json.load(urllib.request.urlopen(self_url + path.replace('.', '/')))['value']
+    AP = 'steering.autopilot.'
+    assert value(AP + 'state') == 'standby'
+    assert press('adjust', 10) == 400, 'no corrections in standby'
+    assert press('mode', 0) == 200 and value(AP + 'state') == 'auto' and value(AP + 'engaged') is True
+    t0 = value(AP + 'target')
+    assert press('adjust', -10) == 200 and abs(t0 - value(AP + 'target') - 0.174533) < 1e-4
+    assert press('tack', 1) == 400
+    note = value('displays.bridge.command')['cmds'][0]
+    assert note == {'id': 'ap', 'prop': 'text', 'value': 'Tack works in wind mode only'}, note
+    assert press('mode', 1) == 200 and value(AP + 'state') == 'wind' and press('tack', 1) == 200
+    assert press('mode', 7) == 400 and press('adjust', 90) == 400 and value(AP + 'state') == 'wind'
+    assert press('standby') == 200 and value(AP + 'state') == 'standby'
     b.close()
 
 print('JS errors:', errors)

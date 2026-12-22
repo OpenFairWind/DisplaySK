@@ -52,13 +52,66 @@ static int setj(layout_t *M, const char *path, const char *json, int64_t t)
 }
 
 /* the drawn widgets (0.5.0): their keys, objects from Signal K, zones, graphs, timer, texts */
+/* the same cases as test.js pilotState() */
+static void test_pilot(void)
+{
+    layout_t *M = parse("{\"id\":\"ap\",\"t\":\"autopilot\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"steering.autopilot.state\",\"p\":[\"steering.autopilot.target\",\"steering.autopilot.target.h\",\"steering.autopilot.target.w\",\"steering.autopilot.mode\",\"steering.autopilot.engaged\",\"hdg\"],"
+                        "\"opts\":[\"Auto\",\"Wind\"],\"vals\":[\"auto\",\"wind\"],\"tacks\":true},"
+                        "{\"id\":\"bare\",\"t\":\"autopilot\",\"x\":0,\"y\":0,\"w\":9,\"h\":9},"
+                        "{\"id\":\"nop\",\"t\":\"autopilot\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"opts\":[\"A\"],\"vals\":[\"a\"]}");
+    lpilot_t p;
+    assert(M->nwidgets == 2 && M->wd[0].tacks && !M->wd[1].tacks);
+    layout_pilot(M, &M->wd[1], 1000, &p);                     /* no paths at all */
+    assert(!p.known && !p.engaged && !p.has_num && !strcmp(p.name, "--"));
+    const lwidget_t *w = &M->wd[0];
+    layout_pilot(M, w, 1000, &p);
+    assert(!p.known && !p.engaged && !p.has_num && !strcmp(p.name, "--") && p.opt == -1);
+    setj(M, "steering.autopilot.state", "\"auto\"", 1000); setj(M, "steering.autopilot.target", "1", 1000); setj(M, "steering.autopilot.target.h", "2", 1000);
+    layout_pilot(M, w, 1000, &p);
+    assert(p.known && p.engaged && p.fresh && p.opt == 0 && !p.wind && p.num == 2 && p.num_fresh && !strcmp(p.name, "AUTO"));
+    setj(M, "steering.autopilot.target", "1.5", 8000);                                 /* the other target is stale: the fresh one */
+    layout_pilot(M, w, 8000, &p);
+    assert(p.engaged && !p.fresh && p.num == 1.5 && p.num_fresh && !strcmp(p.name, "AUTO"));
+    layout_pilot(M, w, 90000, &p);                             /* all old: the last known, not fresh */
+    assert(p.engaged && !p.fresh && p.has_num && !p.num_fresh);
+    setj(M, "steering.autopilot.state", "\"wind\"", 90000);
+    layout_pilot(M, w, 90000, &p);
+    assert(p.opt == 1 && p.wind && p.num == 1.5 && !strcmp(p.name, "WIND"));
+    setj(M, "steering.autopilot.target.w", "-0.6", 90000);
+    layout_pilot(M, w, 90000, &p);
+    assert(p.num == -0.6);
+    setj(M, "steering.autopilot.state", "\"standby\"", 90000); setj(M, "steering.autopilot.engaged", "true", 90000); setj(M, "hdg", "3", 90000);
+    layout_pilot(M, w, 90000, &p);
+    assert(p.known && !p.engaged && p.num == 3 && !strcmp(p.name, "STANDBY"));
+    layout_pilot(M, w, 99000, &p);
+    assert(!p.has_num);                                        /* an old heading is not shown */
+    setj(M, "steering.autopilot.state", "\"enabled\"", 99000); setj(M, "steering.autopilot.mode", "\"wind\"", 99000);
+    layout_pilot(M, w, 99000, &p);
+    assert(p.engaged && p.opt == 1 && p.wind);
+    setj(M, "steering.autopilot.mode", "\"gps\"", 99000);
+    layout_pilot(M, w, 99000, &p);
+    assert(p.engaged && p.opt == -1 && !strcmp(p.name, "GPS"));
+    setj(M, "steering.autopilot.state", "null", 99000); setj(M, "steering.autopilot.engaged", "false", 99000);
+    layout_pilot(M, w, 99000, &p);
+    assert(p.known && !p.engaged);
+    setj(M, "steering.autopilot.engaged", "null", 99000);
+    layout_pilot(M, w, 99000, &p);
+    assert(!p.known && !p.engaged);
+    setj(M, "steering.autopilot.state", "\"auto\"", 99000); setj(M, "steering.autopilot.target.h", "1e999", 99000); layout_set_path(M, "steering.autopilot.target.h", V_NUM, NAN, NULL, 99000);
+    layout_pilot(M, w, 99000, &p);
+    assert(!p.num_fresh || isfinite(p.num));
+    cJSON *txt = cJSON_CreateString("Refused");
+    assert(layout_command(M, "ap", "text", txt) && !strcmp(M->wd[0].text, "Refused"));
+    cJSON_Delete(txt);
+}
+
 static void test_widgets(void)
 {
     char s[64], d[64], obj[L_PATH];
     double si;
     layout_t *M = parse(
         "{\"id\":\"pos\",\"t\":\"position\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"navigation.position.latitude\",\"p\":[\"navigation.position.longitude\"]},"
-        "{\"id\":\"w\",\"t\":\"wind\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"a\",\"p\":[\"\",\"b\",5,null,\"x\",\"y\"],\"tack\":400},"
+        "{\"id\":\"w\",\"t\":\"wind\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"a\",\"p\":[\"\",\"b\",5,null,\"x\",\"y\",\"z\"],\"tack\":400},"
         "{\"id\":\"v\",\"t\":\"value\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"depth\",\"unit\":\"m\",\"minmax\":true,\"mins\":2,"
           "\"zones\":[[null,3,\"alarm\"],[3,5,\"warn\"],[5,null,\"odd\"],7,[1e999,\"a\",\"nominal\"]]},"
         "{\"id\":\"al\",\"t\":\"alert\",\"x\":0,\"y\":0,\"w\":9,\"h\":9,\"path\":\"notifications.bilge.state\",\"p\":[\"notifications.bilge.message\"]},"
@@ -101,6 +154,10 @@ static void test_widgets(void)
     setj(M, "mode", "\"eco\"", 1000); assert(layout_select_index(M, sl) == 2);
     setj(M, "mode", "false", 1000);  assert(layout_select_index(M, sl) == 0);
     setj(M, "mode", "7", 1000);      assert(layout_select_index(M, sl) == -1);
+
+    /* null from one source must not wipe another source's value: it only gets old */
+    setj(M, "mode", "1", 1000); setj(M, "mode", "null", 1100);
+    assert(layout_select_index(M, sl) == 1 && layout_path_num(M, sl->path, 1100, &si));
 
     /* zones: the most severe one the value is in; open ends; ends count */
     assert(layout_zone(v, -50) == Z_ALARM && layout_zone(v, 3) == Z_ALARM && layout_zone(v, 4) == Z_WARN);
@@ -283,6 +340,7 @@ int main(void)
     assert(layout_parse(&L, land, err, sizeof err) && L.screen_rot == 180);
     cJSON_Delete(land);
 
+    test_pilot();
     test_widgets();
 
     /* bad input */
