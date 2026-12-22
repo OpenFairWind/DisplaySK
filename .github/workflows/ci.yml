@@ -27,11 +27,11 @@ jobs:
       matrix:
         node: [20, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: node test.js
@@ -44,16 +44,16 @@ jobs:
     name: Host C tests and LVGL simulator
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install pillow
       - name: Cache LVGL and cJSON builds
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: host-test/sim/.build
           key: sim-${{ runner.os }}-${{ hashFiles('host-test/sim/run.sh') }}
@@ -98,7 +98,7 @@ jobs:
       - name: Documentation figures
         working-directory: host-test/sim
         run: ./figures.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: display-figures
           path: |
@@ -116,11 +116,11 @@ jobs:
       SK_PORT: '3000'
       CONF: ${{ github.workspace }}/../skconf
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install signalk-server and Playwright
@@ -149,7 +149,7 @@ jobs:
         if: always()
         working-directory: signalk-plugin/test-e2e
         run: tail -n 50 "$CONF/sk.log" ./*.log || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: e2e-screenshots
@@ -166,7 +166,7 @@ jobs:
       matrix:
         profile: [olimex_p4_pc, olimex_p4_pc_c6, waveshare_p4_module_devkit]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Olimex BSP (LT8912B HDMI)
         run: git clone --depth 1 https://github.com/OLIMEX/ESP32-P4-PC.git "$GITHUB_WORKSPACE/../ESP32-P4-PC"
       - name: Build
@@ -177,7 +177,7 @@ jobs:
           idf.py --version
           idf.py -B build/${{ matrix.profile }} -DMAST_BOARD=${{ matrix.profile }} set-target esp32p4
           idf.py -B build/${{ matrix.profile }} build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: success()
         with:
           name: firmware-${{ matrix.profile }}
@@ -206,7 +206,7 @@ jobs:
             runner: ubuntu-24.04-arm
             server: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build tools
         run: |
           apt-get update -q
@@ -236,7 +236,7 @@ jobs:
           file $B | grep 'ELF 32-bit LSB.*ARM, EABI5'
           OUT=$(qemu-arm -L /usr/arm-linux-gnueabihf $B --help 2>&1 || true)   # --help exits 2 (usage)
           echo "$OUT" | grep 'DisplaySK player (raspberry-pi-lite)'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: matrix.server
         with:
           node-version: 22
@@ -262,11 +262,11 @@ jobs:
             sh players/common/package.sh raspberry-pi arm64 dist
             sh players/common/package.sh raspberry-pi-lite armhf dist   # Raspberry Pi OS 32-bit
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-player-linux-${{ matrix.arch }}
           path: dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: player-linux-${{ matrix.arch }}
@@ -283,7 +283,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -302,11 +302,11 @@ jobs:
         run: sh players/common/test/smoke.sh players/windows/build/displaysk-player.exe smoke
       - name: Release package
         run: sh players/common/package.sh windows x86_64 dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-player-windows-x86_64
           path: dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: player-windows-x86_64
@@ -326,7 +326,7 @@ jobs:
           - target: macos-intel
             runner: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         shell: bash
         run: |
@@ -338,11 +338,11 @@ jobs:
         run: sh players/common/test/smoke.sh players/${{ matrix.target }}/build/displaysk-player smoke
       - name: Release package
         run: sh players/common/package.sh ${{ matrix.target }} - dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-player-${{ matrix.target }}
           path: dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: player-${{ matrix.target }}
@@ -357,8 +357,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Pack the Signal K plugin and the remote
@@ -366,11 +366,11 @@ jobs:
           mkdir -p dist
           (cd signalk-plugin && npm pack --pack-destination ../dist)
           (cd signalk-remote && npm pack --pack-destination ../dist)
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: firmware-*
           path: dist/firmware
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-player-*
           path: dist
