@@ -7,7 +7,9 @@
 //   2. a restart uses the saved certificate and token
 //   3. the server gets another certificate: refused, the token is not sent; "Trust new
 //      certificate" by keyboard in Settings, connected again
-//   4. ws:// to the http port, which only redirects: the display says that SSL is on
+//   4. the display's device is deleted in the admin: the 401 drops the stored token, access is
+//      asked for again and approved; a server that is away for a while does not
+//   5. ws:// to the http port, which only redirects: the display says that SSL is on
 const { spawn } = require('child_process')
 const crypto = require('crypto')
 const fs = require('fs')
@@ -104,9 +106,12 @@ async function main () {
   const login = await call('POST', '/signalk/v1/auth/login', { username: 'admin', password })
   const admin = login.body.token
   check(admin, 'admin login')
-  const ask = await until('access request', async () => { const r = await call('GET', '/skServer/security/access/requests', null, admin); return Array.isArray(r.body) && r.body[0] })
-  await call('PUT', `/skServer/security/access/requests/${ask.accessIdentifier}/approved`, { permissions: 'readwrite', expiration: '1y' }, admin)
-  await saw('access approved')
+  const approve = async () => {
+    const ask = await until('access request', async () => { const r = await call('GET', '/skServer/security/access/requests', null, admin); return Array.isArray(r.body) && r.body[0] })
+    await call('PUT', `/skServer/security/access/requests/${ask.accessIdentifier}/approved`, { permissions: 'readwrite', expiration: '1y' }, admin)
+    await saw('access approved')
+  }
+  await approve()
   await saw('new layout: ')
   check(seen('server certificate trusted and saved: ' + fp1.slice(0, 16)), 'certificate saved')
   check(nvs().includes(fp1), 'certificate in NVS')
@@ -134,6 +139,33 @@ async function main () {
   await saw('server certificate trusted and saved: ' + fp2.slice(0, 16))
   await saw('sk: connected')
   check(nvs().includes(fp2) && !nvs().includes(fp1), 'the new certificate replaced the old one')
+
+  step('the token is revoked: dropped, asked for again and approved')
+  const token = () => JSON.stringify(JSON.parse(nvs())).match(/"sk_token":\s*"([^"]+)"/)?.[1]
+  const revoked = token()
+  check(revoked, 'a stored token')
+  const devices = (await call('GET', '/skServer/security/devices', null, admin)).body
+  check(devices.length === 1, 'one device')
+  await call('DELETE', '/skServer/security/devices/' + devices[0].clientId, null, admin)
+  await stop(server)   // the token is checked when the display connects
+  await startServer()
+  await saw('the server refused the stored token')
+  await saw('access requested as')
+  await approve()
+  check(token() && token() !== revoked, 'a new token stored')
+  check(log.slice(mark).filter(l => l.includes('refused the stored token')).length === 1, 'refused once')
+  mark += log.slice(mark).findIndex(l => l.includes('access approved'))
+  await saw('sk: connected')   // the same layout again is not logged: look at the announce
+  await sleep(1000)
+  check(!seen('PUT refused') && !seen('refused the stored token'), 'the new token can write')
+
+  step('the server is away for a while: the token stays')
+  await stop(server)
+  await saw('connect to localhost')
+  await startServer()
+  await saw('sk: connected')
+  await sleep(1000)
+  check(!seen('refused the stored token') && !seen('access requested'), 'nothing asked again')
   await quit()
 
   step('ws:// to the http port of a server with SSL on')

@@ -4,7 +4,12 @@
  * ping_interval_sec and drops a link with no pong for pingpong_timeout_sec.
  * Events go to the registered handler from that thread, as on the board:
  * CONNECTED, DATA (in chunks of buffer_size, with payload_offset/payload_len),
- * ERROR (with the handshake status, e.g. 401), DISCONNECTED.
+ * ERROR, DISCONNECTED. Errors are reported as esp_websocket_client 1.9 does, so that
+ * the firmware code meets here what it meets on a board:
+ *  - ERROR is sent before error_type is set: it carries the type of the failure before
+ *    (NONE after a connection); a refused handshake is TCP_TRANSPORT, never HANDSHAKE;
+ *  - esp_ws_handshake_status_code is the last HTTP answer since start(), kept when a
+ *    later attempt gets none (0 = none yet, -1 = an answer that is not HTTP).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +36,7 @@ struct shim_ws {
     plat_thread_t th;
     bool running;
     volatile bool stop_req;
+    esp_websocket_error_codes_t err;   /* thread only: goes out with every event */
     plat_mutex_t send_m;         /* one frame at a time; held by the thread to retire the socket */
     plat_mutex_t sock_m;         /* conn + connected */
     shim_conn_t *conn;           /* NULL: none */
@@ -73,6 +79,7 @@ static void emit(struct shim_ws *w, int id, esp_websocket_event_data_t *d)
     esp_websocket_event_data_t empty;
     if (!d) { memset(&empty, 0, sizeof empty); d = &empty; }
     d->client = w;
+    d->error_handle = w->err;
     if (w->handler) w->handler(w->handler_arg, "WEBSOCKET_EVENTS", id, d);
 }
 
@@ -151,8 +158,15 @@ static bool buf_add(buf_t *b, const void *d, size_t n)
 }
 static void buf_drop(buf_t *b, size_t n) { memmove(b->b, b->b + n, b->len - n); b->len -= n; }
 
-/* Handshake: true when the server switched protocols; *status = HTTP status (0 = no answer). */
-static bool handshake(struct shim_ws *w, const char *host, int port, const char *path, buf_t *rx, int *status)
+/* ERROR, then the type for the events that follow */
+static void fail(struct shim_ws *w, esp_websocket_error_type_t type)
+{
+    emit(w, WEBSOCKET_EVENT_ERROR, NULL);
+    w->err.error_type = type;
+}
+
+/* Handshake: true when the server switched protocols. An answer sets the status in w->err. */
+static bool handshake(struct shim_ws *w, const char *host, int port, const char *path, buf_t *rx)
 {
     uint8_t key[16];
     char k64[32];
@@ -163,7 +177,6 @@ static bool handshake(struct shim_ws *w, const char *host, int port, const char 
                      "GET %s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                      "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: DisplaySK-player\r\n%s\r\n",
                      path, host, port, k64, w->headers ? w->headers : "");
-    *status = 0;
     if (n <= 0 || n >= (int)sizeof req || conn_send_all(w->conn, req, n) < 0) return false;
     int64_t end = plat_mono_us() + (int64_t)w->net_ms * 1000;
     char tmp[2048];
@@ -171,9 +184,9 @@ static bool handshake(struct shim_ws *w, const char *host, int port, const char 
         if (rx->len >= 4) {
             for (size_t i = 0; i + 3 < rx->len; i++) {
                 if (!memcmp(rx->b + i, "\r\n\r\n", 4)) {
-                    int code = 0;
+                    int code = 0;   /* as the transport: -1 when there is no status */
                     if (rx->len > 12 && !memcmp(rx->b, "HTTP/1.", 7)) code = atoi((const char *)rx->b + 9);
-                    *status = code;
+                    w->err.esp_ws_handshake_status_code = code ? code : -1;
                     buf_drop(rx, i + 4);
                     return code == 101;
                 }
@@ -214,14 +227,12 @@ static void session(struct shim_ws *w, const char *host, int port, bool tls, con
     buf_t rx = {0}, msg = {0};
     uint8_t msg_op = 0;
     char tmp[16384];
-    esp_websocket_event_data_t ed;
-    memset(&ed, 0, sizeof ed);
+    bool up = false;
 
     shim_conn_t *s = conn_open(host, port, w->net_ms);
     if (!s) {
-        ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT;
         ESP_LOGE(TAG, "connect to %s:%d failed", host, port);
-        emit(w, WEBSOCKET_EVENT_ERROR, &ed);
+        fail(w, WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT);
         emit(w, WEBSOCKET_EVENT_DISCONNECTED, NULL);
         return;
     }
@@ -230,22 +241,20 @@ static void session(struct shim_ws *w, const char *host, int port, bool tls, con
     plat_mutex_unlock(&w->sock_m);
     if (w->stop_req) conn_shutdown(s);
 
-    int status = 0;
     if (tls && !conn_start_tls(s, w->attach, w->net_ms, &w->stop_req)) {
-        ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT;
-        emit(w, WEBSOCKET_EVENT_ERROR, &ed);
+        fail(w, WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT);
         goto out;
     }
-    if (!handshake(w, host, port, path, &rx, &status)) {
-        ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_HANDSHAKE;
-        ed.error_handle.esp_ws_handshake_status_code = status;
-        if (!w->stop_req) ESP_LOGE(TAG, "handshake with %s:%d failed (HTTP %d)", host, port, status);
-        emit(w, WEBSOCKET_EVENT_ERROR, &ed);
+    if (!handshake(w, host, port, path, &rx)) {
+        if (!w->stop_req) ESP_LOGE(TAG, "handshake with %s:%d failed (last HTTP status %d)", host, port, w->err.esp_ws_handshake_status_code);
+        fail(w, WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT);
         goto out;
     }
     plat_mutex_lock(&w->sock_m);
     w->connected = true;
     plat_mutex_unlock(&w->sock_m);
+    up = true;
+    w->err.error_type = WEBSOCKET_ERROR_TYPE_NONE;
     emit(w, WEBSOCKET_EVENT_CONNECTED, NULL);
 
     int64_t next_ping = plat_mono_us() + (int64_t)w->ping_s * 1000000;
@@ -259,8 +268,7 @@ static void session(struct shim_ws *w, const char *host, int port, bool tls, con
         }
         if (ping_out && now - ping_out > (int64_t)w->pong_s * 1000000) {
             ESP_LOGW(TAG, "no PONG for %d s: link dead", w->pong_s);
-            ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_PONG_TIMEOUT;
-            emit(w, WEBSOCKET_EVENT_ERROR, &ed);
+            fail(w, WEBSOCKET_ERROR_TYPE_PONG_TIMEOUT);
             break;
         }
         int wr = conn_wait(s, 200);
@@ -305,7 +313,7 @@ static void session(struct shim_ws *w, const char *host, int port, bool tls, con
         }
         if (bad || closed) {
             if (closed) {
-                ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_SERVER_CLOSE;
+                w->err.error_type = WEBSOCKET_ERROR_TYPE_SERVER_CLOSE;
                 emit(w, WEBSOCKET_EVENT_CLOSED, NULL);
             }
             break;
@@ -318,7 +326,7 @@ out:
     conn_shutdown(s);                      /* ends a send in progress */
     plat_mutex_lock(&w->send_m);           /* ... and waits for it */
     plat_mutex_lock(&w->sock_m);
-    bool was = w->conn && status == 101;
+    bool was = w->conn && up;
     w->conn = NULL;
     plat_mutex_unlock(&w->sock_m);
     plat_mutex_unlock(&w->send_m);
@@ -351,6 +359,7 @@ esp_err_t esp_websocket_client_start(esp_websocket_client_handle_t w)
     plat_mutex_lock(&w->m);
     if (w->running) { plat_mutex_unlock(&w->m); return ESP_FAIL; }
     w->stop_req = false;
+    w->err.esp_ws_handshake_status_code = 0;   /* a new transport, as the component makes */
     w->running = plat_thread_start(&w->th, client_thread, w);
     plat_mutex_unlock(&w->m);
     return w->running ? ESP_OK : ESP_FAIL;
