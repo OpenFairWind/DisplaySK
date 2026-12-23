@@ -1,5 +1,6 @@
 /* Player settings: defaults < config file < command line. */
 #include "player_config.h"
+#include "sk_url.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -128,7 +129,11 @@ static bool set_opt(const char *k, const char *v)
     else if (!strcmp(k, "id2")) { if (strlen(v) >= sizeof s_id2) return false; CP(s_id2, v); }
     else if (!strcmp(k, "board")) CP(g_cfg.board, v);
     else if (!strcmp(k, "server")) {
-        /* "host" or "host:port": the menuconfig MAST_SK_HOST/PORT */
+        /* "host", "host:port" (the menuconfig MAST_SK_HOST/PORT), or an address as on the
+           Settings screen: ws://, wss://, http://, https:// (MAST_SK_TLS) */
+        if (strstr(v, "://"))
+            return sk_url_parse(v, g_cfg.sk_host, sizeof g_cfg.sk_host, &g_cfg.sk_port, &g_cfg.sk_tls) == SKU_OK;
+        g_cfg.sk_tls = false;
         const char *c = strrchr(v, ':');
         if (c && !strchr(v, ']') && strchr(v, ':') == c) {
             snprintf(g_cfg.sk_host, sizeof g_cfg.sk_host, "%.*s", (int)(c - v), v);
@@ -227,7 +232,8 @@ void player_config_usage(const char *argv0)
         "DisplaySK player (%s)\n"
         "usage: %s [--config FILE] [--option value ...]\n"
         "  --id ID                display id, ^[a-z0-9_]{1,15}$ (default: from the host name)\n"
-        "  --server HOST[:PORT]   fixed Signal K server (default: Settings screen, then mDNS)\n"
+        "  --server HOST[:PORT]   fixed Signal K server, or wss://HOST[:PORT] with SSL on\n"
+        "                         (default: Settings screen, then mDNS)\n"
         "  --token TOKEN          fixed Signal K token (default: device access request)\n"
         "  --backend sdl|drm|fbdev\n"
         "  --size WxH             panel size (default 1280x720)\n"

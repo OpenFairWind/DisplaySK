@@ -41,7 +41,7 @@ compiles the **firmware's own sources, unchanged**:
 | `ui.c` | pages, widgets, swipes, taps, sliders, page indicator, night palette, rotation, keyboard navigation |
 | `settings_ui.c` | the Settings screen: network, Wi-Fi scan and join, Signal K server, access status, Portrait/Landscape |
 | `layout.c` | layout JSON v2, unit conversion and formatting, commands |
-| `sk_client.c`, `sk_access.c`, `sk_url.c` | WebSocket, announce, subscriptions, PUT, server choice (screen > config > mDNS), device access request |
+| `sk_client.c`, `sk_access.c`, `sk_url.c`, `sk_pin.c`, `sk_tls.c` | WebSocket, announce, subscriptions, PUT, server choice (screen > config > mDNS), device access request |
 | `keynav.c`, `hid_boot.c` | arrow-key navigation; keyboard keys (evdev keys are turned into USB boot reports first) |
 | `fonts/` | the digit fonts |
 
@@ -59,9 +59,9 @@ flowchart TB
   subgraph SHIM["players/common/shim: ESP-IDF on threads"]
     RT[FreeRTOS tasks, queues, semaphores<br/>esp_timer, esp_log<br/>shim_rtos.c, plat.c]
     NVS[nvs_* : data-dir/id/nvs.json<br/>shim_nvs.c]
-    WS[esp_websocket_client: ws://, ping/pong, reconnect<br/>shim_ws.c]
+    WS[esp_websocket_client: ws://, wss://, ping/pong, reconnect<br/>shim_ws.c, shim_conn.c]
     HTTP[esp_http_client<br/>shim_http.c]
-    MD[mdns_query_ptr: _signalk-ws._tcp<br/>shim_mdns.c]
+    MD[mdns_query_async: _signalk-wss._tcp, _signalk-ws._tcp<br/>shim_mdns.c]
     CFG[sdkconfig.h: CONFIG_MAST_* from the player's config]
   end
   subgraph SRC["players/common/src"]
@@ -187,7 +187,7 @@ Ethernet-to-Wi-Fi failover.
 flowchart LR
   D[built-in defaults<br/>per target] --> F[player.conf<br/>name = value] --> C[command line<br/>--name value] --> G((g_cfg))
   G -- "sdkconfig.h<br/>CONFIG_MAST_*" --> FW[firmware sources]
-  S[Settings screen] -- "sk_server, sk_token, sk_href" --> N[(data-dir/&lt;id&gt;/nvs.json)]
+  S[Settings screen] -- "sk_server, sk_token, sk_href, sk_pin" --> N[(data-dir/&lt;id&gt;/nvs.json)]
   N --> FW
 ```
 
@@ -198,7 +198,7 @@ flowchart LR
   Default locations: `/etc/displaysk/player.conf` (service), `~/.config/displaysk/`,
   `%APPDATA%\DisplaySK\`, `~/Library/Application Support/DisplaySK/`.
 * **`nvs.json`** replaces the board's NVS: the server set on the Settings screen
-  (`sk_server`), the device token (`sk_token`) and a pending access request (`sk_href`).
+  (`sk_server`), its TLS certificate's fingerprint (`sk_pin`), the device token (`sk_token`) and a pending access request (`sk_href`).
   It is written atomically (temporary file, then rename), so a power cut never leaves half a file.
 * **`splash.bin`**, next to it, replaces the board's 1 MB `splash` flash partition
   (`shim_partition.c`): the splash screen image the editor sent, with its header. Like flash,

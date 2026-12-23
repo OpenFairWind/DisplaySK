@@ -7,17 +7,25 @@
 
 static char host[SKU_HOST_MAX];
 static int port;
+static bool tls;
 
-static sku_err_t P(const char *s) { return sk_url_parse(s, host, sizeof host, &port); }
+static sku_err_t P(const char *s) { return sk_url_parse(s, host, sizeof host, &port, &tls); }
 
-static void ok(const char *in, const char *h, int p)
+static void ok_tls(const char *in, const char *h, int p, bool t)
 {
     sku_err_t e = P(in);
-    if (e != SKU_OK || strcmp(host, h) || port != p) {
+    if (e != SKU_OK || strcmp(host, h) || port != p || tls != t) {
         printf("FAIL %s -> %d %s:%d (want %s:%d)\n", in, e, host, port, h, p);
         assert(0);
     }
+    /* the saved form reads back the same */
+    char addr[SKU_ADDR_MAX], h2[SKU_HOST_MAX];
+    int p2;
+    bool t2;
+    sk_url_format(addr, sizeof addr, host, port, tls);
+    assert(sk_url_parse(addr, h2, sizeof h2, &p2, &t2) == SKU_OK && !strcmp(h2, h) && p2 == p && t2 == t);
 }
+static void ok(const char *in, const char *h, int p) { ok_tls(in, h, p, false); }
 
 int main(void)
 {
@@ -35,8 +43,13 @@ int main(void)
     assert(P("") == SKU_EMPTY && host[0] == 0 && port == 0);
     assert(P("   ") == SKU_EMPTY);
     assert(P(NULL) == SKU_EMPTY);
-    assert(P("wss://demo.signalk.org/signalk/v1/stream") == SKU_TLS);
-    assert(P("HTTPS://demo.signalk.org") == SKU_TLS);
+    ok_tls("wss://demo.signalk.org/signalk/v1/stream", "demo.signalk.org", 443, true);
+    ok_tls("HTTPS://demo.signalk.org", "demo.signalk.org", 443, true);
+    ok_tls(" wss://192.168.1.113:3443 ", "192.168.1.113", 3443, true);
+    ok_tls("https://pi:3000/admin/", "pi", 3000, true);
+    assert(P("wss://") == SKU_HOST && !tls);
+    assert(P("wss://pi:0") == SKU_PORT && !tls);
+    assert(P("wsss://pi") == SKU_SCHEME && P("httpss://pi") == SKU_SCHEME);
     assert(P("tcp://pi:10110") == SKU_SCHEME);
     assert(P("ws://") == SKU_HOST);
     assert(P(":3000") == SKU_HOST);
@@ -55,13 +68,13 @@ int main(void)
     assert(P(longh) == SKU_HOST);                      /* host longer than 63 */
     longh[63] = 0;
     assert(P(longh) == SKU_OK && strlen(host) == 63);
+    ok_tls("wss://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:65535", longh, 65535, true);
     char tiny[4];
-    assert(sk_url_parse("pi.local", tiny, sizeof tiny, &port) == SKU_HOST);   /* never overflows */
+    assert(sk_url_parse("pi.local", tiny, sizeof tiny, &port, &tls) == SKU_HOST);   /* never overflows */
     memset(longh, 'a', 99); longh[99] = 0;
     assert(P(longh) == SKU_TOO_LONG);
 
     for (int e = SKU_OK; e <= SKU_TOO_LONG; e++) assert(sk_url_error_text((sku_err_t)e));
-    assert(strstr(sk_url_error_text(SKU_TLS), "ws://"));
 
     /* display id */
     char id[SKU_ID_MAX];

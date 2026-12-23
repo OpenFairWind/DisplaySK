@@ -122,9 +122,16 @@ static void test_config(void)
     const char *a2[] = { "--config", conf, "--data-dir", dir, "--instance", "2", "--server=boat.local" };
     CHECK(load(a2, 7));
     CHECK(!strcmp(g_cfg.id, "cockpit_2") && !strcmp(g_cfg.output, "HDMI-A-2") && !strcmp(g_cfg.input, "usb-0:1.2"));
-    CHECK(!strcmp(g_cfg.sk_host, "boat.local") && g_cfg.sk_port == 3001);
+    CHECK(!strcmp(g_cfg.sk_host, "boat.local") && g_cfg.sk_port == 3001 && !g_cfg.sk_tls);
     const char *a3[] = { "--config", conf, "--data-dir", dir, "--instance", "2", "--id2", "helm" };
     CHECK(load(a3, 8) && !strcmp(g_cfg.id, "helm"));
+    /* an address with a scheme, as on the Settings screen */
+    const char *a5[] = { "--config", conf, "--data-dir", dir, "--server", "wss://boat.local:3443" };
+    CHECK(load(a5, 6) && !strcmp(g_cfg.sk_host, "boat.local") && g_cfg.sk_port == 3443 && g_cfg.sk_tls);
+    const char *a6[] = { "--config", conf, "--data-dir", dir, "--server", "ws://10.0.0.7:3000/signalk" };
+    CHECK(load(a6, 6) && !strcmp(g_cfg.sk_host, "10.0.0.7") && g_cfg.sk_port == 3000 && !g_cfg.sk_tls);
+    const char *b7[] = { "--config", conf, "--data-dir", dir, "--server", "tcp://10.0.0.7" };
+    CHECK(!load(b7, 6));
     /* bad values are refused */
     const char *b1[] = { "--config", conf, "--data-dir", dir, "--id", "List" };
     CHECK(!load(b1, 6));

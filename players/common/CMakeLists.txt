@@ -15,6 +15,7 @@ set(PLAYER_DEFAULT_TURN_WINDOW 0 CACHE STRING "1: the window turns with a portra
 option(PLAYER_BUNDLE_SDL "build SDL2 from source (static) instead of using the system one" OFF)
 set(LVGL_DIR "" CACHE PATH "LVGL v9.6.0 source tree (default: downloaded)")
 set(CJSON_DIR "" CACHE PATH "cJSON source tree (default: downloaded)")
+set(MBEDTLS_DIR "" CACHE PATH "mbedTLS 3.6 release source tree (default: downloaded)")
 set(PLAYER_VERSION "0.5.0")
 
 set(CMAKE_C_STANDARD 11)
@@ -44,6 +45,29 @@ if(NOT CJSON_DIR)
   set(CJSON_DIR ${cjson_SOURCE_DIR})
 endif()
 
+# mbedTLS 3.6 LTS, the branch in ESP-IDF 5.5: the release archive has its generated
+# sources (the git tree needs Python and Perl to make them). Static, on every target.
+if(NOT MBEDTLS_DIR)
+  FetchContent_Declare(mbedtls
+    URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
+    URL_HASH SHA256=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b)
+  FetchContent_GetProperties(mbedtls)
+  if(NOT mbedtls_POPULATED)
+    FetchContent_Populate(mbedtls)
+  endif()
+  set(MBEDTLS_DIR ${mbedtls_SOURCE_DIR})
+endif()
+file(GLOB MBEDTLS_SRC ${MBEDTLS_DIR}/library/*.c)
+add_library(player_mbedtls STATIC ${MBEDTLS_SRC})
+target_include_directories(player_mbedtls PUBLIC ${MBEDTLS_DIR}/include PRIVATE ${MBEDTLS_DIR}/library)
+target_compile_definitions(player_mbedtls PUBLIC MBEDTLS_USER_CONFIG_FILE="${CMAKE_CURRENT_LIST_DIR}/shim/mbedtls_user.h")
+if(NOT MSVC)
+  target_compile_options(player_mbedtls PRIVATE -w)
+endif()
+if(WIN32)
+  target_link_libraries(player_mbedtls PUBLIC ws2_32 bcrypt)
+endif()
+
 # ------------------------------------------------------------------ LVGL --
 # Same configuration as the host simulator (host-test/sim/run.sh), with 32-bit
 # colour (XRGB8888 = the framebuffer / texture format).
@@ -68,10 +92,10 @@ endif()
 
 # ------------------------------------------------------------- the player --
 set(FW_SRC ${FW}/ui.c ${FW}/widgets.c ${FW}/settings_ui.c ${FW}/keynav.c ${FW}/layout.c ${FW}/sk_client.c
-           ${FW}/sk_access.c ${FW}/sk_url.c ${FW}/hid_boot.c
+           ${FW}/sk_access.c ${FW}/sk_url.c ${FW}/sk_pin.c ${FW}/sk_tls.c ${FW}/hid_boot.c
            ${FW}/splash.c ${FW}/splash_img.c ${FW}/splash_store.c ${FW}/splash_logo.c)
 file(GLOB FONTS ${FW}/fonts/*.c)
-set(SHIM_SRC shim/plat.c shim/shim_rtos.c shim/shim_nvs.c shim/shim_ws.c shim/shim_http.c shim/shim_mdns.c shim/shim_partition.c)
+set(SHIM_SRC shim/plat.c shim/shim_rtos.c shim/shim_nvs.c shim/shim_conn.c shim/shim_ws.c shim/shim_http.c shim/shim_mdns.c shim/shim_partition.c)
 set(SRC src/main.c src/player_config.c src/net_player.c src/nm_parse.c src/blit.c src/test_hook.c)
 
 add_executable(displaysk-player ${SRC} ${SHIM_SRC} ${FW_SRC} ${FONTS} ${CJSON_DIR}/cJSON.c)
@@ -80,7 +104,7 @@ target_compile_definitions(displaysk-player PRIVATE
   PLAYER_BOARD="${PLAYER_BOARD}" PLAYER_VERSION="${PLAYER_VERSION}"
   PLAYER_DEFAULT_NET="${PLAYER_DEFAULT_NET}" PLAYER_DEFAULT_FULLSCREEN=${PLAYER_DEFAULT_FULLSCREEN}
   PLAYER_DEFAULT_TURN_WINDOW=${PLAYER_DEFAULT_TURN_WINDOW})
-target_link_libraries(displaysk-player PRIVATE lvgl)
+target_link_libraries(displaysk-player PRIVATE lvgl player_mbedtls)
 if(NOT MSVC)
   target_compile_options(displaysk-player PRIVATE -Wall -Wno-unused-parameter)
   # every firmware source sees the player's sdkconfig.h, as ESP-IDF's does

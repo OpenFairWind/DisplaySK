@@ -7,7 +7,8 @@
  *                large on-screen keyboard
  *  server view   the Signal K server typed by hand (host:port or ws://...),
  *                for networks where mDNS does not find it; "Automatic" goes
- *                back to mDNS
+ *                back to mDNS. With TLS (wss://) the list view shows when the
+ *                server's certificate changed, and trusts the new one
  *  id view       the display id (displays.<id>.*) typed by hand; "Firmware's"
  *                goes back to the one built in (menuconfig)
  *
@@ -63,7 +64,8 @@
 static settings_colors_t C;
 static void (*s_on_close)(void);
 static lv_obj_t *s_scr, *s_list_view, *s_conn_view;
-static lv_obj_t *s_access_btn;
+static lv_obj_t *s_access_btn, *s_cert_lbl, *s_trust_btn;
+static char s_cert_seen[SKP_HEX];   /* the refused certificate on the screen: what the button trusts */
 static lv_obj_t *s_wifi_lbl, *s_eth_lbl, *s_sk_lbl, *s_list, *s_scan_btn, *s_spinner, *s_forget;
 static lv_obj_t *s_nets_row;   /* "Networks" + Scan; hidden with the list when the OS manages the network */
 static lv_obj_t *s_srv_btn;    /* where the frame starts when there is no Wi-Fi list */
@@ -318,7 +320,7 @@ static void update_status(void)
 {
     net_wifi_status_t st;
     net_wifi_status(&st);
-    char t[200];
+    char t[240];
     uint32_t col = C.fg;
     switch (st.state) {
     case NET_WIFI_ABSENT:     snprintf(t, sizeof t, "Wi-Fi: not on this board"); col = C.dim; break;
@@ -348,16 +350,33 @@ static void update_status(void)
     const char *at = sk_auth_text(auth);
     sk_server_t srv;
     sk_client_server(&srv);
-    char where[SKU_HOST_MAX + 40];
+    char addr[SKU_ADDR_MAX], where[SKU_ADDR_MAX + 40];
+    sk_url_format(addr, sizeof addr, srv.host, srv.port, srv.tls);
     switch (srv.src) {
     case SK_SRC_SEARCHING:  snprintf(where, sizeof where, "searching with mDNS ..."); break;
-    case SK_SRC_MDNS:       snprintf(where, sizeof where, "%s:%d (found by mDNS)", srv.host, srv.port); break;
-    case SK_SRC_MANUAL:     snprintf(where, sizeof where, "%s:%d (set here)", srv.host, srv.port); break;
-    case SK_SRC_MENUCONFIG: snprintf(where, sizeof where, "%s:%d (%s)", srv.host, srv.port, MAST_FIXED_SERVER_TEXT); break;
+    case SK_SRC_MDNS:       snprintf(where, sizeof where, "%s (found by mDNS)", addr); break;
+    case SK_SRC_MANUAL:     snprintf(where, sizeof where, "%s (set here)", addr); break;
+    case SK_SRC_MENUCONFIG: snprintf(where, sizeof where, "%s (%s)", addr, MAST_FIXED_SERVER_TEXT); break;
     }
     char id[SKU_ID_MAX];
     bool id_saved;
     sk_client_display_id(id, sizeof id, &id_saved);
+    sk_cert_t cert;
+    sk_client_cert(&cert);
+    char ct[200] = "", was[SKP_SHORT], now[SKP_SHORT];
+    if (cert.state == SK_CERT_CHANGED) {
+        sk_pin_short(cert.pin, was);
+        sk_pin_short(cert.seen, now);
+        snprintf(ct, sizeof ct, "The server's certificate changed: not connected. Trust the new one only if you know why it changed."
+                 "\nWas  %s\nNow  %s", was, now);
+    } else if (cert.state == SK_CERT_PLAIN_ONLY) {
+        snprintf(ct, sizeof ct, "Only a server without TLS answers. If you turned SSL off: Server, then Automatic");
+    } else if (cert.state == SK_CERT_WANTS_TLS) {
+        snprintf(ct, sizeof ct, "This server has SSL on: set it as wss://host:port");
+    } else if (srv.tls && cert.pin[0]) {
+        sk_pin_short(cert.pin, now);
+        snprintf(ct, sizeof ct, "Server certificate: %s", now);
+    }
     snprintf(t, sizeof t, "Signal K: %s%s%s\nServer: %s",
              sk_client_connected() ? "connected" : "not connected", at[0] ? " - " : "", at, where);
     set_text_if(s_sk_lbl, t);
@@ -366,6 +385,11 @@ static void update_status(void)
     lv_obj_set_style_text_color(s_id_lbl, lv_obj_get_style_text_color(s_sk_lbl, 0), 0);
     bool sk_bad = auth == SK_AUTH_PENDING || auth == SK_AUTH_DENIED || auth == SK_AUTH_READONLY || auth == SK_AUTH_REFUSED;
     lv_obj_set_style_text_color(s_sk_lbl, c(sk_bad ? C.bad : auth == SK_AUTH_GRANTED ? C.good : C.dim), 0);
+    set_text_if(s_cert_lbl, ct);
+    lv_obj_set_hidden(s_cert_lbl, !ct[0]);
+    lv_obj_set_style_text_color(s_cert_lbl, c(cert.state == SK_CERT_PINNED ? C.dim : C.bad), 0);
+    memcpy(s_cert_seen, cert.seen, sizeof s_cert_seen);
+    lv_obj_set_hidden(s_trust_btn, cert.state != SK_CERT_CHANGED);
     lv_obj_set_hidden(s_access_btn, !(auth == SK_AUTH_DENIED || auth == SK_AUTH_READONLY));
 
     lv_obj_set_hidden(s_forget, !st.from_nvs);
@@ -509,8 +533,8 @@ static void open_server(void)
 {
     sk_server_t srv;
     sk_client_server(&srv);
-    char t[SKU_HOST_MAX + 8] = "";
-    if (srv.src == SK_SRC_MANUAL) snprintf(t, sizeof t, "%s:%d", srv.host, srv.port);
+    char t[SKU_ADDR_MAX] = "";
+    if (srv.src == SK_SRC_MANUAL) sk_url_format(t, sizeof t, srv.host, srv.port, srv.tls);
     lv_textarea_set_text(s_srv_ta, t);   /* empty: the placeholder shows the form */
     lv_label_set_text(s_srv_msg, "");
     lv_keyboard_set_textarea(s_srv_kb, s_srv_ta);
@@ -613,6 +637,13 @@ static void access_cb(lv_event_t *e)
     (void)e;
     sk_client_request_access();
     lv_obj_set_hidden(s_access_btn, true);
+}
+
+static void trust_cb(lv_event_t *e)
+{
+    (void)e;
+    sk_client_trust_cert(s_cert_seen);   /* refused when the server shows yet another one: the text follows */
+    update_status();
 }
 
 static void forget_cb(lv_event_t *e)
@@ -745,6 +776,11 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     mk_btn(r, LV_SYMBOL_EDIT " Display id", id_cb, NULL);
     s_access_btn = mk_btn(s_list_view, LV_SYMBOL_REFRESH " Request Signal K access again", access_cb, NULL);
     lv_obj_set_hidden(s_access_btn, true);
+    s_cert_lbl = mk_label(s_list_view, &lv_font_montserrat_20, C.dim, "");
+    lv_obj_set_width(s_cert_lbl, lv_pct(100));
+    lv_label_set_long_mode(s_cert_lbl, LV_LABEL_LONG_MODE_WRAP);
+    s_trust_btn = mk_btn(s_list_view, LV_SYMBOL_WARNING " Trust new certificate", trust_cb, NULL);
+    lv_obj_set_hidden(s_trust_btn, true);
     s_nets_row = r = mk_row(s_list_view);
     lv_obj_t *nets = mk_label(r, &lv_font_montserrat_28, C.dim, "Networks");
     lv_obj_set_flex_grow(nets, 1);
@@ -807,7 +843,7 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_obj_add_event_cb(s_srv_ta, srv_ta_cb, LV_EVENT_VALUE_CHANGED, NULL);
     r = mk_row(s_srv_view);
     lv_obj_t *hint = mk_label(r, &lv_font_montserrat_20, C.dim,
-                              "Also ws://host:port. No wss:// (TLS). Automatic finds the server with mDNS.");
+                              "With SSL on in the server: wss://host:port. Automatic finds the server with mDNS.");
     lv_obj_set_flex_grow(hint, 1);
     lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
     mk_btn(r, LV_SYMBOL_REFRESH " Automatic", srv_auto_cb, NULL);

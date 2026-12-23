@@ -2,7 +2,7 @@
 #include "sk_url.h"
 
 #include <ctype.h>
-#include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 /* case-insensitive "does s start with p" */
@@ -16,10 +16,11 @@ static bool starts_with(const char *s, size_t n, const char *p)
     return true;
 }
 
-sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port)
+sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port, bool *tls)
 {
     if (hn) host[0] = 0;
     *port = 0;
+    *tls = false;
     if (!in) return SKU_EMPTY;
     while (isspace((unsigned char)*in)) in++;
     size_t n = strlen(in);
@@ -29,6 +30,7 @@ sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port)
 
     const char *s = in, *end = in + n;
     int def_port = SKU_DEFAULT_PORT;
+    bool secure = false;
     const char *sep = NULL;
     for (const char *p = s; p + 2 < end; p++) {
         if (p[0] == ':' && p[1] == '/' && p[2] == '/') { sep = p; break; }
@@ -36,10 +38,10 @@ sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port)
     }
     if (sep) {
         size_t sl = (size_t)(sep - s);
-        if ((sl == 3 && starts_with(s, sl, "wss")) || (sl == 5 && starts_with(s, sl, "https"))) return SKU_TLS;
-        if (!((sl == 2 && starts_with(s, sl, "ws")) || (sl == 4 && starts_with(s, sl, "http")))) return SKU_SCHEME;
+        secure = (sl == 3 && starts_with(s, sl, "wss")) || (sl == 5 && starts_with(s, sl, "https"));
+        if (!secure && !((sl == 2 && starts_with(s, sl, "ws")) || (sl == 4 && starts_with(s, sl, "http")))) return SKU_SCHEME;
         s = sep + 3;
-        def_port = 80;
+        def_port = secure ? 443 : 80;
     }
 
     /* host: up to ':' or the path */
@@ -71,7 +73,13 @@ sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port)
     memcpy(host, h, hl);
     host[hl] = 0;
     *port = (int)p;
+    *tls = secure;
     return SKU_OK;
+}
+
+void sk_url_format(char *out, size_t n, const char *host, int port, bool tls)
+{
+    snprintf(out, n, "%s%s:%d", tls ? "wss://" : "", host, port);
 }
 
 const char *sk_url_error_text(sku_err_t e)
@@ -79,8 +87,7 @@ const char *sk_url_error_text(sku_err_t e)
     switch (e) {
     case SKU_OK:       return "";
     case SKU_EMPTY:    return "No server: it is found by mDNS";
-    case SKU_TLS:      return "wss:// and https:// are not supported: use ws:// (no TLS)";
-    case SKU_SCHEME:   return "Use host:port or ws://host:port";
+    case SKU_SCHEME:   return "Use host:port, ws://host:port or wss://host:port";
     case SKU_HOST:     return "Not a valid host name or IP address";
     case SKU_PORT:     return "The port is a number from 1 to 65535";
     case SKU_TOO_LONG: return "Too long";

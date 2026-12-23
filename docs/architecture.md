@@ -305,6 +305,7 @@ open to any other Signal K client.
 | `policy: instant` subscriptions | A silent sensor becomes `--` after `stale` seconds instead of showing a cached value | Values are blank until the first delta after a reconnect |
 | Absolute widget geometry in JSON | Trivial renderer, pixel-identical between editor preview, simulator and device | Layouts are tied to a logical size (720×1280 or 1280×720); other sizes are centred |
 | Players compile the firmware sources unchanged on an ESP-IDF shim | One UI and one protocol implementation for boards and computers; every firmware fix reaches the players | The firmware may only use ESP-IDF APIs the shim provides (`players/common/shim/`); one process drives one display, so two outputs need two processes |
+| The server's TLS certificate is pinned on first use ([tls.md](tls.md)) | Signal K servers use a self-signed certificate for `localhost`: no authority can vouch for it | An impostor at the very first connection is trusted; a new certificate must be accepted on each display |
 | One global night palette | Night vision is a property of the cockpit, not of one display | `displays.<id>.night` looks per-display but is global |
 
 ## 7. Limitations
@@ -312,7 +313,8 @@ open to any other Signal K client.
 * The firmware has run on one Waveshare kit and on the Olimex board with a C6; the players
   have run on macOS, under Rosetta, under Wine and in Linux containers, but not yet on a
   Raspberry Pi. See the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
-* There is no TLS: the firmware and the players support `ws://` only.
+* TLS (`wss://`) checks that the server's certificate is the one seen first, not an
+  authority, a name or an expiry date; see [tls.md](tls.md). It has run on the players, not yet on a board.
 * Wi-Fi is set on the Settings screen and stored in NVS unencrypted; there is no OTA update yet.
 * Command overrides (text, colour, visibility) are not kept across a layout
   change or a display reboot.

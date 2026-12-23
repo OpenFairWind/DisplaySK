@@ -19,7 +19,7 @@
     "id": { "$ref": "#/$defs/id", "description": "Display id. Default: the host name, lower case, other characters as '_'" },
     "id2": { "$ref": "#/$defs/id", "description": "dual = independent: the second output's id. Default: <id>_2" },
     "board": { "type": "string", "maxLength": 31, "description": "Board name in displays.announce. Default: the build's target (linux, raspberry-pi-lite, macos-arm64 ...)" },
-    "server": { "type": "string", "pattern": "^[^\\s:]+(:[0-9]{1,5})?$", "description": "Fixed Signal K server, host or host:port (the firmware's MAST_SK_HOST/PORT). Default: Settings screen, then mDNS" },
+    "server": { "type": "string", "pattern": "^((wss?|https?)://)?[^\\s:/]+(:[0-9]{1,5})?(/\\S*)?$", "description": "Fixed Signal K server: host, host:port, ws://... or, with SSL on in the server, wss://host[:port] (the firmware's MAST_SK_HOST/PORT/TLS). Default: Settings screen, then mDNS" },
     "port": { "$ref": "#/$defs/int", "description": "Signal K port when server has none. Default 3000" },
     "token": { "type": "string", "description": "Fixed Signal K token. Default: device access request, token kept in nvs.json" },
     "rotation-offset": { "enum": ["0", "90", "180", "270"], "description": "Panels whose native orientation is portrait (MAST_ROTATION_OFFSET)" },

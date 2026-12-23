@@ -45,19 +45,22 @@ players/common/
               test_hook.c (--test-stdin: scripted input + snapshots)
   shim/       the ESP-IDF calls the firmware sources use, on POSIX and Windows:
               FreeRTOS (threads, mutexes, queues), esp_log, esp_timer, NVS (a JSON file),
-              esp_websocket_client (ws://, ping/pong, reconnect), esp_http_client, mdns (PTR browse),
+              esp_websocket_client (ping/pong, reconnect), esp_http_client, both plain or TLS
+              (shim_conn.c, mbedTLS), mdns (PTR browse),
               and sdkconfig.h, which maps CONFIG_MAST_* to the run-time settings
   docker/     build containers: Debian bookworm (= Raspberry Pi OS), its armhf cross compiler
               (32-bit Raspberry Pi OS) and MinGW-w64 for Windows; CMake toolchain files
   test/       test_player.c (host tests), fake-nmcli (NetworkManager stand-in), run.sh,
-              smoke.sh (headless run of a build), screenshots.sh (docs/players/)
+              smoke.sh (headless run of a build), tls.js (wss:// with its own server),
+              mdns.py (which server is chosen; in a container), screenshots.sh (docs/players/)
   package.sh  release packages (tar.gz for Linux, zip for Windows and macOS)
 ```
 
 LVGL 9.6 is configured as in the host simulator (`host-test/sim/run.sh`), but
 with 32-bit colour. The build scripts reuse the simulator's LVGL and cJSON
 trees when they are there. Otherwise CMake downloads LVGL v9.6.0 and
-cJSON v1.7.19. The macOS and Windows builds link SDL 2.30 statically, so they
+cJSON v1.7.19. TLS is mbedTLS 3.6.8 (the LTS branch in ESP-IDF 5.5), always
+downloaded and linked statically (`-DMBEDTLS_DIR=` for a local copy). The macOS and Windows builds link SDL 2.30 statically, so they
 ship as a single file (or a single app).
 
 The board's ESP-IDF build is not affected: `players/` is a separate CMake
@@ -83,7 +86,7 @@ Use `--config FILE` to read a different file.
 | Setting | Board equivalent | Meaning |
 |---|---|---|
 | `id` | `MAST_DISPLAY_ID` | display id, `^[a-z0-9_]{1,15}$`; default: from the host name. It also names the data folder. An id set later on the Settings screen or by Rename in the editor is saved in that folder and used instead (the start-up line still shows this one) |
-| `server` (`host[:port]`), `token` | `MAST_SK_HOST/PORT`, `MAST_SK_TOKEN` | a fixed server and token; default: the Settings screen, then mDNS, then the device access request |
+| `server` (`host[:port]`, or `wss://host[:port]` with SSL on: [docs/tls.md](../docs/tls.md)), `token` | `MAST_SK_HOST/PORT/TLS`, `MAST_SK_TOKEN` | a fixed server and token; default: the Settings screen, then mDNS, then the device access request |
 | `rotation-offset` | `MAST_ROTATION_OFFSET` | for panels whose native orientation is portrait |
 | `touch-swap-xy`, `touch-invert-x`, `touch-invert-y` | the same | touchscreen mapping (`/dev/input`) |
 | `swipe-min-px`, `long-press-ms` | `MAST_TOUCH_SWIPE_MIN_PX`, `MAST_TOUCH_LONG_MS` | gestures |
@@ -96,7 +99,7 @@ Use `--config FILE` to read a different file.
 | `fullscreen`, `turn-window`, `window-frame`, `hide-cursor` | | SDL window. With `turn-window = yes`, a portrait layout turns the window instead of the picture. F11 toggles full screen |
 | `network` | | `auto`, `networkmanager` or `system` (the Settings screen shows the OS's address, with no Wi-Fi list) |
 | `card`, `fbdev` | | DRM device (default: the first with a connected output), framebuffer device |
-| `data-dir` | NVS | the stored token, the server chosen on the screen and a pending access request, kept in `<data-dir>/<id>/nvs.json`; the splash screen image from the editor in `<data-dir>/<id>/splash.bin` (the board's `splash` partition) |
+| `data-dir` | NVS | the stored token, the server chosen on the screen, its TLS certificate's fingerprint and a pending access request, kept in `<data-dir>/<id>/nvs.json`; the splash screen image from the editor in `<data-dir>/<id>/splash.bin` (the board's `splash` partition) |
 | `verbose`, `test-stdin` | | debug log; scripted tests (see below) |
 
 ## Two HDMI outputs (Raspberry Pi 4/5, PCs)
@@ -135,6 +138,7 @@ off, sample NMEA data, this repository's plugin):
 * **Windows x86_64** (MinGW build, run under Wine 8 in an amd64 container): announce, layout, Settings, data folder.
 * **Drawn widgets** (0.5.0, 2026-12-22, signalk-server 2.38.0, SDL dummy driver, `common/test/instruments.sh`): on macOS arm64, macOS Intel (Rosetta), Linux arm64 and x86_64, the Raspberry Pi build (both Docker) and Windows (Wine), the six pages of `examples/instruments.mdl`, a tap on the charger selector that changes the mode on the server, the timer, and the autopilot controls against a pretend autopilot (STANDBY, a mode with its second tap, +10°, a refused tack). The Raspberry Pi Lite builds were compiled; without a screen they cannot show a page.
 * **Display id** (2026-12-20, signalk-server 2.38.0 with this repository's plugin, SDL dummy driver): on macOS arm64, macOS Intel (Rosetta), Windows (Wine), Linux x86_64 and the Raspberry Pi build (arm64, Docker), the same scripted run: Rename from the editor's REST route while the player runs (`display id: x -> x_2 (saved on this display)`, reconnected), the saved id used at the next start, Settings → Display id → **Firmware's** back to `--id`; the Settings header shows `Firmware 0.4.0 - <target>`. The Raspberry Pi Lite builds (arm64, and armhf under `qemu-arm`) have no SDL back-end and start Signal K only with a screen: they were checked to read a saved id at start.
+* **TLS** (2026-12-23, signalk-server 2.38.0 with a self-signed certificate): with security on, `common/test/tls.js` on macOS arm64 and macOS Intel (Rosetta): access request over https, approval, layout over `wss://`, restart, a changed certificate refused and then trusted by keyboard. With security off, `smoke.sh` over `wss://` on macOS arm64, Linux arm64 and x86_64, the Raspberry Pi build (Docker) and Windows (Wine). The Raspberry Pi Lite builds were compiled and started with `--help` only.
 
 Not tested, because no hardware is available here and Docker has no vkms,
 framebuffer or uinput:
@@ -142,4 +146,4 @@ framebuffer or uinput:
 * the DRM, fbdev and `/dev/input` back-ends on a real Raspberry Pi
 * DRM leases for two independent HDMI outputs
 * NetworkManager with a real Wi-Fi chip
-* signalk-server with security on: the access request code is the firmware's, but the players have not been run against it
+* signalk-server with security on, on Linux, Raspberry Pi and Windows (it was run on macOS only)

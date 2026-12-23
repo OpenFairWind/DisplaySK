@@ -1,4 +1,4 @@
-/* esp_http_client for the player: one plain-HTTP request per handle (the Signal K
+/* esp_http_client for the player: one HTTP or HTTPS (shim_conn.c) request per handle (the Signal K
    access request and its polling, the splash image). The whole answer is read in fetch_headers. */
 #include <ctype.h>
 #include <stdio.h>
@@ -7,6 +7,7 @@
 
 #include "esp_http_client.h"
 #include "plat.h"
+#include "shim_conn.h"
 #ifdef _WIN32
 #define strncasecmp _strnicmp
 #else
@@ -20,7 +21,9 @@ struct shim_http {
     int port, timeout_ms;
     esp_http_client_method_t method;
     char headers[1024];
-    plat_sock_t s;
+    bool tls;
+    shim_attach_t attach;
+    shim_conn_t *s;
     int status;
     char *body;
     size_t blen, bpos;
@@ -28,19 +31,15 @@ struct shim_http {
 
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cfg)
 {
-    if (!cfg || !cfg->url || strncmp(cfg->url, "http://", 7) != 0) return NULL;
+    if (!cfg || !cfg->url) return NULL;
     struct shim_http *c = calloc(1, sizeof *c);
     if (!c) return NULL;
-    const char *h = cfg->url + 7;
-    const char *slash = strchr(h, '/');
-    const char *end = slash ? slash : h + strlen(h);
-    const char *colon = NULL;
-    for (const char *p = h; p < end; p++) if (*p == ':') colon = p;
-    snprintf(c->host, sizeof c->host, "%.*s", (int)((colon ? colon : end) - h), h);
-    c->port = colon ? atoi(colon + 1) : 80;
-    snprintf(c->path, sizeof c->path, "%s", slash ? slash : "/");
+    if (!conn_parse_url(cfg->url, "http", &c->tls, c->host, sizeof c->host, &c->port, c->path, sizeof c->path)) {
+        free(c);
+        return NULL;
+    }
+    c->attach = cfg->crt_bundle_attach;
     c->timeout_ms = cfg->timeout_ms > 0 ? cfg->timeout_ms : 5000;
-    c->s = PLAT_BAD_SOCK;
     return c;
 }
 
@@ -55,23 +54,22 @@ esp_err_t esp_http_client_set_header(esp_http_client_handle_t c, const char *key
 
 esp_err_t esp_http_client_open(esp_http_client_handle_t c, int write_len)
 {
-    c->s = plat_tcp_connect(c->host, c->port, c->timeout_ms);
-    if (c->s == PLAT_BAD_SOCK) return ESP_FAIL;
-    plat_sock_set_send_timeout(c->s, c->timeout_ms);
+    c->s = conn_open(c->host, c->port, c->timeout_ms);
+    if (!c->s || (c->tls && !conn_start_tls(c->s, c->attach, c->timeout_ms, NULL))) return ESP_FAIL;
     char req[2048];
     int n = snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s:%d\r\nConnection: close\r\nUser-Agent: DisplaySK-player\r\n%s",
                      c->method == HTTP_METHOD_POST ? "POST" : "GET", c->path, c->host, c->port, c->headers);
     if (c->method == HTTP_METHOD_POST || write_len > 0)
         n += snprintf(req + n, sizeof req - (size_t)n, "Content-Length: %d\r\n", write_len);
     n += snprintf(req + n, sizeof req - (size_t)n, "\r\n");
-    if (n >= (int)sizeof req || plat_sock_send_all(c->s, req, n) < 0) return ESP_FAIL;
+    if (n >= (int)sizeof req || conn_send_all(c->s, req, n) < 0) return ESP_FAIL;
     return ESP_OK;
 }
 
 int esp_http_client_write(esp_http_client_handle_t c, const char *buf, int len)
 {
-    if (c->s == PLAT_BAD_SOCK) return -1;
-    return plat_sock_send_all(c->s, buf, len);
+    if (!c->s) return -1;
+    return conn_send_all(c->s, buf, len);
 }
 
 static const char *find_header(const char *hdr, const char *name)
@@ -91,7 +89,7 @@ static const char *find_header(const char *hdr, const char *name)
 /* Reads the status, the headers and the whole body (Content-Length, chunked or until close). */
 int esp_http_client_fetch_headers(esp_http_client_handle_t c)
 {
-    if (c->s == PLAT_BAD_SOCK) return -1;
+    if (!c->s) return -1;
     size_t cap = 8192, len = 0;
     char *raw = malloc(cap);
     if (!raw) return -1;
@@ -99,7 +97,7 @@ int esp_http_client_fetch_headers(esp_http_client_handle_t c)
     for (;;) {
         int left = (int)((end - plat_mono_us()) / 1000);
         if (left <= 0) break;
-        int w = plat_sock_wait(c->s, left);
+        int w = conn_wait(c->s, left);
         if (w <= 0) break;
         if (len + 4097 > cap) {
             if (cap >= BODY_MAX) break;
@@ -108,7 +106,8 @@ int esp_http_client_fetch_headers(esp_http_client_handle_t c)
             if (!p) break;
             raw = p;
         }
-        int r = plat_sock_recv(c->s, raw + len, 4096);
+        int r = conn_recv(c->s, raw + len, 4096);
+        if (r == CONN_AGAIN) continue;
         if (r <= 0) break;
         len += (size_t)r;
         /* stop early when the body is complete */
@@ -168,7 +167,7 @@ int esp_http_client_read(esp_http_client_handle_t c, char *buf, int len)
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c)
 {
     if (!c) return ESP_OK;
-    if (c->s != PLAT_BAD_SOCK) plat_sock_close(c->s);
+    conn_close(c->s);
     free(c->body);
     free(c);
     return ESP_OK;

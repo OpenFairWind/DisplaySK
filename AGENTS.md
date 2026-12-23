@@ -39,6 +39,7 @@ cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layo
 cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c \
    ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o a && ./a     # Signal K access request
 cd host-test && cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o u && ./u   # server address
+cd host-test && cc -Wall -Wextra -I../firmware/main test_pin.c ../firmware/main/sk_pin.c -o n && ./n   # server certificate (docs/tls.md)
 cd host-test && cc -Wall -Wextra -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c -o k && ./k   # USB keyboard + mouse
 cd host-test && cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o n && ./n   # arrow-key navigation
 cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_splash.c ../firmware/main/splash_img.c \

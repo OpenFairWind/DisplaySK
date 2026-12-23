@@ -1,5 +1,5 @@
 /*
- * esp_websocket_client for the player: ws:// only (as the firmware), one thread
+ * esp_websocket_client for the player: ws:// and wss:// (shim_conn.c), one thread
  * per client that connects, reconnects after reconnect_timeout_ms, pings every
  * ping_interval_sec and drops a link with no pong for pingpong_timeout_sec.
  * Events go to the registered handler from that thread, as on the board:
@@ -13,6 +13,7 @@
 #include "esp_log.h"
 #include "esp_websocket_client.h"
 #include "plat.h"
+#include "shim_conn.h"
 
 static const char *TAG = "websocket";
 
@@ -31,8 +32,9 @@ struct shim_ws {
     bool running;
     volatile bool stop_req;
     plat_mutex_t send_m;         /* one frame at a time; held by the thread to retire the socket */
-    plat_mutex_t sock_m;         /* sock + connected */
-    plat_sock_t sock;
+    plat_mutex_t sock_m;         /* conn + connected */
+    shim_conn_t *conn;           /* NULL: none */
+    shim_attach_t attach;        /* the certificate check, for wss:// */
     volatile bool connected;
 };
 
@@ -53,7 +55,7 @@ esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_clie
     w->net_ms = cfg->network_timeout_ms > 0 ? cfg->network_timeout_ms : 10000;
     w->ping_s = cfg->ping_interval_sec > 0 ? cfg->ping_interval_sec : 10;
     w->pong_s = cfg->pingpong_timeout_sec > 0 ? cfg->pingpong_timeout_sec : 120;
-    w->sock = PLAT_BAD_SOCK;
+    w->attach = cfg->crt_bundle_attach;
     return w;
 }
 
@@ -72,28 +74,6 @@ static void emit(struct shim_ws *w, int id, esp_websocket_event_data_t *d)
     if (!d) { memset(&empty, 0, sizeof empty); d = &empty; }
     d->client = w;
     if (w->handler) w->handler(w->handler_arg, "WEBSOCKET_EVENTS", id, d);
-}
-
-/* ws://host[:port][/path] */
-static bool parse_uri(const char *uri, char *host, int hn, int *port, char *path, int pn)
-{
-    if (strncmp(uri, "ws://", 5) != 0) return false;
-    const char *h = uri + 5;
-    const char *slash = strchr(h, '/');
-    const char *end = slash ? slash : h + strlen(h);
-    const char *colon = NULL;
-    if (*h == '[') {
-        const char *rb = memchr(h, ']', (size_t)(end - h));
-        if (!rb) return false;
-        snprintf(host, (size_t)hn, "%.*s", (int)(rb - h - 1), h + 1);
-        colon = rb[1] == ':' ? rb + 1 : NULL;
-    } else {
-        for (const char *p = h; p < end; p++) if (*p == ':') colon = p;
-        snprintf(host, (size_t)hn, "%.*s", (int)((colon ? colon : end) - h), h);
-    }
-    *port = colon ? atoi(colon + 1) : 80;
-    snprintf(path, (size_t)pn, "%s", slash ? slash : "/");
-    return host[0] && *port > 0 && *port < 65536;
 }
 
 static void b64(const uint8_t *in, int n, char *out)
@@ -133,9 +113,9 @@ static int send_frame(struct shim_ws *w, uint8_t op, const void *data, int len)
     int r = -1;
     plat_mutex_lock(&w->send_m);
     plat_mutex_lock(&w->sock_m);
-    plat_sock_t s = w->sock;
+    shim_conn_t *s = w->conn;
     plat_mutex_unlock(&w->sock_m);
-    if (s != PLAT_BAD_SOCK) r = plat_sock_send_all(s, buf, h + len);   /* stop() may shut it down meanwhile */
+    if (s) r = conn_send_all(s, buf, h + len);   /* stop() may shut it down meanwhile */
     plat_mutex_unlock(&w->send_m);
     free(buf);
     return r < 0 ? -1 : len;
@@ -184,7 +164,7 @@ static bool handshake(struct shim_ws *w, const char *host, int port, const char 
                      "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nUser-Agent: DisplaySK-player\r\n%s\r\n",
                      path, host, port, k64, w->headers ? w->headers : "");
     *status = 0;
-    if (n <= 0 || n >= (int)sizeof req || plat_sock_send_all(w->sock, req, n) < 0) return false;
+    if (n <= 0 || n >= (int)sizeof req || conn_send_all(w->conn, req, n) < 0) return false;
     int64_t end = plat_mono_us() + (int64_t)w->net_ms * 1000;
     char tmp[2048];
     for (;;) {
@@ -202,9 +182,9 @@ static bool handshake(struct shim_ws *w, const char *host, int port, const char 
         }
         int left = (int)((end - plat_mono_us()) / 1000);
         if (left <= 0 || w->stop_req) return false;
-        if (plat_sock_wait(w->sock, left < 200 ? left : 200) < 0) return false;
-        int r = plat_sock_recv(w->sock, tmp, sizeof tmp);
-        if (r == 0) return false;
+        if (conn_wait(w->conn, left < 200 ? left : 200) < 0) return false;
+        int r = conn_recv(w->conn, tmp, sizeof tmp);
+        if (r == 0 || r == -1) return false;
         if (r > 0 && !buf_add(rx, tmp, (size_t)r)) return false;
     }
 }
@@ -229,7 +209,7 @@ static void deliver(struct shim_ws *w, uint8_t op, const uint8_t *p, size_t len)
 }
 
 /* One connection, until it fails or stop. */
-static void session(struct shim_ws *w, const char *host, int port, const char *path)
+static void session(struct shim_ws *w, const char *host, int port, bool tls, const char *path)
 {
     buf_t rx = {0}, msg = {0};
     uint8_t msg_op = 0;
@@ -237,21 +217,25 @@ static void session(struct shim_ws *w, const char *host, int port, const char *p
     esp_websocket_event_data_t ed;
     memset(&ed, 0, sizeof ed);
 
-    plat_sock_t s = plat_tcp_connect(host, port, w->net_ms);
-    if (s == PLAT_BAD_SOCK) {
+    shim_conn_t *s = conn_open(host, port, w->net_ms);
+    if (!s) {
         ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT;
         ESP_LOGE(TAG, "connect to %s:%d failed", host, port);
         emit(w, WEBSOCKET_EVENT_ERROR, &ed);
         emit(w, WEBSOCKET_EVENT_DISCONNECTED, NULL);
         return;
     }
-    plat_sock_set_send_timeout(s, w->net_ms);
     plat_mutex_lock(&w->sock_m);
-    w->sock = s;
+    w->conn = s;   /* stop() can end the handshakes too */
     plat_mutex_unlock(&w->sock_m);
-    if (w->stop_req) plat_sock_shutdown(s);
+    if (w->stop_req) conn_shutdown(s);
 
     int status = 0;
+    if (tls && !conn_start_tls(s, w->attach, w->net_ms, &w->stop_req)) {
+        ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT;
+        emit(w, WEBSOCKET_EVENT_ERROR, &ed);
+        goto out;
+    }
     if (!handshake(w, host, port, path, &rx, &status)) {
         ed.error_handle.error_type = WEBSOCKET_ERROR_TYPE_HANDSHAKE;
         ed.error_handle.esp_ws_handshake_status_code = status;
@@ -279,10 +263,11 @@ static void session(struct shim_ws *w, const char *host, int port, const char *p
             emit(w, WEBSOCKET_EVENT_ERROR, &ed);
             break;
         }
-        int wr = plat_sock_wait(s, 200);
+        int wr = conn_wait(s, 200);
         if (wr < 0) break;
         if (wr > 0) {
-            int r = plat_sock_recv(s, tmp, sizeof tmp);
+            int r = conn_recv(s, tmp, sizeof tmp);
+            if (r == CONN_AGAIN) continue;
             if (r <= 0) break;
             if (!buf_add(&rx, tmp, (size_t)r)) break;
         }
@@ -330,14 +315,14 @@ out:
     plat_mutex_lock(&w->sock_m);
     w->connected = false;                  /* no new sends */
     plat_mutex_unlock(&w->sock_m);
-    plat_sock_shutdown(s);                 /* ends a send in progress */
+    conn_shutdown(s);                      /* ends a send in progress */
     plat_mutex_lock(&w->send_m);           /* ... and waits for it */
     plat_mutex_lock(&w->sock_m);
-    bool was = w->sock != PLAT_BAD_SOCK && status == 101;
-    w->sock = PLAT_BAD_SOCK;
+    bool was = w->conn && status == 101;
+    w->conn = NULL;
     plat_mutex_unlock(&w->sock_m);
     plat_mutex_unlock(&w->send_m);
-    plat_sock_close(s);
+    conn_close(s);
     if (was || !w->stop_req) emit(w, WEBSOCKET_EVENT_DISCONNECTED, NULL);
     free(rx.b);
     free(msg.b);
@@ -349,11 +334,12 @@ static void client_thread(void *arg)
     while (!w->stop_req) {
         char host[256], path[512];
         int port;
+        bool tls;
         plat_mutex_lock(&w->m);
-        bool ok = w->uri && parse_uri(w->uri, host, sizeof host, &port, path, sizeof path);
+        bool ok = w->uri && conn_parse_url(w->uri, "ws", &tls, host, sizeof host, &port, path, sizeof path);
         plat_mutex_unlock(&w->m);
-        if (!ok) ESP_LOGE(TAG, "bad URI (ws:// only)");
-        else session(w, host, port, path);
+        if (!ok) ESP_LOGE(TAG, "bad URI %s", w->uri ? w->uri : "");
+        else session(w, host, port, tls, path);
         if (w->stop_req) break;
         nap(w, w->reconnect_ms);
     }
@@ -379,7 +365,7 @@ esp_err_t esp_websocket_client_stop(esp_websocket_client_handle_t w)
     plat_cond_broadcast(&w->c);
     plat_mutex_unlock(&w->m);
     plat_mutex_lock(&w->sock_m);
-    if (w->sock != PLAT_BAD_SOCK) plat_sock_shutdown(w->sock);
+    if (w->conn) conn_shutdown(w->conn);
     plat_mutex_unlock(&w->sock_m);
     plat_thread_join(w->th);
     plat_mutex_lock(&w->m);
