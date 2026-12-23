@@ -109,6 +109,13 @@ sequenceDiagram
 
 *Figure 2. Connection, announce and layout delivery.*
 
+Two answers at the handshake stop a connection until something changes. When the server
+refuses the stored token (HTTP 401: the device was deleted in the admin, or its token
+expired), the display drops the token and sends a new access request. When a TLS server
+shows another certificate than the one remembered, the display never sends it the token and
+keeps trying until the right one is back or the new one is trusted in Settings
+([tls.md](tls.md)).
+
 Two invariants make this robust to repetition. First, the plugin republishes
 `config` every 30 s and on every announce, and the display ignores a layout whose
 FNV-1a hash equals the current one, so republishing costs no rebuild. Second, the

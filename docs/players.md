@@ -270,7 +270,10 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 |---|---|---|
 | `players/common/test/run.sh` | config parsing and id rules, Linux keys → firmware key logic, `nmcli` output parsing | CI (Linux), or `--docker` |
 | `players/common/test/smoke.sh` | a real build, headless: page snapshot, F2 → Settings, clean exit; with a server, a layout must arrive | CI on every target (with signalk-server 2.38.0 on Linux x86_64) |
-| `players/common/test/screenshots.sh` | regenerates the images in this document (`desktop` and `nm` modes) | by hand, see [reproducibility.md §3.8](reproducibility.md#38-players) |
+| `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device asks again | CI (Linux x86_64), by hand on the others |
+| `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
+| `players/common/test/instruments.sh` | the drawn widgets, the selector, the timer and the autopilot buttons, with a pretend boat and autopilot | by hand |
+| `players/common/test/screenshots.sh` | regenerates the images in this document (`desktop`, `nm` and `instruments` modes) | by hand, see [reproducibility.md §3.8](reproducibility.md#38-players) |
 | `host-test/sim` scenario "settings on a player whose network the operating system manages" | `NET_WIFI_SYSTEM` in `settings_ui.c` | CI |
 | armhf check | the 32-bit binary is ARM EABI5 and starts under `qemu-arm` | CI |
 

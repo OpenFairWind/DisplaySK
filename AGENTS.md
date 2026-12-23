@@ -119,8 +119,11 @@ to Wi-Fi and back when the cable is pulled and plugged in again, and Wi-Fi comin
 restarts.
 The Waveshare kit also moves Signal K to Ethernet when the cable is plugged in, and shows the splash screen
 (built-in logo, or a PNG or BMP downloaded from the editor with the device token, security on).
+TLS to the server (`wss://`, certificate remembered on first use) and a new access request after a refused token (401):
+the players, and the Olimex + C6 over Wi-Fi with serial logs (2026-12-23).
 Players (2026-12-20): macOS arm64 run against signalk-server 2.38.2 (pages, swipes, Settings by tap and keys);
 macOS Intel under Rosetta, Windows under Wine, Linux arm64 in Docker (SDL dummy, NetworkManager Wi-Fi with a fake `nmcli`);
+all targets rebuilt and rerun with the current firmware sources on 2026-12-23;
 in CI on every push, headless smoke tests on Linux x86_64/arm64, Windows and macOS arm64/Intel runners, and the 32-bit Pi
 build started under `qemu-arm`.
 **Not verified**: any player on a real Raspberry Pi, or with a real screen and input;

@@ -112,6 +112,8 @@ Use `--config FILE` to read a different file.
 ```sh
 players/common/test/run.sh --docker      # host tests: nmcli parsing, Linux keys -> firmware key logic, settings
 players/common/test/smoke.sh BIN OUT [host:port]   # headless run: page snapshot, F2 -> Settings, quit (CI runs it on every target)
+node players/common/test/tls.js BIN SIGNALK_SERVER OUT   # wss://, access request, changed certificate, refused token, with its own server
+players/common/test/instruments.sh BIN OUT host:port     # the drawn widgets and the autopilot (needs a test server and boat.js)
 ```
 
 `--test-stdin yes` drives a real build from a script on stdin:
@@ -127,9 +129,9 @@ players/common/test/smoke.sh BIN OUT [host:port]   # headless run: page snapshot
 CI builds every target on every push, in Debian bookworm for Linux (x86_64,
 arm64, and armhf cross-compiled and started under `qemu-arm`), on real Windows and
 macOS (arm64 and Intel) runners, and runs `smoke.sh` on each: on Linux x86_64
-against signalk-server 2.38.0 with the plugin.
+against signalk-server 2.38.0 with the plugin, and there `tls.js` too.
 
-What was tested by hand (2026-12-20) against signalk-server 2.38.2 (Docker, security
+What was tested by hand (2026-12-20, unless another date is given) against signalk-server 2.38.2 (Docker, security
 off, sample NMEA data, this repository's plugin):
 
 * **macOS arm64**: announce, layout (4 pages, 19 widgets, 16 paths), live values, swipe, tap on the title → Settings, F2 → Settings, arrows → focus frame (it starts on Server, as there is no Wi-Fi list), Esc, → = next page. `turn-window` shows a portrait window. The Settings screen shows the OS network with no Wi-Fi list.
@@ -138,8 +140,9 @@ off, sample NMEA data, this repository's plugin):
 * **Windows x86_64** (MinGW build, run under Wine 8 in an amd64 container): announce, layout, Settings, data folder.
 * **Drawn widgets** (0.5.0, 2026-12-22, signalk-server 2.38.0, SDL dummy driver, `common/test/instruments.sh`): on macOS arm64, macOS Intel (Rosetta), Linux arm64 and x86_64, the Raspberry Pi build (both Docker) and Windows (Wine), the six pages of `examples/instruments.mdl`, a tap on the charger selector that changes the mode on the server, the timer, and the autopilot controls against a pretend autopilot (STANDBY, a mode with its second tap, +10°, a refused tack). The Raspberry Pi Lite builds were compiled; without a screen they cannot show a page.
 * **Display id** (2026-12-20, signalk-server 2.38.0 with this repository's plugin, SDL dummy driver): on macOS arm64, macOS Intel (Rosetta), Windows (Wine), Linux x86_64 and the Raspberry Pi build (arm64, Docker), the same scripted run: Rename from the editor's REST route while the player runs (`display id: x -> x_2 (saved on this display)`, reconnected), the saved id used at the next start, Settings → Display id → **Firmware's** back to `--id`; the Settings header shows `Firmware 0.4.0 - <target>`. The Raspberry Pi Lite builds (arm64, and armhf under `qemu-arm`) have no SDL back-end and start Signal K only with a screen: they were checked to read a saved id at start.
-* **TLS** (2026-12-23, signalk-server 2.38.0 with a self-signed certificate): with security on, `common/test/tls.js` on macOS arm64 and macOS Intel (Rosetta): access request over https, approval, layout over `wss://`, restart, a changed certificate refused and then trusted by keyboard, a revoked token dropped and asked for again. With security off, `smoke.sh` over `wss://` on macOS arm64, Linux arm64 and x86_64, the Raspberry Pi build (Docker) and Windows (Wine). The Raspberry Pi Lite builds were compiled and started with `--help` only.
+* **TLS** (2026-12-23, signalk-server 2.38.0 with a self-signed certificate): with security on, `common/test/tls.js` on macOS arm64, macOS Intel (Rosetta), Linux arm64 and the Raspberry Pi build (both Docker): access request over https, approval, layout over `wss://`, restart, a changed certificate refused and then trusted by keyboard, a revoked token dropped and asked for again. With security off, `smoke.sh` over `wss://` on macOS arm64, Linux arm64 and x86_64, the Raspberry Pi build (Docker) and Windows (Wine). The Raspberry Pi Lite builds were compiled and started with `--help` only.
 * **Security on** (2026-12-23, signalk-server 2.38.0, macOS arm64, SDL dummy driver): access requested and approved, the stored token used at the next start, a revoked token asked for again, a read-only one shown as "READ-ONLY ACCESS".
+* **Every target with the current firmware** (2026-12-23, `main` at `2b5adbd`, after the TLS and refused-token changes; signalk-server 2.38.0): all eight builds have 0 warnings in our sources. `smoke.sh` over `ws://` and `instruments.sh` pass on macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64, the Raspberry Pi build (Docker) and Windows (Wine); `smoke.sh` over `wss://` on Linux x86_64, the Raspberry Pi build and Windows; `mdns.py` on Linux arm64. The Raspberry Pi Lite builds were only started with `--help` (armhf under `qemu-arm`).
 
 Not tested, because no hardware is available here and Docker has no vkms,
 framebuffer or uinput:
@@ -147,4 +150,4 @@ framebuffer or uinput:
 * the DRM, fbdev and `/dev/input` back-ends on a real Raspberry Pi
 * DRM leases for two independent HDMI outputs
 * NetworkManager with a real Wi-Fi chip
-* signalk-server with security on, on Linux, Raspberry Pi and Windows (it was run on macOS only)
+* signalk-server with security on, on Windows and on a real Raspberry Pi

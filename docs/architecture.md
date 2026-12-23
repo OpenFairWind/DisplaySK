@@ -314,7 +314,8 @@ open to any other Signal K client.
   have run on macOS, under Rosetta, under Wine and in Linux containers, but not yet on a
   Raspberry Pi. See the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
 * TLS (`wss://`) checks that the server's certificate is the one seen first, not an
-  authority, a name or an expiry date; see [tls.md](tls.md). It has run on the players, not yet on a board.
+  authority, a name or an expiry date; see [tls.md](tls.md). It has run on the players and on one board
+  (Olimex + C6, Wi-Fi), not yet on the Waveshare kit or over Ethernet.
 * Wi-Fi is set on the Settings screen and stored in NVS unencrypted; there is no OTA update yet.
 * Command overrides (text, colour, visibility) are not kept across a layout
   change or a display reboot.

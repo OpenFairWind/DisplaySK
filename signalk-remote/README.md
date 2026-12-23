@@ -25,7 +25,8 @@ Then open **Webapps → DisplaySK Remote** (`http://<server>:3000/displaysk-remo
 The remote uses only standard Signal K data and PUT requests, so it doesn't need administrator rights:
 
 * Viewing needs read access.
-* Changing pages, applying scenes and editing scenes needs a user (or device token) with **write** access.
+* Changing pages, applying scenes and editing scenes needs a user (or device token) with **write** access. Without it, the remote shows a link to the Signal K login.
+* It also works over `https://`, when SSL is on in the server.
 
 Other tools can do the same things. KIP, Node-RED and WilhelmSK can all use these paths:
 
