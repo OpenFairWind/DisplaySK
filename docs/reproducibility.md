@@ -247,9 +247,9 @@ sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/
 players/raspberry-pi-lite/build.sh --docker armhf           # 32-bit Raspberry Pi OS, cross-compiled
 ```
 
-`node players/common/test/tls.js BIN SIGNALK_SERVER OUT` (about 20 s) starts its own signalk-server with SSL and
+`node players/common/test/tls.js BIN SIGNALK_SERVER OUT` (about 40 s) starts its own signalk-server with SSL and
 security on and checks the whole of [tls.md](tls.md): first use, access request over https, layout over wss, restart,
-a changed certificate refused and then trusted by keyboard, and the hint for a `ws://` address. `players/common/test/mdns.py`
+a changed certificate refused and then trusted by keyboard, a deleted device (401: the token is dropped and access asked for again), and the hint for a `ws://` address. `players/common/test/mdns.py`
 (about 30 s, in a container only) checks which announced server a Linux player chooses.
 
 `players/common/test/instruments.sh BIN OUT HOST:PORT` shows the drawn widgets on a built

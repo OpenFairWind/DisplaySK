@@ -487,11 +487,12 @@ static void ws_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_resubscribe = true;
         break;
     case WEBSOCKET_EVENT_ERROR:
-        /* the server refuses a token it does not know, or one that expired */
-        if (d && d->error_handle.error_type == WEBSOCKET_ERROR_TYPE_HANDSHAKE &&
-            d->error_handle.esp_ws_handshake_status_code == 401) {
-            s_bad_token = true;
-        }
+        /* The server refuses a token it does not know, or one that expired. Only the status
+           tells: esp_websocket_client 1.9 never sets WEBSOCKET_ERROR_TYPE_HANDSHAKE, and in
+           this event error_type is still the one of the failure before. The status is the
+           last answer since esp_websocket_client_start(), so it can be an old one when the
+           server cannot be reached: a 401 always ends in restart_ws(), which clears it. */
+        if (d && d->error_handle.esp_ws_handshake_status_code == 401) s_bad_token = true;
         if (d) {
             /* An HTTP answer, whatever it says, came through a completed TLS connection.
                (error_type does not tell: esp_websocket_client 1.9 leaves HANDSHAKE unused.) */
@@ -776,6 +777,7 @@ static void restart_ws(void)
     esp_websocket_client_destroy(s_ws);
     s_ws = NULL;
     s_connected = false;
+    s_bad_token = false;   /* about the token of the connection that is gone */
     start_ws();
 }
 
@@ -907,6 +909,7 @@ static void client_task(void *arg)
         if (take_server_change()) {
             esp_websocket_client_stop(s_ws);
             s_connected = false;
+            s_bad_token = false;   /* the old server's answer */
             if (s_auth != SK_AUTH_MANUAL && s_auth != SK_AUTH_GRANTED) {
                 /* a request still pending, or an answer, belongs to the old server; a stored
                    token is kept: if the new server refuses it, it is dropped (s_bad_token) */
@@ -955,15 +958,14 @@ static void client_task(void *arg)
         if (s_auth != SK_AUTH_MANUAL) {
             if (s_ask_again) {
                 s_ask_again = false;
-                s_bad_token = s_write_refused = false;
+                s_write_refused = false;
                 bool had = s_token[0];
                 forget_token();
                 s_auth = SK_AUTH_UNKNOWN;
                 if (had) restart_ws();
                 next_access = 1;
             }
-            if (s_bad_token) {   /* removed in the admin, or expired */
-                s_bad_token = false;
+            if (s_bad_token && s_token[0]) {   /* removed in the admin, or expired */
                 ESP_LOGW(TAG, "the server refused the stored token: asking for a new one");
                 forget_token();
                 s_auth = SK_AUTH_UNKNOWN;
