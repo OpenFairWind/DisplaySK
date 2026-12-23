@@ -1,8 +1,8 @@
-# Build environment for the Linux / Raspberry Pi players (Debian bookworm =
+# Build environment for the Linux (Qt) and Raspberry Pi (SDL) players (Debian bookworm =
 # Raspberry Pi OS bookworm). Build for a Pi from any machine with:
 #   docker build --platform linux/arm64 -t displaysk-build:arm64 -f Dockerfile.linux .
 FROM debian:bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake ninja-build pkg-config git ca-certificates \
-      libdrm-dev libsdl2-dev python3 python3-pil \
+      libdrm-dev libsdl2-dev qt6-base-dev libgl-dev python3 python3-pil \
     && rm -rf /var/lib/apt/lists/*

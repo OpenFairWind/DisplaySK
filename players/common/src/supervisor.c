@@ -6,7 +6,7 @@
  *
  *  - drm: this process opens the card as DRM master and leases each output
  *    (connector + CRTC + primary plane) to a child, which drives it alone.
- *  - sdl: each child opens a full-screen window on its own display.
+ *  - sdl, qt: each child opens a full-screen window on its own display.
  *  - fbdev: each child opens its own framebuffer (output = /dev/fb0, output2 = /dev/fb1).
  *
  * A child that stops is started again (after 2 s; 30 s after a settings error).
@@ -24,6 +24,8 @@
 #include "plat.h"
 #include "player.h"
 #include "player_config.h"
+
+#define DESKTOP(b) ((b) == PB_SDL || (b) == PB_QT)
 
 static const char *TAG = "supervisor";
 
@@ -53,7 +55,7 @@ static pid_t spawn(int argc, char **argv, int inst, const char *output, int fd)
         snprintf(fb, sizeof fb, "%d", fd);
         av[n++] = "--drm-fd"; av[n++] = fb;
     }
-    if (g_cfg.backend == PB_SDL) { av[n++] = "--fullscreen"; av[n++] = "yes"; }
+    if (DESKTOP(g_cfg.backend)) { av[n++] = "--fullscreen"; av[n++] = "yes"; }
     av[n] = NULL;
     char self[1024];
     ssize_t l = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -85,7 +87,7 @@ int supervisor_run(int argc, char **argv)
         ESP_LOGE(TAG, "no drm back-end in this build");
         return 2;
 #endif
-    } else if (g_cfg.backend == PB_SDL) {
+    } else if (DESKTOP(g_cfg.backend)) {
         snprintf(outs[0], sizeof outs[0], "%s", g_cfg.output[0] ? g_cfg.output : "0");
         snprintf(outs[1], sizeof outs[1], "%s", g_cfg.output2[0] ? g_cfg.output2 : "1");
     } else {

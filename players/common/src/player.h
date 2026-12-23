@@ -4,6 +4,19 @@
 #include <stdint.h>
 #include "lvgl.h"
 
+/* The start-up shared by every player (player_app.c).
+   player_init: settings, log, LVGL, the supervisor of two independent outputs; -1 = go on, else the exit status.
+   player_run: a back-end without an event loop of its own (sdl, drm, fbdev), until the player stops.
+   player_start / player_step: the same for an application that has one (players/qt): call player_start
+   with the LVGL display, then player_step again after *next_ms until it returns false. */
+int player_init(int argc, char **argv);
+int player_run(void);
+void player_start(lv_display_t *disp);
+bool player_step(lv_display_t *disp, uint32_t *next_ms);
+/* The app was suspended by the OS (Android, iOS) and runs again: the Signal K connection is
+   dead, open it again at once. */
+void net_player_resumed(void);
+
 /* A framebuffer the UI is drawn into: XRGB8888, the panel's own (unrotated)
    orientation. ox/oy: where the panel's top-left lands (centred on a bigger output). */
 typedef struct {
@@ -35,7 +48,7 @@ void input_evdev_poll(void);
 /* A key for the UI (hid_boot.h HK_* or ASCII): Settings when open, else the pages. */
 void player_key(uint32_t key);
 
-/* Test hook (--test-stdin yes): commands on stdin drive the pointer and keys and
+/* Test hook (--test-stdin yes, or --test-file FILE): commands on stdin or in FILE drive the pointer and keys and
    save the screen, for scripted tests of a real build.
      tap X Y [MS] | press X Y | move X Y | release | key CODE | text STRING | snap FILE.ppm | quit
    X/Y are screen coordinates as the user sees the screen (after rotation). */

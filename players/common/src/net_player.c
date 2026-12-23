@@ -21,8 +21,16 @@
 
 #include "esp_log.h"
 #include "plat.h"
+#include "player.h"
 #include "player_config.h"
 #include "player_pure.h"
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__linux__) && !defined(__ANDROID__)
+#define HAS_NM 1                          /* NetworkManager is worth looking for */
+#endif
 
 #ifdef _WIN32
 #include <iphlpapi.h>
@@ -49,7 +57,7 @@ static net_wifi_status_t s_st;            /* under s_m */
 static char s_active[12] = "none";
 static char s_src[16];                    /* default-route source address */
 static unsigned s_routes;
-#ifdef __linux__
+#ifdef HAS_NM
 static char s_wifi_if[32];                /* Wi-Fi device (nm) */
 #endif
 
@@ -68,7 +76,7 @@ enum { R_NONE, R_PASSWORD, R_NOT_FOUND, R_FAILED, R_NO_NM };
 
 typedef struct { char name[64]; char ip[16]; bool wifi; bool physical; } nif_t;
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
 /* "Hardware Port: Wi-Fi / Device: en0" from networksetup, once */
 static char s_mac_wifi[8][16];
 static void mac_wifi_ports(void)
@@ -95,7 +103,11 @@ static void mac_wifi_ports(void)
 #ifndef _WIN32
 static bool is_wifi_if(const char *name)
 {
-#if defined(__linux__)
+#if defined(__ANDROID__)                  /* /sys/class/net is closed to apps */
+    return !strncmp(name, "wlan", 4) || !strncmp(name, "swlan", 5);
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+    return !strcmp(name, "en0");
+#elif defined(__linux__)
     char p[160];
     struct stat st;
     snprintf(p, sizeof p, "/sys/class/net/%s/wireless", name);
@@ -114,7 +126,9 @@ static bool is_wifi_if(const char *name)
 
 static bool is_physical_if(const char *name)
 {
-#if defined(__linux__)
+#if defined(__ANDROID__)
+    return !strncmp(name, "eth", 3) || !strncmp(name, "usb", 3);
+#elif defined(__linux__)
     char p[160];
     struct stat st;
     snprintf(p, sizeof p, "/sys/class/net/%s/device", name);
@@ -191,7 +205,7 @@ static bool default_src(char *ip, int n)
 
 /* ---------------------------------------------------------------- nmcli -- */
 
-#ifdef __linux__
+#ifdef HAS_NM
 /* Run a program (no shell) and collect its stdout; returns its exit code, -1 if it could not run. */
 static int run(char *const argv[], char *out, size_t on, int timeout_ms)
 {
@@ -407,7 +421,7 @@ static void refresh_links(void)
 static void net_thread(void *arg)
 {
     (void)arg;
-#ifdef __linux__
+#ifdef HAS_NM
     if (g_cfg.net == PN_NM || g_cfg.net == PN_AUTO) {
         bool ok = nm_available();
         if (ok) nm_find_wifi();
@@ -418,12 +432,12 @@ static void net_thread(void *arg)
         if (s_nm) ESP_LOGI(TAG, "Wi-Fi on the Settings screen via NetworkManager (%s)", s_wifi_if[0] ? s_wifi_if : "no Wi-Fi device");
     }
 #endif
-#ifdef __linux__
+#ifdef HAS_NM
     int64_t next_status = 0;
 #endif
     for (;;) {
         refresh_links();
-#ifdef __linux__
+#ifdef HAS_NM
         if (s_nm) {
             plat_mutex_lock(&s_m);
             bool scan = s_scan_req, set = s_set_req, forget = s_forget_req;
@@ -515,6 +529,14 @@ unsigned net_route_changes(void)
     unsigned r = s_routes;
     plat_mutex_unlock(&s_m);
     return r;
+}
+
+/* The route may well be the same after the app was suspended, but its sockets are dead. */
+void net_player_resumed(void)
+{
+    plat_mutex_lock(&s_m);
+    s_routes++;
+    plat_mutex_unlock(&s_m);
 }
 
 void net_wifi_status(net_wifi_status_t *st)

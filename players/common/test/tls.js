@@ -75,7 +75,7 @@ const stop = async p => { if (p && p.exitCode === null && p.signalCode === null)
 
 function startPlayer (address) {
   player = spawn(path.resolve(bin), ['--backend', 'sdl', '--config', path.join(conf, 'player.conf'), '--server', address, '--id', 'tls', '--data-dir', path.join(out, 'data'), '--test-stdin', 'yes'],
-    { env: { ...process.env, SDL_VIDEODRIVER: 'dummy' }, stdio: ['pipe', 'pipe', 'pipe'] })
+    { env: { ...process.env, QT_QPA_PLATFORM: 'offscreen', SDL_VIDEODRIVER: 'dummy' }, stdio: ['pipe', 'pipe', 'pipe'] })
   const add = d => log.push(...d.toString().split('\n').filter(Boolean))
   player.stdout.on('data', add)
   player.stderr.on('data', add)

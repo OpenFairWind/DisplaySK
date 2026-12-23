@@ -3,5 +3,7 @@ Type=Application
 Name=DisplaySK Player
 Comment=Signal K display (DisplaySK)
 Exec=/usr/local/bin/displaysk-player
+Icon=displaysk-player
 Terminal=false
+Categories=Utility;
 X-GNOME-Autostart-enabled=true

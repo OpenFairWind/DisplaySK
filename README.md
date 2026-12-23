@@ -127,7 +127,7 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | How the system is built: components, deployment, firmware tasks, design decisions |
 | [docs/data-flow.md](docs/data-flow.md) | Every Signal K path and message, with sequence diagrams |
-| [docs/players.md](docs/players.md) | The display on a Raspberry Pi, a PC or a Mac: design, two outputs, configuration, packaging |
+| [docs/players.md](docs/players.md) | The display on a Raspberry Pi, a PC, a Mac, a phone or a tablet: design, two outputs, configuration, packaging |
 | [docs/examples.md](docs/examples.md) | Worked examples: MDL source next to the rendered screens, commands, scenes, curl |
 | [docs/reproducibility.md](docs/reproducibility.md) | How to reproduce every test, figure and screenshot, and what is verified |
 | [MDL.md](MDL.md) | The layout language |
@@ -475,9 +475,9 @@ cd sim
 
 `run.sh` downloads LVGL 9.6.0 and cJSON 1.7.19 the first time. It needs gcc, git, node and, optionally, Python with Pillow for PNG output. The layout model test (`test_layout.c`) uses the same cJSON: see the comment at the top of the file.
 
-## Players: DisplaySK on a Raspberry Pi, a PC or a Mac (`players/`)
+## Players: DisplaySK on a computer, a phone or a tablet (`players/`)
 
-A **player** is a DisplaySK display that runs on a computer instead of the ESP32-P4. It compiles the firmware's own
+A **player** is a DisplaySK display that runs on a computer, a phone or a tablet instead of the ESP32-P4. It compiles the firmware's own
 UI, layout, Signal K client and Settings screen unchanged, so it looks and behaves like the board, and the plugin,
 the editor and the remote see it as one more display.
 
@@ -486,11 +486,16 @@ the editor and the remote see it as one more display.
 | [`players/raspberry-pi-lite`](players/raspberry-pi-lite/) | Pi Zero 2 W, Pi 3, Raspberry Pi OS Lite (64- or 32-bit) | full screen on HDMI (DRM/KMS), no window manager; Wi-Fi on the Settings screen, as on the board |
 | [`players/raspberry-pi`](players/raspberry-pi/) | Pi 4, Pi 5 | console or desktop; one HDMI output, two mirrored, or two independent (each one its own DisplaySK) |
 | [`players/linux`](players/linux/) | Linux PCs | window, full screen, DRM or framebuffer |
-| [`players/windows`](players/windows/) | Windows 10/11 x86_64 | window or full screen, one `.exe` |
-| [`players/macos-arm64`](players/macos-arm64/), [`players/macos-intel`](players/macos-intel/) | macOS 11+ | window or full screen, `.app` |
+| [`players/windows`](players/windows/) | Windows 11 and 10, x86_64 | window or full screen |
+| [`players/macos-arm64`](players/macos-arm64/), [`players/macos-intel`](players/macos-intel/) | macOS 12+ | window or full screen, `.app` |
+| [`players/android`](players/android/) | Android 9+, phones and tablets | full screen, `.apk` |
+| [`players/ios`](players/ios/) | iPhone and iPad, iOS / iPadOS 16+ | full screen; Apple requires you to sign the app yourself |
+
+All but the Raspberry Pi players are one Qt C++ application, [`players/qt`](players/qt/README.md). That is new since v0.5.1:
+the v0.5.1 packages are the earlier SDL players, for macOS 11 or later, and have no Android or iOS app.
 
 Every [release](https://github.com/OpenFairWind/DisplaySK/releases) has a ready-built package for each target: unpack it and
-run `install.sh` (Linux, Raspberry Pi), the `.exe` (Windows) or the app (macOS). Or build it:
+run `install.sh` (Linux, Raspberry Pi), the `.exe` (Windows) or the app (macOS). Or build it (Qt 6.8 for the Mac: [players/qt/README.md](players/qt/README.md)):
 
 ```sh
 cd players/macos-arm64 && ./build.sh
@@ -500,6 +505,7 @@ cd players/macos-arm64 && ./build.sh
 <p>
 <img src="docs/players/player-page1.png" width="200" alt="A player showing the Sail page">
 <img src="docs/players/player-settings-wifi.png" width="200" alt="Wi-Fi on the Settings screen of a Raspberry Pi player">
+<img src="docs/players/player-ipados.png" width="250" alt="The Sail page on an iPad">
 </p>
 
 See [players/README.md](players/README.md) for the settings, the dual-output set-ups and what has been tested, and

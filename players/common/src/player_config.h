@@ -7,7 +7,7 @@
  */
 #include <stdbool.h>
 
-typedef enum { PB_SDL, PB_DRM, PB_FBDEV } player_backend_t;
+typedef enum { PB_SDL, PB_DRM, PB_FBDEV, PB_QT } player_backend_t;
 typedef enum { PD_SINGLE, PD_MIRROR, PD_INDEPENDENT } player_dual_t;
 typedef enum { PN_AUTO, PN_SYSTEM, PN_NM } player_net_t;
 
@@ -22,14 +22,14 @@ typedef struct {
 
     player_backend_t backend;
     player_dual_t dual;     /* two HDMI outputs: mirrored, or one DisplaySK each */
-    char output[32];        /* SDL display index, or DRM connector name ("HDMI-A-1"); "" = first */
+    char output[32];        /* display index (sdl, qt), or DRM connector name ("HDMI-A-1"); "" = first */
     char output2[32];       /* second output for dual modes ("" = the next one) */
     char card[64];          /* DRM device ("" = the first with connected outputs) */
     char fbdev[64];         /* /dev/fb0 */
     int width, height;      /* panel size; 0 = output's preferred mode (DRM) */
-    bool fullscreen;        /* SDL */
-    bool window_frame;      /* SDL: decorations */
-    bool turn_window;       /* SDL: the window turns with the layout (portrait window) */
+    bool fullscreen;        /* sdl, qt */
+    bool window_frame;      /* sdl, qt: decorations */
+    bool turn_window;       /* sdl, qt: the window turns with the layout (portrait window) */
     int instance;           /* 0 = single or supervisor, 1/2 = a child of a dual set-up */
     int drm_fd;             /* lease fd handed down by the supervisor, -1 = none */
 
@@ -45,6 +45,7 @@ typedef struct {
     char config_file[512];
     bool verbose;
     bool test_stdin;        /* scripted tests: commands on stdin (player.h) */
+    char test_file[512];    /* the same from a file (phones have no stdin) */
 } player_config_t;
 
 extern player_config_t g_cfg;

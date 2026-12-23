@@ -1,11 +1,9 @@
 #!/bin/sh
-# DisplaySK player for macOS on Apple silicon (arm64).
-#   ./build.sh            -> build/displaysk-player and build/DisplaySK Player.app
-# Needs Xcode command line tools and CMake (brew install cmake ninja).
-# SDL2 is built from source and linked statically, so the app runs on any Mac
-# with macOS 11 or later without Homebrew.
-. "$(dirname "$0")/../common/build-common.sh"
+# DisplaySK player for macOS on Apple silicon (arm64), the Qt application (players/qt).
+#   ./build.sh            -> build/DisplaySK Player.app, and build/displaysk-player to start it from a terminal
+# Needs the Xcode command line tools, CMake and Ninja (brew install cmake ninja) and Qt 6.8 for
+# macOS (~/Qt/6.8.3/macos, or QT_ROOT_DIR). Qt goes into the app: it runs on any Mac with macOS 12 or later.
 HERE=$(cd "$(dirname "$0")" && pwd)
-build_player "$HERE/build" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
-  -DPLAYER_BOARD=macos-arm64 -DPLAYER_BACKENDS=sdl -DPLAYER_BUNDLE_SDL=ON -DPLAYER_DEFAULT_TURN_WINDOW=1
-sh "$PLAYERS/common/macos-app.sh" "$HERE/build/displaysk-player" "$HERE/build"
+. "$HERE/../qt/build-qt.sh"
+. "$HERE/../qt/build-macos.sh"
+build_macos arm64 macos-arm64

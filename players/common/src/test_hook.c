@@ -1,4 +1,4 @@
-/* --test-stdin: scripted input and snapshots for tests of a real build (see player.h). */
+/* --test-stdin, --test-file: scripted input and snapshots for tests of a real build (see player.h). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +10,7 @@
 #include "hid_boot.h"
 #include "plat.h"
 #include "player.h"
+#include "player_config.h"
 
 static const char *TAG = "test";
 
@@ -42,9 +43,9 @@ bool snapshot_write(const char *path)
 
 static void reader(void *arg)
 {
-    (void)arg;
+    FILE *f = arg;
     cmd_t c;
-    while (fgets(c.line, sizeof c.line, stdin)) {
+    while (fgets(c.line, sizeof c.line, f)) {
         c.line[strcspn(c.line, "\r\n")] = 0;
         if (c.line[0]) xQueueSend(s_q, &c, portMAX_DELAY);
     }
@@ -52,9 +53,11 @@ static void reader(void *arg)
 
 void test_start(void)
 {
+    FILE *f = stdin;
+    if (g_cfg.test_file[0] && !(f = fopen(g_cfg.test_file, "r"))) { ESP_LOGE(TAG, "cannot open %s", g_cfg.test_file); return; }
     s_q = xQueueCreate(64, sizeof(cmd_t));
     plat_thread_t t;
-    plat_thread_start(&t, reader, NULL);
+    plat_thread_start(&t, reader, f);
 }
 
 bool test_quit(void) { return s_quit; }

@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+env:
+  QT_VERSION: 6.8.3     # macOS, Android and iOS players; Linux and Windows use their distribution's Qt
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -249,8 +252,10 @@ jobs:
             firmware/build/${{ matrix.profile }}/flasher_args.json
             firmware/dependencies.lock
 
-  # Players (players/): the firmware's UI on Linux, Windows and macOS. Each job builds
-  # with 0 warnings in our sources (players/, firmware/) and runs the headless smoke test.
+  # Players (players/): the firmware's UI on computers, phones and tablets. One Qt C++ application
+  # (players/qt) for Linux, Windows, macOS, Android, iOS and iPadOS; C with DRM, fbdev and SDL for the
+  # Raspberry Pi. Each job builds with 0 warnings in our sources (players/, firmware/) and runs
+  # the smoke test: headless on the computers, in an emulator or simulator for the others.
   players-linux:
     name: Players, Linux (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -271,10 +276,10 @@ jobs:
       - name: Build tools
         run: |
           apt-get update -q
-          apt-get install -y -q build-essential cmake ninja-build pkg-config libsdl2-dev libdrm-dev git curl procps ca-certificates
+          apt-get install -y -q build-essential cmake ninja-build pkg-config qt6-base-dev libgl-dev libsdl2-dev libdrm-dev git curl procps ca-certificates
       - name: Player unit tests (config, keys, nmcli parsing)
         run: sh players/common/test/run.sh
-      - name: Build linux (SDL, DRM, fbdev), raspberry-pi-lite (DRM, fbdev), raspberry-pi on arm64
+      - name: Build linux (Qt, DRM, fbdev), raspberry-pi-lite (DRM, fbdev), raspberry-pi on arm64
         shell: bash
         run: |
           sh players/linux/build.sh 2>&1 | tee build.log
@@ -352,18 +357,19 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: git zip mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          install: git zip mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-qt6-base
       - name: Build (the commands in players/windows/README.md)
         run: |
           set -o pipefail
-          cmake -S players/common -B players/windows/build -G Ninja -DPLAYER_BOARD=windows \
-            -DPLAYER_BACKENDS=sdl -DPLAYER_BUNDLE_SDL=ON -DPLAYER_DEFAULT_TURN_WINDOW=1 2>&1 | tee build.log
+          cmake -S players/qt -B players/windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPLAYER_BOARD=windows -DPLAYER_DEFAULT_TURN_WINDOW=1 2>&1 | tee build.log
           cmake --build players/windows/build --parallel 2>&1 | tee -a build.log
+          sh players/windows/dist.sh players/windows/build/displaysk-player.exe players/windows/build/dist "$MINGW_PREFIX"
           if grep 'warning:' build.log | grep -v -e /_deps/ -e /lvgl/ | grep -e players/ -e firmware/; then
             echo "warnings in players/ or firmware/"; exit 1
           fi
-      - name: Smoke test (headless)
-        run: sh players/common/test/smoke.sh players/windows/build/displaysk-player.exe smoke
+      - name: Smoke test (headless, without MSYS2's DLLs in the PATH)
+        run: PATH=/usr/bin:/c/Windows/System32 sh players/common/test/smoke.sh players/windows/build/dist/displaysk-player.exe smoke
       - name: Release package
         run: sh players/common/package.sh windows x86_64 dist
       - uses: actions/upload-artifact@v7
@@ -375,7 +381,6 @@ jobs:
         with:
           name: player-windows-x86_64
           path: |
-            players/windows/build/displaysk-player.exe
             smoke/
 
   players-macos:
@@ -391,6 +396,18 @@ jobs:
             runner: macos-15-intel
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Cache Qt
+        uses: actions/cache@v6
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-${{ matrix.target }}
+      - name: Qt
+        run: |
+          python -m pip install aqtinstall==3.3.0
+          [ -x ~/Qt/$QT_VERSION/macos/bin/qt-cmake ] || python -m aqt install-qt mac desktop $QT_VERSION clang_64 -O ~/Qt --archives qtbase
       - name: Build
         shell: bash
         run: |
@@ -412,12 +429,128 @@ jobs:
           name: player-${{ matrix.target }}
           path: smoke/
 
+  players-android:
+    name: Players, Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Cache Qt
+        uses: actions/cache@v6
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-android
+      - name: Qt
+        run: |
+          python -m pip install aqtinstall==3.3.0
+          [ -x ~/Qt/$QT_VERSION/gcc_64/bin/qt-cmake ] || python -m aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -O ~/Qt --archives qtbase icu
+          [ -x ~/Qt/$QT_VERSION/android_arm64_v8a/bin/qt-cmake ] || python -m aqt install-qt all_os android $QT_VERSION android_arm64_v8a -O ~/Qt --archives qtbase
+          [ -x ~/Qt/$QT_VERSION/android_x86_64/bin/qt-cmake ] || python -m aqt install-qt all_os android $QT_VERSION android_x86_64 -O ~/Qt --archives qtbase
+      - name: Build (arm64 for the release, x86_64 for the emulator)
+        shell: bash
+        env:
+          # the release key, when the repository has one; else a key made for this run, and
+          # Android installs the app over an older one only after that is removed
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;26.1.10909125' 'platforms;android-35' > /dev/null || true
+          export JAVA_HOME=$JAVA_HOME_17_X64 ANDROID_SDK_ROOT=$ANDROID_HOME ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/26.1.10909125
+          command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+          sh players/android/build.sh x86_64 --debug 2>&1 | tee build.log
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore
+          fi
+          sh players/android/build.sh arm64-v8a 2>&1 | tee -a build.log
+          if grep 'warning:' build.log | grep -v -e /_deps/ -e /lvgl/ | grep -e players/ -e firmware/; then
+            echo "warnings in players/ or firmware/"; exit 1
+          fi
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke test (Android 14 emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          script: sh players/qt/test/smoke-android.sh players/android/build/displaysk-player-x86_64-debug.apk smoke
+      - name: Release package
+        run: sh players/common/package.sh android arm64 dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-player-android
+          path: dist/
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: player-android
+          path: smoke/
+
+  players-ios:
+    name: Players, iOS and iPadOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Cache Qt
+        uses: actions/cache@v6
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-ios
+      - name: Qt
+        run: |
+          python -m pip install aqtinstall==3.3.0
+          [ -x ~/Qt/$QT_VERSION/macos/bin/qt-cmake ] || python -m aqt install-qt mac desktop $QT_VERSION clang_64 -O ~/Qt --archives qtbase
+          [ -x ~/Qt/$QT_VERSION/ios/bin/qt-cmake ] || python -m aqt install-qt mac ios $QT_VERSION -O ~/Qt --archives qtbase
+      - name: Build (simulator, and an unsigned .ipa for devices)
+        shell: bash
+        run: |
+          sh players/ios/build.sh simulator 2>&1 | tee build.log
+          sh players/ios/build.sh device 2>&1 | tee -a build.log
+          if grep 'warning:' build.log | grep -v -e /_deps/ -e /lvgl/ | grep -e players/ -e firmware/; then
+            echo "warnings in players/ or firmware/"; exit 1
+          fi
+      - name: Smoke test (iPhone and iPad simulators)
+        shell: bash
+        run: |
+          # an iOS 18 runtime: Qt 6.8 has x86_64 simulator libraries only, which iOS 26 no longer runs
+          for kind in iPhone iPad; do
+            UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          print(next(x["udid"] for r in sorted(d, reverse=True) if ".iOS-18" in r for x in d[r] if x["name"].startswith(sys.argv[1])))' $kind)
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID"
+            sh players/qt/test/smoke-ios.sh players/ios/build/simulator/DisplaySK.app "$UDID" smoke/$kind
+            xcrun simctl shutdown "$UDID"
+          done
+      - name: Release package
+        run: sh players/common/package.sh ios - dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-player-ios
+          path: dist/
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: player-ios
+          path: smoke/
+
   # Delivery: on a tag v*, publish the plugin and remote packages, the firmware and the players.
   release:
     name: Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    needs: [unit, host, e2e, e2e-security, firmware, players-linux, players-windows, players-macos]
+    needs: [unit, host, e2e, e2e-security, firmware, players-linux, players-windows, players-macos, players-android, players-ios]
     permissions:
       contents: write
     steps:
@@ -448,5 +581,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(dist/*.tgz dist/*.tar.gz dist/*.zip)
+          files=(dist/*.tgz dist/*.tar.gz dist/*.zip dist/*.apk dist/*.ipa)
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${files[@]}"

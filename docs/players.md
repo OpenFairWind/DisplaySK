@@ -1,7 +1,7 @@
-# Players: DisplaySK on computers
+# Players: DisplaySK on computers, phones and tablets
 
-A **player** is a DisplaySK display that runs on a computer instead of the ESP32-P4:
-a Raspberry Pi behind the chart table, a PC at the nav station, a Mac in the saloon.
+A **player** is a DisplaySK display that runs on a computer, a phone or a tablet instead of the ESP32-P4:
+a Raspberry Pi behind the chart table, a PC at the nav station, a Mac in the saloon, an iPad in the cockpit.
 The plugin, the editor and the remote can't tell a player from a board. Each player
 announces itself, receives a layout, sends touch events and appears in the Displays tab.
 
@@ -15,9 +15,13 @@ schema and packaging. The user guide for each target is the README in its folder
 |---|---|---|---|
 | [`raspberry-pi-lite`](../players/raspberry-pi-lite/) | Pi Zero 2 W, Pi 3: Raspberry Pi OS Lite, 64- or 32-bit | DRM/KMS full screen, no window manager | Wi-Fi scan and join (NetworkManager) |
 | [`raspberry-pi`](../players/raspberry-pi/) | Pi 4, Pi 5 | console (DRM) or desktop (SDL); one HDMI output, two mirrored, or two independent | NetworkManager, or the desktop's |
-| [`linux`](../players/linux/) | Linux PCs, x86_64 or arm64 | SDL window or full screen; DRM; fbdev | NetworkManager when present |
-| [`windows`](../players/windows/) | Windows 10/11 x86_64 | SDL window or full screen | set in Windows |
-| [`macos-arm64`](../players/macos-arm64/), [`macos-intel`](../players/macos-intel/) | macOS 11+ | SDL window or full screen (`.app`) | set in macOS |
+| [`linux`](../players/linux/) | Linux PCs, x86_64 or arm64 | Qt window or full screen; DRM; fbdev | NetworkManager when present |
+| [`windows`](../players/windows/) | Windows 11 and 10, x86_64 | Qt window or full screen | set in Windows |
+| [`macos-arm64`](../players/macos-arm64/), [`macos-intel`](../players/macos-intel/) | macOS 12+ | Qt window or full screen (`.app`) | set in macOS |
+| [`android`](../players/android/) | Android 9+, arm64 | Qt, full screen (`.apk`) | set in Android |
+| [`ios`](../players/ios/) | iPhone and iPad, iOS / iPadOS 16+ | Qt, full screen (one app for both) | set in iOS |
+
+All but the two Raspberry Pi targets are **one Qt C++ application**, [`players/qt`](../players/qt/README.md).
 
 <p>
 <img src="players/player-page1.png" width="200" alt="Sail page on a player">
@@ -26,9 +30,16 @@ schema and packaging. The user guide for each target is the README in its folder
 <img src="players/player-settings-system.png" width="200" alt="Settings on a desktop player">
 </p>
 
-*The macOS player against signalk-server 2.38.2 with sample NMEA data, all with the default
+<p>
+<img src="players/player-ios.png" width="150" alt="Sail page on an iPhone">
+<img src="players/player-android.png" width="150" alt="Sail page on Android">
+<img src="players/player-ipados.png" width="225" alt="Sail page on an iPad">
+</p>
+
+*Top: the macOS player against signalk-server 2.38.0 with sample NMEA data, all with the default
 layout: the Sail, Wind and Nav pages, and the Settings screen, where the network is set by
-the operating system and the server by the player's settings.*
+the operating system and the server by the player's settings. Bottom: the Sail page in an iPhone simulator, an
+Android emulator and an iPad simulator.*
 
 ## 1. Design goal: the same display, not a look-alike
 
@@ -61,17 +72,18 @@ flowchart TB
     NVS[nvs_* : data-dir/id/nvs.json<br/>shim_nvs.c]
     WS[esp_websocket_client: ws://, wss://, ping/pong, reconnect<br/>shim_ws.c, shim_conn.c]
     HTTP[esp_http_client<br/>shim_http.c]
-    MD[mdns_query_async: _signalk-wss._tcp, _signalk-ws._tcp<br/>shim_mdns.c]
+    MD[mdns_query_async: _signalk-wss._tcp, _signalk-ws._tcp<br/>shim_mdns.c, shim_mdns_apple.c (Bonjour)]
     CFG[sdkconfig.h: CONFIG_MAST_* from the player's config]
   end
   subgraph SRC["players/common/src"]
     NET[net_player.c: net.h<br/>routes, NetworkManager via nmcli]
-    BE[backend_sdl.c / backend_drm.c / backend_fbdev.c<br/>blit.c: rotation, letterbox]
+    BE[backend_drm.c / backend_fbdev.c / backend_sdl.c<br/>blit.c: rotation, letterbox]
     IN[input_evdev.c / SDL events]
+    QT["players/qt: main, Panel, PanelWindow<br/>picture, touch, mouse, keys (C++)"]
     SUP[supervisor.c: two outputs]
-    MAIN[main.c / player_config.c / test_hook.c]
+    MAIN[player_app.c / player_config.c / test_hook.c]
   end
-  OS[(Linux / Windows / macOS<br/>SDL2, libdrm, sockets)]
+  OS[(Linux / Windows / macOS / Android / iOS<br/>Qt 6, SDL2, libdrm, sockets)]
   UI --> LM
   SKC --> LM
   SKC --> WS & HTTP & MD & NVS
@@ -79,6 +91,7 @@ flowchart TB
   FW -. "CONFIG_MAST_*" .-> CFG
   FW --> RT
   MAIN --> UI & BE & IN
+  QT --> MAIN & OS
   BE --> OS
   IN --> OS
   NET --> OS
@@ -100,7 +113,7 @@ LVGL objects are touched only on that thread, and `g_layout` only under `g_layou
 ```mermaid
 flowchart LR
   subgraph P["displaysk-player (one process = one DisplaySK)"]
-    M["main thread<br/>lv_timer_handler + back-end events<br/>(SDL events or evdev polling)<br/>ui.c, settings_ui.c"]
+    M["main thread<br/>lv_timer_handler + back-end events<br/>(a timer in Qt's event loop, or SDL events, or evdev polling)<br/>ui.c, settings_ui.c"]
     T["sk_tx thread (xTaskCreate)<br/>sk_client.c client_task:<br/>connect, announce, PUTs, page"]
     W["WebSocket thread (shim_ws.c)<br/>reads frames, ping/pong,<br/>calls the firmware's handler"]
     TM["timer thread (esp_timer)"]
@@ -117,6 +130,9 @@ flowchart LR
 * LVGL's assert handler is `player_assert.h`: it logs and exits with status 4, and the
   service restarts the player. This mirrors a watchdog reset on the board.
 * `esp_restart()` exits with status 3, for the same reason.
+* On **iOS and Android** the system suspends an app that leaves the screen. The LVGL timer stops then; when the app
+  is back, `net_player_resumed()` counts a route change, so `sk_client.c` opens a new connection
+  instead of waiting for the dead one to time out.
 
 ### Two independent outputs
 
@@ -142,15 +158,17 @@ sequenceDiagram
   S->>A: restart after 2 s, 30 s after a config error (helm keeps running)
 ```
 
-On the desktop, the two copies each open a full-screen SDL window on their own monitor.
+On the desktop, the two copies each open a full-screen window on their own monitor.
 `dual = mirror` needs no second process: the DRM back-end copies each frame into a buffer per
-connector, and the SDL back-end draws the same frame into two windows.
+connector, and the desktop back-ends draw the same frame into two windows. Windows and the mobile systems have no
+supervisor.
 
 ## 3. Rendering and input
 
 | Back-end | Output | Buffer | Rotation |
 |---|---|---|---|
-| `sdl` | window or full screen, one per output | SDL texture, XRGB8888, letterboxed to keep 1280×720 square pixels | software (`lv_draw_sw_rotate`, as the board), or with `turn-window` the window itself turns portrait |
+| `qt` (all but the Raspberry Pi) | a `QRasterWindow`, one per output | a `QImage`, XRGB8888, scaled by `QPainter` to whole pixels, letterboxed; only the changed part is painted (on Android the whole picture: partial updates left parts of older frames) | as `sdl` |
+| `sdl` (Raspberry Pi) | window or full screen, one per output | SDL texture, XRGB8888, letterboxed to keep 1280×720 square pixels | software (`lv_draw_sw_rotate`, as the board), or with `turn-window` the window itself turns portrait |
 | `drm` | the connector's mode closest to `size` | two dumb buffers, XRGB8888, centred | software |
 | `fbdev` | `/dev/fbN`, 32 or 16 bpp | the framebuffer itself | software |
 
@@ -164,7 +182,9 @@ player shows the same picture as the board on any screen.
 * **Keyboard**: Linux key codes are turned into a USB HID boot report and passed to
   `hid_kbd_new_keys()`, so key repeat, F2 and the US keymap behave as on the board.
   Players grab their input devices (`EVIOCGRAB`), so keys don't also reach the console.
-* With SDL, the same key map is built from SDL key events, and text comes from `SDL_TEXTINPUT`.
+* **Qt**: touch and mouse go into a short queue that LVGL reads, so a tap shorter than its 33 ms period still counts.
+  On an iPad the picture stays 24 points below the top edge, where the system draws its window controls.
+* With SDL and Qt, the same key map is built from the key events, and text comes from them too (`SDL_TEXTINPUT`, `QKeyEvent::text()`).
 
 ## 4. Data flow
 
@@ -239,17 +259,18 @@ sequenceDiagram
 *A Raspberry Pi player's Settings screen, with NetworkManager played by
 `players/common/test/fake-nmcli`: the scan list, a wrong password, then the right one.*
 
-On Windows, macOS and desktop Linux without NetworkManager, the operating system manages
+On Windows, macOS, Android, iOS and desktop Linux without NetworkManager, the operating system manages
 the network (`NET_WIFI_SYSTEM`). Settings then shows the address only, with no Wi-Fi list,
 and the keyboard frame starts on Server.
 
 ## 5. Build, packaging and release
 
-All targets build from one CMake project,
-[`players/common/CMakeLists.txt`](../players/common/CMakeLists.txt). Each target's `build.sh`
+Two CMake projects share [`players/common/core.cmake`](../players/common/core.cmake) (the firmware sources, the
+shim, LVGL, cJSON, mbedTLS and the version number): [`players/qt/CMakeLists.txt`](../players/qt/CMakeLists.txt) for
+the Qt application and [`players/common/CMakeLists.txt`](../players/common/CMakeLists.txt) for the Raspberry Pi. Each target's `build.sh`
 selects the back-ends, the default network mode and the board name. LVGL 9.6.0 and cJSON
-1.7.19 are the versions the simulator uses. The macOS and Windows builds link SDL 2.30
-statically.
+1.7.19 are the versions the simulator uses. The Qt application needs Qt 6.4 or later,
+Core and Gui only.
 
 | Package (GitHub release) | Built by CI on | Contents |
 |---|---|---|
@@ -257,10 +278,12 @@ statically.
 | `displaysk-player-raspberry-pi-lite-arm64.tar.gz` | `debian:bookworm`, arm64 | as above; `sudo ./install.sh` |
 | `displaysk-player-raspberry-pi-lite-armhf.tar.gz` | `debian:bookworm`, cross-compiled (`crossbuild-essential-armhf`), checked under `qemu-arm` | 32-bit Raspberry Pi OS; ARMv7, so Pi Zero 2 W and later, not the ARMv6 Pi Zero W / Pi 1 |
 | `displaysk-player-raspberry-pi-arm64.tar.gz` | `debian:bookworm`, arm64 | console and desktop configs |
-| `displaysk-player-windows-x86_64.zip` | `windows-latest`, MSYS2 UCRT64 | static `.exe`, README, sample config |
-| `displaysk-player-macos-arm64.zip`, `-macos-intel.zip` | `macos-15`, `macos-15-intel` | `DisplaySK Player.app` (ad-hoc signed) |
+| `displaysk-player-windows-x86_64.zip` | `windows-latest`, MSYS2 UCRT64 | `.exe` with Qt and its other DLLs, README, sample config |
+| `displaysk-player-macos-arm64.zip`, `-macos-intel.zip` | `macos-15`, `macos-15-intel`, Qt 6.8.3 | `DisplaySK Player.app` with Qt inside (ad-hoc signed) |
+| `displaysk-player-android-arm64.apk` | `ubuntu-24.04`, Qt 6.8.3, NDK 26.1 | the app, signed with the repository's key if it has one |
+| `displaysk-player-ios.ipa` | `macos-15`, Qt 6.8.3 | iPhone and iPad, **unsigned**: sign it before installing |
 
-The Linux binaries are built on Debian bookworm, so they need glibc 2.36: they run on
+The Linux binaries are built on Debian bookworm, so they need glibc 2.36, and the desktop one the distribution's Qt 6: they run on
 Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 [`players/common/package.sh`](../players/common/package.sh) packs each build.
 
@@ -270,6 +293,7 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 |---|---|---|
 | `players/common/test/run.sh` | config parsing and id rules, Linux keys → firmware key logic, `nmcli` output parsing | CI (Linux), or `--docker` |
 | `players/common/test/smoke.sh` | a real build, headless: page snapshot, F2 → Settings, clean exit; with a server, a layout must arrive | CI on every target (with signalk-server 2.38.0 on Linux x86_64) |
+| `players/qt/test/smoke-ios.sh`, `smoke-android.sh` | the same steps inside the app, in a simulator or emulator, and a picture of its screen | CI (offline) |
 | `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device asks again | CI (Linux x86_64), by hand on the others |
 | `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
 | `players/common/test/instruments.sh` | the drawn widgets, the selector, the timer and the autopilot buttons, with a pretend boat and autopilot | by hand |
@@ -277,7 +301,8 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | `host-test/sim` scenario "settings on a player whose network the operating system manages" | `NET_WIFI_SYSTEM` in `settings_ui.c` | CI |
 | armhf check | the 32-bit binary is ARM EABI5 and starts under `qemu-arm` | CI |
 
-Tested on real hardware: a Raspberry Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
+The Qt application has run headless on every desktop target, on an Android emulator (with touch) and in iPhone and iPad
+simulators (2026-12-23); not yet on a real phone or tablet, nor by hand in a window. The Raspberry Pi player was tested on real hardware: a Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
 display, then with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`), touch included
 (2026-12-23). Not yet: the DRM, fbdev and evdev paths, DRM leases,
 and joining a Wi-Fi network through NetworkManager with a real Wi-Fi chip. [reproducibility.md §5](reproducibility.md#5-verification-status)

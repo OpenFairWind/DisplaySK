@@ -14,7 +14,7 @@ different team can build it from the description and obtain consistent behaviour
 | Artefact | Path | Produced by |
 |---|---|---|
 | Firmware source (three board profiles) | `firmware/` | — |
-| Players (Raspberry Pi, Linux, Windows, macOS) | `players/` | `players/<target>/build.sh`; release packages: `players/common/package.sh` |
+| Players (Raspberry Pi, Linux, Windows, macOS, Android, iOS, iPadOS) | `players/` | `players/<target>/build.sh`; release packages: `players/common/package.sh` |
 | Signal K plugin, MDL compiler, editor | `signalk-plugin/` | — |
 | DisplaySK Remote | `signalk-remote/` | — |
 | Unit tests (compiler, plugin) | `signalk-plugin/test.js` | `node test.js` |
@@ -52,7 +52,7 @@ range is expected to give the same results.
 | ESP-IDF (firmware) | v5.5.7 (CI container `espressif/idf:release-v5.5`) | no | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
 | Firmware components | `esp_hosted` 2.13.1, `esp_wifi_remote` 1.6.5, `esp_websocket_client` 1.9.0, `usb_host_hid` 1.3.0, `mdns` 1.16.1 | no | resolved by the component manager on 2026-12-19; the CI build uploads `dependencies.lock` |
 | Olimex BSP | OLIMEX/ESP32-P4-PC `main` | no | pins `lvgl/lvgl 9.6.0~1`, `esp_lvgl_port 2.7.0` (vendored), `esp_video 1.4.1` |
-| Players: build | CMake ≥ 3.16, Ninja; Linux: `debian:bookworm` (gcc 12, SDL 2.26, libdrm 2.4.114); Windows: MSYS2 UCRT64; macOS: Apple clang, SDL **2.30.11** built in | SDL on macOS/Windows: yes | LVGL and cJSON as above |
+| Players: build | CMake ≥ 3.21 (Raspberry Pi only: 3.16), Ninja; Linux: `debian:bookworm` (gcc 12, Qt 6.4.2, SDL 2.26 for the Pi, libdrm 2.4.114); Windows: MSYS2 UCRT64 and its Qt 6, or Fedora 42's MinGW; macOS, Android, iOS: Qt **6.8.3**; Android: NDK 26.1, JDK 17 | Qt on macOS, Android, iOS: yes | LVGL and cJSON as above |
 | Players: test server | signalk-server 2.38.0 (CI), 2.38.2 in Docker (local) | — | — |
 
 **Determinism.** The unit, host and simulator tests are deterministic: the
@@ -245,6 +245,8 @@ sh players/common/test/run.sh --docker                      # config, keys, nmcl
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke             # headless, offline
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke HOST:PORT   # with the plugin's server
 players/raspberry-pi-lite/build.sh --docker armhf           # 32-bit Raspberry Pi OS, cross-compiled
+players/ios/build.sh simulator && sh players/qt/test/smoke-ios.sh players/ios/build/simulator/DisplaySK.app booted /tmp/ios HOST:PORT
+players/android/build.sh arm64-v8a --debug && sh players/qt/test/smoke-android.sh players/android/build/displaysk-player-arm64-v8a-debug.apk /tmp/android 10.0.2.2:PORT
 ```
 
 `node players/common/test/tls.js BIN SIGNALK_SERVER OUT` (about 40 s) starts its own signalk-server with SSL and
@@ -282,12 +284,13 @@ The images in `docs/players/` come from a real build against a server running th
 sh players/common/test/screenshots.sh desktop players/macos-arm64/build/displaysk-player 127.0.0.1:3000 docs/players
 # the Raspberry Pi Wi-Fi flow, in Linux (NetworkManager is played by test/fake-nmcli):
 players/linux/build.sh --docker arm64
-docker run --rm -v "$PWD:/src" displaysk-build:arm64 sh /src/players/common/test/screenshots.sh nm \
-  /src/players/linux/build-arm64/displaysk-player host.docker.internal:3000 /src/docs/players
+docker run --rm -v "$PWD:/src" displaysk-build:arm64 sh -c "apt-get update -q && apt-get install -y -q python3-pil && \
+  sh /src/players/common/test/screenshots.sh nm /src/players/linux/build-arm64/displaysk-player host.docker.internal:3000 /src/docs/players"
 ```
 
 | Script mode | Output in `docs/players/` |
 |---|---|
+| (the `screen.png` of `smoke-ios.sh` and `smoke-android.sh`, made smaller) | `player-ios.png`, `player-ipados.png`, `player-android.png` |
 | `desktop` | `player-page1.png`, `player-page2.png`, `player-page3.png` (a swipe, then →), `player-settings-system.png` |
 | `instruments` | `player-instruments.png`, `player-instruments-power.png`, `player-autopilot.png` (needs `boat.js`, below) |
 | `nm` | `player-settings-wifi.png`, `player-wifi-wrong.png`, `player-wifi-joined.png` |
@@ -347,7 +350,8 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Waveshare kit: Ethernet, boot on Ethernet, cable pulled and plugged back, keyboard-only use, C6 reset (the P4 restarts by design over SDIO) | Manual tests with serial logs, 2026-12-20 | **verified on one kit** |
 | A real Wi-Fi drop at the access point while Wi-Fi is the only link | — | **not verified** |
 | Splash screen: built-in logo, closed by the first Signal K value or the 15 s timeout; a PNG and a BMP downloaded from the plugin with the device token (security on) and shown at the next start; back to the logo | Waveshare kit, plugin from this branch in a signalk-server 2.31.1 in Docker, serial logs, 2026-12-20; simulator scenario 15; `test_splash.c`; e2e (§3.5) | **verified on one kit** (the image on the panel was not looked at, only logged) |
-| Players: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm`; every target rebuilt and rerun by hand on 2026-12-23 | verified, headless |
+| The Qt application (`players/qt`): macOS, Linux, Windows, Android, iOS, iPadOS | 2026-12-23, signalk-server 2.38.0: `smoke.sh` and `instruments.sh` headless on macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64 (Docker), Windows (Wine); `tls.js` on all but Windows; Android emulator with touch; iPhone and iPad simulators; smoke test of each in CI | verified headless and in emulators; real windows, phones and tablets **not verified** |
+| The players before Qt, and the Raspberry Pi ones: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm`; every target rebuilt and rerun by hand on 2026-12-23 | verified, headless |
 | Player on a Raspberry Pi 3 B+ (Raspberry Pi OS trixie desktop, SDL, 800×480 DSI display) | by hand, 2026-12-23, 0.5.0 and 0.5.1, signalk-server 2.31.1 with security on | verified: access approved, layout and live values, Settings shown with the Wi-Fi list, start after a reboot (0.5.0). Then SDL on the console, no desktop (`SDL_VIDEODRIVER=kmsdrm`): start at boot, live values, and touch with the fix made after 0.5.1 |
 | Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, joining Wi-Fi through NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |
 | Other server versions (editor and remote) | — | **not verified** |
@@ -363,8 +367,8 @@ Readers should weigh results by how they were obtained. As of this revision:
   the specification.
 * **Single server version.** PUT reply semantics vary between Signal K server versions;
   only 2.38.0 has been exercised.
-* **Players run headless in tests.** The smoke tests and screenshots use SDL's dummy video
-  driver and scripted input (`--test-stdin`), so real windows, monitors and input devices
+* **Players run headless in tests.** The smoke tests and screenshots use Qt's offscreen platform (SDL's dummy video
+  driver on the Raspberry Pi builds) and scripted input (`--test-stdin`), so real windows, monitors and input devices
   are not exercised; the shim (threads instead of FreeRTOS, sockets instead of lwIP) has
   different timing from the board.
 * **Sample data.** E2E tests use signalk-server's bundled NMEA 0183 sample. Behaviour with

@@ -34,7 +34,7 @@ the layout schema, and the CI workflow runs it on every push.
 
 In the announce, `board` names the hardware: `olimex-esp32-p4-pc`, `waveshare-esp32-p4-module-devkit`,
 or a player's target (`raspberry-pi-lite`, `raspberry-pi`, `linux`, `windows`, `macos-arm64`,
-`macos-intel`). `net` is the interface that carries the traffic now (`ethernet`, `wifi`, `none`).
+`macos-intel`, `android`, `ios`, `ipados`). `net` is the interface that carries the traffic now (`ethernet`, `wifi`, `none`).
 `rssi` (dBm) is sent when Wi-Fi carries the traffic and its signal is known: on the boards, and on players that manage Wi-Fi through NetworkManager.
 
 Display ids match `^[a-z0-9_]{1,15}$`. The ids `announce`, `list`, `scene`,

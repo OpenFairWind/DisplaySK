@@ -17,7 +17,7 @@ WORK=$(mktemp -d)
 
 run() {   # run <id> <script> [extra options]: the player with --test-stdin, 90 s at most
   id=$1; script=$2; shift 2
-  SDL_VIDEODRIVER=dummy "$BIN" --config /dev/null --backend sdl --server "$SERVER" --id "$id" \
+  QT_QPA_PLATFORM=offscreen SDL_VIDEODRIVER=dummy "$BIN" --config /dev/null --backend sdl --server "$SERVER" --id "$id" \
     --data-dir "$WORK/data" --test-stdin yes "$@" < "$script" > "$WORK/$id.log" 2>&1 &
   pid=$!; i=0
   while kill -0 $pid 2>/dev/null; do

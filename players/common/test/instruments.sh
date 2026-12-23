@@ -56,7 +56,7 @@ wait 1500
 snap $OUT/pilot_refused.ppm
 quit
 EOF
-SDL_VIDEODRIVER=dummy ${RUN:-} "$BIN" --backend sdl --server "$SERVER" --id inst --data-dir "$OUT/data" \
+QT_QPA_PLATFORM=offscreen SDL_VIDEODRIVER=dummy ${RUN:-} "$BIN" --backend sdl --server "$SERVER" --id inst --data-dir "$OUT/data" \
   --test-stdin yes < "$OUT/script" > "$LOG" 2>&1 &
 PID=$!
 i=0

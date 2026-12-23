@@ -4,6 +4,8 @@
  * to 5353 in the mDNS group (answers sent to the group) and one on a random
  * port (legacy unicast answers, RFC 6762 6.7). PTR -> SRV -> A from every
  * section; a missing A is asked for. IPv4 only, as the firmware.
+ * macOS and iOS ask the system's own mDNS service instead (shim_mdns_apple.c): iOS does not
+ * let an app send multicast itself.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +24,14 @@
 #include <sys/socket.h>
 #endif
 
+
+
+esp_err_t mdns_init(void) { plat_init(); return ESP_OK; }
+
+/* One search, blocking for timeout_ms at most. */
+esp_err_t shim_mdns_browse(const char *service, const char *proto, uint32_t timeout_ms, size_t max, mdns_result_t **results);
+
+#ifndef __APPLE__
 static const char *TAG = "mdns";
 
 #define MAXN 256
@@ -34,8 +44,6 @@ typedef struct {
     bool has_srv;
 } inst_t;
 typedef struct { char host[MAXN]; uint32_t ip; } arec_t;
-
-esp_err_t mdns_init(void) { plat_init(); return ESP_OK; }
 
 static void lower(char *s) { for (; *s; s++) if (*s >= 'A' && *s <= 'Z') *s += 32; }
 
@@ -187,8 +195,8 @@ static void send_all_ifs(plat_sock_t s, const uint8_t *q, int n)
     sendto(s, (const char *)q, n, 0, (struct sockaddr *)&to, sizeof to);
 }
 
-static esp_err_t browse(const char *service, const char *proto, uint32_t timeout_ms, size_t max,
-                        mdns_result_t **results)
+esp_err_t shim_mdns_browse(const char *service, const char *proto, uint32_t timeout_ms, size_t max,
+                           mdns_result_t **results)
 {
     *results = NULL;
     char svc[MAXN];
@@ -263,6 +271,8 @@ static esp_err_t browse(const char *service, const char *proto, uint32_t timeout
     return head ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
+#endif   /* !__APPLE__ */
+
 struct mdns_search_once_s {
     char service[64], proto[16];
     uint32_t timeout_ms;
@@ -275,7 +285,7 @@ struct mdns_search_once_s {
 static void search_thread(void *arg)
 {
     mdns_search_once_t *q = arg;
-    browse(q->service, q->proto, q->timeout_ms, q->max, &q->results);
+    shim_mdns_browse(q->service, q->proto, q->timeout_ms, q->max, &q->results);
 }
 
 mdns_search_once_t *mdns_query_async_new(const char *name, const char *service, const char *proto, uint16_t type,
@@ -292,7 +302,7 @@ mdns_search_once_t *mdns_query_async_new(const char *name, const char *service, 
     return q;
 }
 
-/* browse() ends by itself after its own timeout: join instead of a timed wait. */
+/* shim_mdns_browse() ends by itself after its own timeout: join instead of a timed wait. */
 bool mdns_query_async_get_results(mdns_search_once_t *q, uint32_t timeout_ms, mdns_result_t **results, uint8_t *num)
 {
     (void)timeout_ms;
