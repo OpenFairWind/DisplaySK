@@ -20,7 +20,7 @@ different team can build it from the description and obtain consistent behaviour
 | Unit tests (compiler, plugin) | `signalk-plugin/test.js` | `node test.js` |
 | Host C tests (layout model, HID parser, splash image checks) | `host-test/test_layout.c`, `host-test/test_touch.c`, `host-test/test_splash.c` … | gcc |
 | UI simulator and scenarios | `host-test/sim/` | `run.sh test` |
-| End-to-end tests | `signalk-plugin/test-e2e/` | `reset.sh`, `e2e.py`, `e2e_remote.py` |
+| End-to-end tests | `signalk-plugin/test-e2e/` | `reset.sh`, `e2e.py`, `e2e_remote.py`, `e2e_security.py` |
 | Interface schemas | `docs/schemas/*.schema.json` | written from `mdl.js`, `index.js` |
 | Schema conformance check | `docs/schemas/validate.py` | Python + Node |
 | Display figures | `docs/display-*.png`, `docs/pages/`, `docs/settings/`, `docs/splash/` | `host-test/sim/figures.sh` |
@@ -332,7 +332,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 |---|---|---|
 | MDL compiler, plugin logic, scenes, commands | Unit tests (§3.1) | verified |
 | Editor and remote behaviour | E2E against signalk-server 2.38.0, security **off** (§3.5) | verified |
-| Editor and remote with security on, over http/ws and https/wss | `e2e.py`, `e2e_remote.py`, `e2e_security.py` with `SECURITY=1`, and with `TLS=1` too (§3.5), 2026-12-23 | verified by hand, not in CI |
+| Editor and remote with security on, over http/ws and https/wss | `e2e.py`, `e2e_remote.py`, `e2e_security.py` with `SECURITY=1`, and with `TLS=1` too (§3.5); CI job `e2e-security` | verified |
 | Players with security on: request, approval, stored token, revoked token, read-only token | macOS arm64 player against signalk-server 2.38.0, 2026-12-23 | **verified once** |
 | Firmware UI, layout model, HID parser | Host tests and simulator with real LVGL 9.6 (§3.2) | verified on the host |
 | Wire format | Schema conformance (§3.3) | verified for the examples |
