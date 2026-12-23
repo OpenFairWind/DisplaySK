@@ -14,7 +14,9 @@ if(APPLE)
 endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_XCODE_ATTRIBUTE_GCC_WARN_64_TO_32_BIT "NO")    # Xcode's own default; no other target has it
+if(IOS)
+  add_compile_options(-Wno-shorten-64-to-32)   # Xcode's own default; no other target has it
+endif()
 
 set(PLAYER_CONSOLE "" CACHE STRING "Linux: back-ends for the text console, built in as well: drm;fbdev")
 include(${CMAKE_CURRENT_LIST_DIR}/../common/core.cmake)
@@ -78,4 +80,6 @@ else()
   target_link_libraries(displaysk-player PRIVATE Qt6::DBus)
 endif()
 
-install(TARGETS displaysk-player RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+if(NOT ANDROID AND NOT IOS)
+  install(TARGETS displaysk-player RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+endif()
