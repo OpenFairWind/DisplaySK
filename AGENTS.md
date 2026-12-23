@@ -109,7 +109,7 @@ Pass `SK_PORT` if port 3000 is busy.
 
 ## Verification status (short)
 
-Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.38.0, security off),
+Verified: plugin and compiler (unit), editor and remote (e2e, signalk-server 2.38.0, security off and on, http and https/wss),
 `ui.c`/`layout.c`/HID parser (host + simulator), and the firmware build for **both** profiles
 (ESP-IDF 5.5.7 in CI, 0 warnings, a required check). **On hardware** (one Waveshare kit, v1.3):
 boot, HDMI, USB touch, the settings screen, Wi-Fi, the Signal K device access request, and a plugin-driven layout.
@@ -123,6 +123,6 @@ Players (2026-12-20): macOS arm64 run against signalk-server 2.38.2 (pages, swip
 macOS Intel under Rosetta, Windows under Wine, Linux arm64 in Docker (SDL dummy, NetworkManager Wi-Fi with a fake `nmcli`);
 in CI on every push, headless smoke tests on Linux x86_64/arm64, Windows and macOS arm64/Intel runners, and the 32-bit Pi
 build started under `qemu-arm`.
-**Not verified**: the editor and remote with security on; any player on a real Raspberry Pi, or with a real screen and input;
+**Not verified**: any player on a real Raspberry Pi, or with a real screen and input;
 the DRM, fbdev, evdev and dual-output (DRM lease) code at run time.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

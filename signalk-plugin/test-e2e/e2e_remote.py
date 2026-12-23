@@ -1,18 +1,19 @@
 # DisplaySK Remote web app against a real Signal K server with three simulated displays
 # (mast, cockpit, helm: see reset.sh + `node fake_display.js helm`).
-import json, os, time, urllib.request
+import json, os, time
 from playwright.sync_api import sync_playwright
+from sk_env import BASE, TLS, login, urlopen
 
-BASE = 'http://localhost:' + __import__('os').environ.get('SK_PORT', '3000')
 def sk(path):
-    return json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/' + path.replace('.', '/')))
+    return json.load(urlopen(BASE + '/signalk/v1/api/vessels/self/' + path.replace('.', '/')))
 def page_of(d):
     return {x['id']: x['pageId'] for x in sk('displays.list')['value']}[d]
 
 errors = []
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--no-sandbox'])
-    pg = b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    pg = b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, ignore_https_errors=TLS)
+    login(pg, 'crew')                     # a read/write user: the remote needs no admin
     pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     pg.goto(BASE + '/displaysk-remote/')
