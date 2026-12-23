@@ -70,3 +70,9 @@ CONFIG_MDNS_MAX_SERVICES=4
 # descriptor read on every boot at 30 ms ("CHECK_SHORT_DEV_DESC FAILED") and came
 # up every time at 100 ms (2026-12-20). ESP-IDF tries each port reset only once.
 CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100
+
+# TLS to the Signal K server (wss://, docs/tls.md): its buffers (about 20 KB per
+# connection) in PSRAM. The certificate check is our own (sk_tls.c), through the
+# hook of the certificate bundle; the linker drops the unused list of authorities.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y

@@ -1,7 +1,8 @@
 /*
  * Signal K WebSocket client.
  *
- * Connects to ws://HOST:PORT/signalk/v1/stream?subscribe=none, announces the
+ * Connects to ws://HOST:PORT/signalk/v1/stream?subscribe=none (wss:// when the
+ * server has SSL on: sk_tls.c checks its certificate), announces the
  * display (PUT displays.announce {id, fw, w, h, touch}), subscribes to
  * displays.<id>.* (layout, page, night, command from the displaysk-editor
  * plugin) and to every path the layout uses. Touch events and page changes go
@@ -27,12 +28,17 @@
 #include "net.h"
 #include "nvs.h"
 #include "sk_access.h"
+#include "sk_tls.h"
 #include "sk_url.h"
 #include "splash_store.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
 static const char *TAG = "sk";
+
+#ifndef CONFIG_MAST_SK_TLS   /* a bool: not defined when off */
+#define CONFIG_MAST_SK_TLS 0
+#endif
 
 #define RX_MAX        (96 * 1024)
 #define FW_VERSION    "0.5.0"
@@ -69,11 +75,17 @@ static char s_token[SKA_TOKEN_MAX];
 static char s_href[SKA_HREF_MAX];
 static char s_host[SKU_HOST_MAX];  /* written by the client task under s_srv_mux */
 static int s_port;
+static bool s_tls;
 static volatile sk_src_t s_src = SK_SRC_SEARCHING;
 static portMUX_TYPE s_srv_mux = portMUX_INITIALIZER_UNLOCKED;
-static char s_manual[SKU_HOST_MAX + 8];      /* "host:port" set on the screen (NVS), "" = none; client task */
-static char s_new_server[SKU_HOST_MAX + 8];  /* from the Settings screen, under s_srv_mux */
+static char s_manual[SKU_ADDR_MAX];      /* "[wss://]host:port" set on the screen (NVS), "" = none; client task */
+static char s_new_server[SKU_ADDR_MAX];  /* from the Settings screen, under s_srv_mux */
 static volatile bool s_server_changed;
+static sk_pin_t s_pin;                       /* the trusted certificate, under s_srv_mux */
+static volatile bool s_pin_save;             /* write it to NVS (client task) */
+static volatile bool s_plain_only;           /* pinned, but mDNS finds only ws:// servers */
+static volatile bool s_wants_tls;            /* the ws:// address only redirects (client task) */
+static volatile bool s_odd_answer;           /* ws:// reached something that is no Signal K stream (websocket task) */
 static volatile sk_auth_t s_auth = SK_AUTH_UNKNOWN;
 static volatile bool s_bad_token;      /* handshake answered 401 (websocket task) */
 static volatile bool s_write_refused;  /* a PUT came back 401/403 (websocket task) */
@@ -111,6 +123,7 @@ void sk_client_server(sk_server_t *out)
     out->src = s_src;
     snprintf(out->host, sizeof(out->host), "%s", s_src == SK_SRC_SEARCHING ? "" : s_host);
     out->port = s_src == SK_SRC_SEARCHING ? 0 : s_port;
+    out->tls = s_src != SK_SRC_SEARCHING && s_tls;
     taskEXIT_CRITICAL(&s_srv_mux);
 }
 
@@ -118,14 +131,66 @@ sku_err_t sk_client_set_server(const char *text)
 {
     char host[SKU_HOST_MAX];
     int port;
-    sku_err_t e = sk_url_parse(text, host, sizeof(host), &port);
+    bool tls;
+    sku_err_t e = sk_url_parse(text, host, sizeof(host), &port, &tls);
     if (e != SKU_OK && e != SKU_EMPTY) return e;
+    char addr[SKU_ADDR_MAX] = "";
+    if (e == SKU_OK) sk_url_format(addr, sizeof(addr), host, port, tls);
     taskENTER_CRITICAL(&s_srv_mux);
-    if (e == SKU_OK) snprintf(s_new_server, sizeof(s_new_server), "%s:%d", host, port);
-    else s_new_server[0] = 0;
+    memcpy(s_new_server, addr, sizeof(s_new_server));
     s_server_changed = true;
     taskEXIT_CRITICAL(&s_srv_mux);
     return e;
+}
+
+/* ------------------------------------------------- server certificate -- */
+
+/* During a TLS handshake, in whichever task connects (sk_tls.c). */
+static bool cert_check(const char *hex)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    bool was = s_pin.changed;
+    bool ok = sk_pin_check(&s_pin, hex);
+    bool now = s_pin.changed;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    if (now && !was) ESP_LOGW(TAG, "the server's certificate changed: not connecting (now %.16s...)", hex);
+    return ok;
+}
+
+/* A connection to the server completed (its key matches its certificate) or failed. */
+static void cert_result(bool completed)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    if (!completed) sk_pin_failed(&s_pin);
+    else if (sk_pin_established(&s_pin)) s_pin_save = true;
+    taskEXIT_CRITICAL(&s_srv_mux);
+}
+
+static bool cert_pinned(void)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    bool p = s_pin.pin[0] != 0;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    return p;
+}
+
+void sk_client_cert(sk_cert_t *out)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    memcpy(out->pin, s_pin.pin, sizeof(out->pin));
+    memcpy(out->seen, s_pin.seen, sizeof(out->seen));
+    out->state = s_pin.changed ? SK_CERT_CHANGED : s_plain_only ? SK_CERT_PLAIN_ONLY
+               : s_wants_tls ? SK_CERT_WANTS_TLS : s_pin.pin[0] ? SK_CERT_PINNED : SK_CERT_NONE;
+    taskEXIT_CRITICAL(&s_srv_mux);
+}
+
+bool sk_client_trust_cert(const char *seen)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    bool ok = sk_pin_trust(&s_pin, seen);
+    if (ok) s_pin_save = true;   /* the websocket retries within 3 s by itself */
+    taskEXIT_CRITICAL(&s_srv_mux);
+    return ok;
 }
 
 void sk_client_display_id(char *out, size_t n, bool *saved)
@@ -416,6 +481,8 @@ static void ws_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     switch (id) {
     case WEBSOCKET_EVENT_CONNECTED:
         ESP_LOGI(TAG, "connected");
+        if (s_tls) cert_result(true);
+        s_wants_tls = false;
         s_connected = true;
         s_resubscribe = true;
         break;
@@ -424,6 +491,13 @@ static void ws_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (d && d->error_handle.error_type == WEBSOCKET_ERROR_TYPE_HANDSHAKE &&
             d->error_handle.esp_ws_handshake_status_code == 401) {
             s_bad_token = true;
+        }
+        if (d) {
+            /* An HTTP answer, whatever it says, came through a completed TLS connection.
+               (error_type does not tell: esp_websocket_client 1.9 leaves HANDSHAKE unused.) */
+            int st = d->error_handle.esp_ws_handshake_status_code;
+            if (s_tls) cert_result(st > 0);
+            else if (st < 0 || (st >= 301 && st <= 308)) s_odd_answer = true;
         }
         break;
     case WEBSOCKET_EVENT_DISCONNECTED:
@@ -482,7 +556,8 @@ static void start_ws(void);
 #define NVS_NS     "mast"
 #define KEY_TOKEN  "sk_token"
 #define KEY_HREF   "sk_href"
-#define KEY_SERVER "sk_server"   /* "host:port" set on the Settings screen */
+#define KEY_SERVER "sk_server"   /* "[wss://]host:port" set on the Settings screen */
+#define KEY_PIN    "sk_pin"      /* SHA-256 of the server's certificate, hex */
 
 static void nvs_put(const char *key, const char *val)
 {
@@ -516,8 +591,12 @@ static void forget_token(void)
 static int sk_http(const char *path, const char *body, char *resp, size_t rn, size_t *rlen)
 {
     char url[200];
-    snprintf(url, sizeof(url), "http://%s:%d%s", s_host, s_port, path);
+    snprintf(url, sizeof(url), "%s://%s:%d%s", s_tls ? "https" : "http", s_host, s_port, path);
     esp_http_client_config_t cfg = { .url = url, .timeout_ms = 5000, .disable_auto_redirect = true };
+    if (s_tls) {
+        cfg.crt_bundle_attach = sk_tls_attach;
+        cfg.skip_cert_common_name_check = true;
+    }
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return 0;
     int status = 0;
@@ -535,6 +614,7 @@ static int sk_http(const char *path, const char *body, char *resp, size_t rn, si
     }
     resp[*rlen] = 0;
     esp_http_client_cleanup(c);
+    if (s_tls) cert_result(status > 0);
     return status;
 }
 
@@ -549,10 +629,15 @@ static uint8_t *splash_fetch(const splash_cfg_t *w)
     taskENTER_CRITICAL(&s_srv_mux);
     snprintf(host, sizeof(host), "%s", s_host);
     int port = s_port;
+    bool tls = s_tls;
     taskEXIT_CRITICAL(&s_srv_mux);
     if (!host[0]) return NULL;
-    snprintf(url, sizeof(url), "http://%s:%d/plugins/displaysk-editor/splash/%s", host, port, w->hash);
+    snprintf(url, sizeof(url), "%s://%s:%d/plugins/displaysk-editor/splash/%s", tls ? "https" : "http", host, port, w->hash);
     esp_http_client_config_t cfg = { .url = url, .timeout_ms = 20000, .disable_auto_redirect = true };
+    if (tls) {
+        cfg.crt_bundle_attach = sk_tls_attach;
+        cfg.skip_cert_common_name_check = true;
+    }
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return NULL;
     static char auth[SKA_TOKEN_MAX + 8];
@@ -694,8 +779,46 @@ static void restart_ws(void)
     start_ws();
 }
 
+/* Choosing a server is also the owner's word about its certificate: trust the next one. */
+static void forget_cert(void)
+{
+    taskENTER_CRITICAL(&s_srv_mux);
+    sk_pin_init(&s_pin, NULL);
+    s_pin_save = false;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    nvs_put(KEY_PIN, NULL);
+}
+
+static void save_cert(void)
+{
+    char pin[SKP_HEX];
+    taskENTER_CRITICAL(&s_srv_mux);
+    memcpy(pin, s_pin.pin, sizeof(pin));
+    s_pin_save = false;
+    taskEXIT_CRITICAL(&s_srv_mux);
+    nvs_put(KEY_PIN, pin);
+    ESP_LOGI(TAG, "server certificate trusted and saved: %.16s...", pin);
+}
+
+/* Why does a ws:// address not work? With SSL on the server's http port only
+   redirects. esp_websocket_client follows that by itself, in plain text to the
+   TLS port, and stays there: ask over HTTP, and put the address back. */
+static void check_redirect(void)
+{
+    static char resp[256];
+    size_t n;
+    int st = sk_http("/signalk", NULL, resp, sizeof(resp), &n);
+    bool redirect = st >= 301 && st <= 308;
+    if (redirect && !s_wants_tls) ESP_LOGW(TAG, "the server redirects (HTTP %d): SSL is on, use wss://host:port", st);
+    s_wants_tls = redirect;
+    esp_websocket_client_stop(s_ws);
+    s_connected = false;
+    esp_websocket_client_set_uri(s_ws, s_uri);
+    esp_websocket_client_start(s_ws);
+}
+
 /* A server set on the Settings screen: save it (the client task owns s_manual).
-   True when it differs from the one in use. */
+   True when it differs from the one in use, or when Automatic forgets a certificate. */
 static bool take_server_change(void)
 {
     if (!s_server_changed) return false;
@@ -704,7 +827,9 @@ static bool take_server_change(void)
     memcpy(v, s_new_server, sizeof(v));
     s_server_changed = false;
     taskEXIT_CRITICAL(&s_srv_mux);
-    if (strcmp(v, s_manual) == 0) return false;
+    if (strcmp(v, s_manual) == 0 && (v[0] || !cert_pinned())) return false;
+    forget_cert();
+    s_wants_tls = s_plain_only = s_odd_answer = false;
     snprintf(s_manual, sizeof(s_manual), "%s", v);
     nvs_put(KEY_SERVER, s_manual);
     if (s_manual[0]) ESP_LOGI(TAG, "Signal K server set on the screen: %s", s_manual);
@@ -740,6 +865,12 @@ static void take_id_change(const char *v)
 static void client_task(void *arg)
 {
     nvs_get(KEY_SERVER, s_manual, sizeof(s_manual));
+    char pin[SKP_HEX];
+    nvs_get(KEY_PIN, pin, sizeof(pin));
+    taskENTER_CRITICAL(&s_srv_mux);
+    sk_pin_init(&s_pin, pin);
+    taskEXIT_CRITICAL(&s_srv_mux);
+    sk_tls_init(cert_check);
     if (strlen(CONFIG_MAST_SK_TOKEN) > 0) {
         snprintf(s_token, sizeof(s_token), "%s", CONFIG_MAST_SK_TOKEN);
         s_auth = SK_AUTH_MANUAL;
@@ -759,8 +890,10 @@ static void client_task(void *arg)
     if (s_auth == SK_AUTH_UNKNOWN) next_access = 1;
     int64_t last_announce = 0;
     int64_t down_since = 0;
+    int64_t last_check = -30000;
     unsigned routes = net_route_changes();
     for (;;) {
+        if (s_pin_save) save_cert();
         /* a new display id: reconnect, so that the server forgets the old subscriptions;
            the layout stays on screen until the plugin sends the new id's */
         char new_id[SKU_ID_MAX];
@@ -799,6 +932,11 @@ static void client_task(void *arg)
                 s_connected = false;
                 esp_websocket_client_start(s_ws);
             }
+        }
+        if (s_odd_answer && !s_connected && !s_tls && now_ms() - last_check > 30000) {
+            s_odd_answer = false;
+            last_check = now_ms();
+            check_redirect();
         }
         /* found by mDNS and gone for a minute (server moved to another address?): look again */
         if (!s_connected && s_src == SK_SRC_MDNS) {
@@ -878,11 +1016,13 @@ static void client_task(void *arg)
 
 /* ---------------------------------------------------- server address -- */
 
-/* Signal K announces itself as _signalk-ws._tcp; take the first IPv4 answer. */
-static bool discover(char *host, size_t n, int *port)
+/* The first IPv4 answer of a search; ends the search. */
+static bool take_answer(mdns_search_once_t *q, char *host, size_t n, int *port)
 {
+    if (!q) return false;
     mdns_result_t *res = NULL;
-    if (mdns_query_ptr("_signalk-ws", "_tcp", 3000, 4, &res) != ESP_OK || !res) return false;
+    mdns_query_async_get_results(q, 3500, &res, NULL);
+    mdns_query_async_delete(q);
     bool found = false;
     for (mdns_result_t *r = res; r && !found; r = r->next) {
         for (mdns_ip_addr_t *a = r->addr; a && !found; a = a->next) {
@@ -893,18 +1033,39 @@ static bool discover(char *host, size_t n, int *port)
             }
         }
     }
-    mdns_query_results_free(res);
+    if (res) mdns_query_results_free(res);
     return found;
 }
 
-static void use_server(const char *host, int port, sk_src_t src)
+/* Signal K announces itself as _signalk-ws._tcp, or _signalk-wss._tcp when SSL
+   is on. Both are asked for at once (no longer wait than for one); TLS wins. */
+static bool discover(char *host, size_t n, int *port, bool *tls)
+{
+    mdns_search_once_t *qs = mdns_query_async_new(NULL, "_signalk-wss", "_tcp", MDNS_TYPE_PTR, 3000, 4, NULL);
+    mdns_search_once_t *qp = mdns_query_async_new(NULL, "_signalk-ws", "_tcp", MDNS_TYPE_PTR, 3000, 4, NULL);
+    char h2[SKU_HOST_MAX];
+    int p2 = 0;
+    bool secure = take_answer(qs, host, n, port);
+    bool plain = take_answer(qp, h2, sizeof(h2), &p2);
+    *tls = secure;
+    /* never from TLS back to plain text without the owner: an impostor could ask for it */
+    s_plain_only = plain && !secure && cert_pinned();
+    if (secure) return true;
+    if (!plain || s_plain_only) return false;
+    snprintf(host, n, "%s", h2);
+    *port = p2;
+    return true;
+}
+
+static void use_server(const char *host, int port, bool tls, sk_src_t src)
 {
     taskENTER_CRITICAL(&s_srv_mux);
     snprintf(s_host, sizeof(s_host), "%s", host);
     s_port = port;
+    s_tls = tls;
     s_src = src;
     taskEXIT_CRITICAL(&s_srv_mux);
-    if (src != SK_SRC_SEARCHING) snprintf(s_uri, sizeof(s_uri), "ws://%s:%d/signalk/v1/stream?subscribe=none", s_host, s_port);
+    if (src != SK_SRC_SEARCHING) snprintf(s_uri, sizeof(s_uri), "%s://%s:%d/signalk/v1/stream?subscribe=none", s_tls ? "wss" : "ws", s_host, s_port);
 }
 
 /* The server set on the screen, else the menuconfig host, else wait for the network
@@ -916,23 +1077,25 @@ static void resolve_uri(void)
         take_server_change();
         char host[SKU_HOST_MAX];
         int port;
-        if (s_manual[0] && sk_url_parse(s_manual, host, sizeof(host), &port) == SKU_OK) {
-            use_server(host, port, SK_SRC_MANUAL);
+        bool tls;
+        if (s_manual[0] && sk_url_parse(s_manual, host, sizeof(host), &port, &tls) == SKU_OK) {
+            use_server(host, port, tls, SK_SRC_MANUAL);
             return;
         }
         if (strlen(CONFIG_MAST_SK_HOST) > 0) {
-            use_server(CONFIG_MAST_SK_HOST, CONFIG_MAST_SK_PORT, SK_SRC_MENUCONFIG);
+            use_server(CONFIG_MAST_SK_HOST, CONFIG_MAST_SK_PORT, CONFIG_MAST_SK_TLS, SK_SRC_MENUCONFIG);
             return;
         }
-        use_server("", 0, SK_SRC_SEARCHING);
+        use_server("", 0, false, SK_SRC_SEARCHING);
         if (net_up()) {
             if (!mdns_ready) mdns_ready = mdns_init() == ESP_OK;
-            if (mdns_ready && discover(host, sizeof(host), &port)) {
-                use_server(host, port, SK_SRC_MDNS);
-                ESP_LOGI(TAG, "found Signal K server by mDNS: %s:%d", host, port);
+            if (mdns_ready && discover(host, sizeof(host), &port, &tls)) {
+                use_server(host, port, tls, SK_SRC_MDNS);
+                ESP_LOGI(TAG, "found Signal K server by mDNS: %s%s:%d", tls ? "wss://" : "", host, port);
                 return;
             }
-            ESP_LOGW(TAG, "no Signal K server found by mDNS yet (set one in Settings: tap the page title)");
+            if (s_plain_only) ESP_LOGW(TAG, "mDNS finds only a server without TLS, and this display had one with TLS: not used");
+            else ESP_LOGW(TAG, "no Signal K server found by mDNS yet (set one in Settings: tap the page title)");
         }
         for (int i = 0; i < 30 && !s_server_changed; i++) vTaskDelay(pdMS_TO_TICKS(100));
     }
@@ -954,6 +1117,9 @@ static void start_ws(void)
         /* no pong for 20 s = dead link (the component default is much longer, so a pulled
            cable or a dropped AP would freeze the values for minutes before reconnecting) */
         .pingpong_timeout_sec = 20,
+        /* used for wss:// only; set always, as set_uri may change the scheme */
+        .crt_bundle_attach = sk_tls_attach,
+        .skip_cert_common_name_check = true,
     };
     ESP_LOGI(TAG, "Signal K at %s", s_uri);
     s_ws = esp_websocket_client_init(&cfg);
@@ -963,6 +1129,7 @@ static void start_ws(void)
 
 void sk_client_start(void)
 {
-    xTaskCreate(client_task, "sk_tx", 8192, NULL, 5, NULL);
-    xTaskCreate(splash_task, "splash", 4096, NULL, 2, NULL);
+    /* both do HTTPS requests: a TLS handshake needs several KB of stack */
+    xTaskCreate(client_task, "sk_tx", 10240, NULL, 5, NULL);
+    xTaskCreate(splash_task, "splash", 8192, NULL, 2, NULL);
 }

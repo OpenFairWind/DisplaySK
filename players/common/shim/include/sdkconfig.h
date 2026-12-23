@@ -10,6 +10,7 @@
 #define CONFIG_MAST_BOARD_NAME          (g_cfg.board)
 #define CONFIG_MAST_SK_HOST             (g_cfg.sk_host)
 #define CONFIG_MAST_SK_PORT             (g_cfg.sk_port)
+#define CONFIG_MAST_SK_TLS              (g_cfg.sk_tls)
 #define CONFIG_MAST_SK_TOKEN            (g_cfg.sk_token)
 #define CONFIG_MAST_ROTATION_OFFSET     (g_cfg.rot_offset)
 #define CONFIG_MAST_TOUCH               1

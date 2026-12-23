@@ -1,5 +1,5 @@
 #pragma once
-/* The esp_http_client API subset sk_client.c uses (plain http://, one request per handle; player shim). */
+/* The esp_http_client API subset sk_client.c uses (http:// and https://, one request per handle; player shim). */
 #include <stdbool.h>
 #include "esp_err.h"
 typedef struct shim_http *esp_http_client_handle_t;
@@ -8,6 +8,8 @@ typedef struct {
     const char *url;
     int timeout_ms;
     bool disable_auto_redirect;
+    esp_err_t (*crt_bundle_attach)(void *conf);   /* https://: sets the certificate check */
+    bool skip_cert_common_name_check;             /* always so here */
 } esp_http_client_config_t;
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cfg);
 esp_err_t esp_http_client_set_method(esp_http_client_handle_t c, esp_http_client_method_t m);

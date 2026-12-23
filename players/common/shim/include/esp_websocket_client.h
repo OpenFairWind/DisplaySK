@@ -1,5 +1,5 @@
 #pragma once
-/* The esp_websocket_client 1.9 API subset sk_client.c uses, for ws:// on POSIX/Windows (player shim). */
+/* The esp_websocket_client 1.9 API subset sk_client.c uses, for ws:// and wss:// on POSIX/Windows (player shim). */
 #include <stdbool.h>
 #include "esp_err.h"
 #include "esp_event.h"
@@ -15,6 +15,8 @@ typedef struct {
     int network_timeout_ms;
     int ping_interval_sec;
     int pingpong_timeout_sec;
+    esp_err_t (*crt_bundle_attach)(void *conf);   /* wss://: sets the certificate check */
+    bool skip_cert_common_name_check;             /* always so here */
 } esp_websocket_client_config_t;
 
 typedef enum {

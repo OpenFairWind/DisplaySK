@@ -62,6 +62,15 @@ config MAST_SK_PORT
     int "Signal K server port"
     default 3000
 
+config MAST_SK_TLS
+    bool "The Signal K server uses TLS (wss://)"
+    default n
+    help
+        For MAST_SK_HOST, when SSL is on in the server. The display trusts the
+        first certificate it sees and warns when it changes (docs/tls.md).
+        Servers set on the Settings screen (wss://host:port) or found by mDNS
+        say themselves whether they use TLS.
+
 config MAST_SK_TOKEN
     string "Signal K access token (empty if security is off)"
     default ""

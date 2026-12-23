@@ -90,6 +90,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url
           ./test_url
+      - name: Trust on first use of the server's certificate
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_pin.c ../firmware/main/sk_pin.c -o test_pin
+          ./test_pin
       - name: Splash screen (config, header, image checks)
         working-directory: host-test
         run: |
@@ -254,6 +259,9 @@ jobs:
           sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
       - name: Smoke test (headless)
         run: sh players/common/test/smoke.sh players/linux/build/displaysk-player smoke ${{ matrix.server && 'localhost:3000' || '' }}
+      - name: TLS (its own signalk-server with SSL and security on)
+        if: matrix.server
+        run: node players/common/test/tls.js players/linux/build/displaysk-player "$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" smoke/tls
       - name: Release packages
         run: |
           sh players/common/package.sh linux ${{ matrix.arch }} dist

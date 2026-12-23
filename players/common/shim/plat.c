@@ -61,6 +61,7 @@ void plat_sleep_ms(int ms)
 void plat_mutex_init(plat_mutex_t *m) { InitializeCriticalSection(m); }
 void plat_mutex_lock(plat_mutex_t *m) { EnterCriticalSection(m); }
 void plat_mutex_unlock(plat_mutex_t *m) { LeaveCriticalSection(m); }
+void plat_mutex_destroy(plat_mutex_t *m) { DeleteCriticalSection(m); }
 void plat_cond_init(plat_cond_t *c) { InitializeConditionVariable(c); }
 bool plat_cond_wait_ms(plat_cond_t *c, plat_mutex_t *m, int ms)
 {
@@ -95,6 +96,7 @@ void plat_thread_join(plat_thread_t t)
 void plat_mutex_init(plat_mutex_t *m) { pthread_mutex_init(m, NULL); }
 void plat_mutex_lock(plat_mutex_t *m) { pthread_mutex_lock(m); }
 void plat_mutex_unlock(plat_mutex_t *m) { pthread_mutex_unlock(m); }
+void plat_mutex_destroy(plat_mutex_t *m) { pthread_mutex_destroy(m); }
 void plat_cond_init(plat_cond_t *c) { pthread_cond_init(c, NULL); }
 bool plat_cond_wait_ms(plat_cond_t *c, plat_mutex_t *m, int ms)
 {

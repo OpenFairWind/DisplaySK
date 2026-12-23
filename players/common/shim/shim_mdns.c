@@ -1,5 +1,5 @@
 /*
- * mDNS browse for the player (mdns_query_ptr as the firmware calls it):
+ * mDNS browse for the player (mdns_query_async_* as the firmware calls it, a thread per search):
  * a PTR question for <service>.<proto>.local sent from two sockets, one bound
  * to 5353 in the mDNS group (answers sent to the group) and one on a random
  * port (legacy unicast answers, RFC 6762 6.7). PTR -> SRV -> A from every
@@ -187,8 +187,8 @@ static void send_all_ifs(plat_sock_t s, const uint8_t *q, int n)
     sendto(s, (const char *)q, n, 0, (struct sockaddr *)&to, sizeof to);
 }
 
-esp_err_t mdns_query_ptr(const char *service, const char *proto, uint32_t timeout_ms, size_t max,
-                         mdns_result_t **results)
+static esp_err_t browse(const char *service, const char *proto, uint32_t timeout_ms, size_t max,
+                        mdns_result_t **results)
 {
     *results = NULL;
     char svc[MAXN];
@@ -201,8 +201,8 @@ esp_err_t mdns_query_ptr(const char *service, const char *proto, uint32_t timeou
     if (sg != PLAT_BAD_SOCK) send_all_ifs(sg, q, qn);
     if (su != PLAT_BAD_SOCK) send_all_ifs(su, q, qn);
 
-    static inst_t in[MAXI];
-    static arec_t ar[MAXI];
+    inst_t in[MAXI];   /* on the stack (about 13 KB): two searches run at once */
+    arec_t ar[MAXI];
     int ni = 0, na = 0;
     int64_t start = plat_mono_us(), end = start + (int64_t)timeout_ms * 1000, asked_a = 0;
     for (;;) {
@@ -261,6 +261,55 @@ esp_err_t mdns_query_ptr(const char *service, const char *proto, uint32_t timeou
     *results = head;
     ESP_LOGD(TAG, "%s: %d instance(s), %d address record(s)", svc, ni, na);
     return head ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+struct mdns_search_once_s {
+    char service[64], proto[16];
+    uint32_t timeout_ms;
+    size_t max;
+    plat_thread_t th;
+    bool joined;
+    mdns_result_t *results;
+};
+
+static void search_thread(void *arg)
+{
+    mdns_search_once_t *q = arg;
+    browse(q->service, q->proto, q->timeout_ms, q->max, &q->results);
+}
+
+mdns_search_once_t *mdns_query_async_new(const char *name, const char *service, const char *proto, uint16_t type,
+                                         uint32_t timeout_ms, size_t max, void *notifier)
+{
+    (void)name; (void)notifier;
+    mdns_search_once_t *q = type == MDNS_TYPE_PTR ? calloc(1, sizeof *q) : NULL;
+    if (!q) return NULL;
+    snprintf(q->service, sizeof q->service, "%s", service);
+    snprintf(q->proto, sizeof q->proto, "%s", proto);
+    q->timeout_ms = timeout_ms;
+    q->max = max;
+    if (!plat_thread_start(&q->th, search_thread, q)) { free(q); return NULL; }
+    return q;
+}
+
+/* browse() ends by itself after its own timeout: join instead of a timed wait. */
+bool mdns_query_async_get_results(mdns_search_once_t *q, uint32_t timeout_ms, mdns_result_t **results, uint8_t *num)
+{
+    (void)timeout_ms;
+    if (!q->joined) plat_thread_join(q->th);
+    q->joined = true;
+    *results = q->results;
+    q->results = NULL;
+    if (num) for (mdns_result_t *r = (*num = 0, *results); r; r = r->next) (*num)++;
+    return true;
+}
+
+esp_err_t mdns_query_async_delete(mdns_search_once_t *q)
+{
+    if (!q->joined) plat_thread_join(q->th);
+    mdns_query_results_free(q->results);
+    free(q);
+    return ESP_OK;
 }
 
 void mdns_query_results_free(mdns_result_t *r)

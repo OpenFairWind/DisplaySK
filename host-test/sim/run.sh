@@ -35,7 +35,7 @@ M=$ROOT/firmware/main
 # the firmware's own version, so the Settings figures in docs/ show the real one
 FW=$(sed -n 's/^#define FW_VERSION *"\(.*\)".*/\1/p' "$M/sk_client.c")
 gcc -O1 -Wno-cpp $DEFS -DSIM_FW_VERSION="\"$FW\"" -DLV_LVGL_H_INCLUDE_SIMPLE -I"$WORK/lvgl" -I"$HERE/stub" -I"$WORK/cJSON" -I"$M" \
-  "$HERE/sim.c" "$M/ui.c" "$M/widgets.c" "$M/settings_ui.c" "$M/keynav.c" "$M/sk_access.c" "$M/sk_url.c" "$M/layout.c" \
+  "$HERE/sim.c" "$M/ui.c" "$M/widgets.c" "$M/settings_ui.c" "$M/keynav.c" "$M/sk_access.c" "$M/sk_url.c" "$M/sk_pin.c" "$M/layout.c" \
   "$M/splash.c" "$M/splash_img.c" "$M/splash_store.c" "$M/splash_logo.c" "$WORK/cJSON/cJSON.c" "$M"/fonts/*.c "$WORK/liblvgl.a" -lm -o "$WORK/sim"
 
 MDL=${2:-$ROOT/signalk-plugin/examples/default.mdl}

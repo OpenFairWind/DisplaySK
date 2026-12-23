@@ -88,12 +88,13 @@ cd sim && ./run.sh test && cd ..          # first run also fetches LVGL v9.6.0 a
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware/main/layout.c sim/.build/cJSON/cJSON.c -lm -o test_layout && ./test_layout
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o test_access && ./test_access
 cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url && ./test_url
+cc -Wall -Wextra -I../firmware/main test_pin.c ../firmware/main/sk_pin.c -o test_pin && ./test_pin
 cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o test_keynav && ./test_keynav
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_splash.c ../firmware/main/splash_img.c ../firmware/main/splash_logo.c sim/.build/cJSON/cJSON.c -o test_splash && ./test_splash
 ```
 
 Expected output: `touch descriptor + gesture tests passed`, `UI simulation passed`,
-`layout tests passed`, `access request tests passed`, `sk_url tests passed` and
+`layout tests passed`, `access request tests passed`, `sk_url tests passed`, `sk_pin tests passed` and
 `test_keynav: all passed`, `test_splash: all passed`, with no
 compiler warnings.
 
@@ -116,11 +117,12 @@ stops the run instead of being silently ignored. The scenarios are:
 | 10 | Portrait at rotation 270° (upside down) | the tap still hits the NAV button (touch mapped through `lv_draw_sw_rotate`, as on the device) |
 | 11 | Landscape at 0° and 180° | swipe and tap work in both |
 | 12 | New layout during a page change | no access to the old layout's widgets (regression test) |
-| 13 | Settings → Server: `wss://…` typed, then `host:3000x`, then a `ws://` URL, then Automatic | TLS and bad-port messages, nothing saved; the URL is saved as `host:3000` and shown as "set here"; Automatic goes back to mDNS |
+| 13 | Settings → Server: `tcp://…` typed, then `host:3000x`, then a `ws://` URL, a `wss://` URL, then Automatic | scheme and bad-port messages, nothing saved; the URLs are saved as `host:3000` and `wss://host:3443` and shown as "set here"; Automatic goes back to mDNS |
 | 14 | Opening Settings: a 3 s hold on a value, a swipe that starts on the page title, a tap on the title; then `indicator=off` and a 3 s hold on the page | only the tap on the title opens them (the swipe still pages); with no title, the hold on the page does |
 | 15 | Splash screen (`splash.c`, `splash_store.c`; the `splash` partition in memory): the built-in logo at start; first Signal K value, timeout, tap and key; a BMP wider than the screen; an animated GIF; a damaged image in flash; timeout 0 | logo centred on white; each event closes it; the BMP shrunk to the width on its background; the GIF changes frames; the damaged image falls back to the logo; no splash with 0 |
 | 16 | Drawn widgets (`examples/instruments.mdl`): every page, values, zones, a select tapped and by keys, the timer's buttons, graphs, a new layout that keeps them, night | the right event with the option's index; the timer runs while another page shows; pixels in the zone's colour |
 | 17 | Autopilot (`examples/instruments.mdl`, page 6): nothing known, standby, engaged; every button by touch and by keys; a swipe that starts on a button; a refusal | STANDBY at the first tap; modes and tacks only at the second one, on the same button, within 4 s; corrections and tacks only while engaged |
+| 18 | TLS: a trusted certificate, a changed one, only a plain server found, a plain address of a server with SSL on | the banner names the change instead of NO SIGNAL K; both fingerprints in Settings; Trust accepts only the certificate that was on the screen; a hint for the other two |
 
 The stub mutex stops the run when it is taken twice: on the device that is a deadlock.
 
@@ -234,6 +236,11 @@ sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/
 players/raspberry-pi-lite/build.sh --docker armhf           # 32-bit Raspberry Pi OS, cross-compiled
 ```
 
+`node players/common/test/tls.js BIN SIGNALK_SERVER OUT` (about 20 s) starts its own signalk-server with SSL and
+security on and checks the whole of [tls.md](tls.md): first use, access request over https, layout over wss, restart,
+a changed certificate refused and then trusted by keyboard, and the hint for a `ws://` address. `players/common/test/mdns.py`
+(about 30 s, in a container only) checks which announced server a Linux player chooses.
+
 `players/common/test/instruments.sh BIN OUT HOST:PORT` shows the drawn widgets on a built
 player, taps the charger selector, the timer and the autopilot, and checks on the server that the
 charger's mode changed and the autopilot engaged. It needs a test server (§3.5), which has a pretend
@@ -320,6 +327,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Wi-Fi start-up after the SSID check (`net.c wifi_start()`) | Compiled; not linked, because CI builds with an empty SSID | **partly verified** |
 | Waveshare kit (ESP32-P4 v1.3) + MIPI-HDMI: boot, HDMI, USB touch, on-screen Wi-Fi settings, Wi-Fi via the C6 (factory slave firmware) | Manual bring-up with serial logs, 2026-12-19 | **verified on one kit** |
 | Device access request with security on (request, approval, stored token after a restart) | One display against a signalk-server 2.31.1 in Docker, 2026-12-19; reply parsing: `host-test/test_access.c` | **verified once** |
+| TLS to the server (`wss://`), certificate pinned on first use | `host-test/test_pin.c`, simulator scenario 18, `players/common/test/tls.js` on macOS against signalk-server 2.38.0 with SSL and security on, `smoke.sh` over `wss://` on Linux and Windows (Wine), 2026-12-23 | verified on players; **never run on a board** |
 | Signal K server set on the Settings screen (`sk_url.c`, `settings_ui.c`, `sk_client.c`) | Address parsing: `host-test/test_url.c`; screen: simulator scenario 13; firmware build | verified on the host; on the Waveshare kit 2026-12-19: server typed on the screen, reconnect in under 1 s (`Signal K server set on the screen`, `connected`, `subscribed to 16 paths`); the saved server is used after a restart (no mDNS); 2026-12-20: Automatic goes back to mDNS (`Signal K server: back to automatic (mDNS)`), and Settings opens with a tap on the page title and on the "NO SIGNAL K" warning |
 | Plugin-driven layout on hardware | Plugin 0.3.0 (`signalk-mast-display`, before the rename) in a signalk-server 2.31.1 in Docker, security on, 2026-12-19: announce accepted, layout of 4 pages / 19 widgets / 16 paths received and shown | **verified once** |
 | Olimex ESP32-P4-PC + ESP32-C6 on UEXT (`olimex_p4_pc_c6`): HDMI, USB touch behind the hub, USB keyboard and mouse, Wi-Fi joined on screen, Signal K over Wi-Fi and over Ethernet, cable pulled and plugged back (failover both ways), C6 restarted alone | Manual tests with serial logs of both boards, 2026-12-20 (CLAUDE.md §2) | **verified on one board** |

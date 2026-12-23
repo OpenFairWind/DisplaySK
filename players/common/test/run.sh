@@ -14,5 +14,5 @@ fi
 C=$HERE/..
 OUT=${TMPDIR:-/tmp}/dsk-test-player
 gcc -Wall -Wextra -Wno-unused-parameter -I"$C/src" -I"$C/shim/include" -I"$ROOT/firmware/main" \
-  "$HERE/test_player.c" "$C/src/nm_parse.c" "$C/src/evdev_keys.c" "$C/src/player_config.c" "$ROOT/firmware/main/hid_boot.c" -o "$OUT"
+  "$HERE/test_player.c" "$C/src/nm_parse.c" "$C/src/evdev_keys.c" "$C/src/player_config.c" "$ROOT/firmware/main/hid_boot.c" "$ROOT/firmware/main/sk_url.c" -o "$OUT"
 "$OUT"

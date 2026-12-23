@@ -27,7 +27,7 @@ static int nask;
 sk_auth_t sk_client_auth(void) { return sim_auth; }
 void sk_client_request_access(void) { nask++; sim_auth = SK_AUTH_PENDING; }
 /* Signal K server: found by mDNS until one is set on the Settings screen. */
-static sk_server_t sim_srv = { SK_SRC_MDNS, "192.168.1.113", 3000 };
+static sk_server_t sim_srv = { SK_SRC_MDNS, "192.168.1.113", 3000, false };
 static char set_server[SKU_TEXT_MAX];
 static int nserver;
 void sk_client_server(sk_server_t *o) { *o = sim_srv; }
@@ -35,13 +35,27 @@ sku_err_t sk_client_set_server(const char *text)
 {
     char host[SKU_HOST_MAX];
     int port;
-    sku_err_t e = sk_url_parse(text, host, sizeof host, &port);
+    bool tls;
+    sku_err_t e = sk_url_parse(text, host, sizeof host, &port, &tls);
     if (e != SKU_OK && e != SKU_EMPTY) return e;
     snprintf(set_server, sizeof set_server, "%s", text);
     nserver++;
-    if (e == SKU_OK) { sim_srv.src = SK_SRC_MANUAL; snprintf(sim_srv.host, sizeof sim_srv.host, "%s", host); sim_srv.port = port; }
+    if (e == SKU_OK) { sim_srv.src = SK_SRC_MANUAL; snprintf(sim_srv.host, sizeof sim_srv.host, "%s", host); sim_srv.port = port; sim_srv.tls = tls; }
     else { sim_srv.src = SK_SRC_SEARCHING; sim_srv.host[0] = 0; sim_srv.port = 0; }
     return e;
+}
+/* The server's TLS certificate (sk_pin.h) */
+static sk_cert_t sim_cert;
+static int ntrust;
+void sk_client_cert(sk_cert_t *o) { *o = sim_cert; }
+bool sk_client_trust_cert(const char *seen)
+{
+    if (sim_cert.state != SK_CERT_CHANGED || strcmp(seen, sim_cert.seen)) return false;
+    ntrust++;
+    memcpy(sim_cert.pin, seen, SKP_HEX);
+    sim_cert.seen[0] = 0;
+    sim_cert.state = SK_CERT_PINNED;
+    return true;
 }
 /* Display id: the firmware's ("sim") until one is saved on the Settings screen. */
 static char sim_id[SKU_ID_MAX] = "sim";
@@ -1100,7 +1114,7 @@ int main(int argc, char **argv)
     assert(find_text(lv_screen_active(), "Forget"));
     save("settings_joined.ppm");
 
-    printf("settings: Signal K server by hand: wss refused, host:port saved, Automatic\n");
+    printf("settings: Signal K server by hand: bad ones refused, host:port and wss:// saved, Automatic\n");
     assert(find_text(lv_screen_active(), "Server: 192.168.1.113:3000 (found by mDNS)"));
     tap_text(LV_SYMBOL_EDIT " Server");
     assert(find_text(lv_screen_active(), "Signal K server"));
@@ -1114,12 +1128,12 @@ int main(int argc, char **argv)
         assert(skb && lv_keyboard_get_textarea(skb));
         lv_obj_t *sta = lv_keyboard_get_textarea(skb);
         assert(!strcmp(lv_textarea_get_text(sta), ""));        /* found by mDNS: nothing typed yet */
-        lv_textarea_add_text(sta, "wss://demo.signalk.org/signalk/v1/stream");
+        lv_textarea_add_text(sta, "tcp://192.168.1.113:10110");
         tap_text("Save");
-        assert(nserver == 0 && find_text(lv_screen_active(), "not supported"));
+        assert(nserver == 0 && find_text(lv_screen_active(), "Use host:port"));
         lv_textarea_set_text(sta, "192.168.1.113:3000x");
         run(100);
-        assert(!find_text(lv_screen_active(), "not supported"));   /* typing clears the message */
+        assert(!find_text(lv_screen_active(), "Use host:port"));   /* typing clears the message */
         lv_obj_send_event(skb, LV_EVENT_READY, NULL);              /* Enter saves */
         assert(nserver == 0 && find_text(lv_screen_active(), "1 to 65535"));
         run(100); save("settings_server.ppm");
@@ -1130,12 +1144,20 @@ int main(int argc, char **argv)
         assert(find_text(lv_screen_active(), "Server: 192.168.1.113:3000 (set here)"));
         tap_text(LV_SYMBOL_EDIT " Server");
         assert(!strcmp(lv_textarea_get_text(sta), "192.168.1.113:3000"));   /* the saved one, to edit */
+        lv_textarea_set_text(sta, "wss://192.168.1.113:3443/signalk/v1/stream");
+        tap_text("Save");
+        assert(nserver == 2 && sim_srv.tls && sim_srv.port == 3443);
+        run(600);
+        assert(find_text(lv_screen_active(), "Server: wss://192.168.1.113:3443 (set here)"));
+        tap_text(LV_SYMBOL_EDIT " Server");
+        assert(!strcmp(lv_textarea_get_text(sta), "wss://192.168.1.113:3443"));
         tap_text(LV_SYMBOL_REFRESH " Automatic");
-        assert(nserver == 2 && set_server[0] == 0 && sim_srv.src == SK_SRC_SEARCHING);
+        assert(nserver == 3 && set_server[0] == 0 && sim_srv.src == SK_SRC_SEARCHING);
         run(600);
         assert(find_text(lv_screen_active(), "Server: searching with mDNS"));
-        sim_srv = (sk_server_t){ SK_SRC_MDNS, "192.168.1.113", 3000 };
+        sim_srv = (sk_server_t){ SK_SRC_MDNS, "192.168.1.113", 3000, false };
         run(600);
+        assert(!find_text(lv_screen_active(), "ertificate"));   /* no TLS: nothing about it */
     }
 
     printf("settings: display id on its own row: bad and reserved ids refused, one saved, then the firmware's again\n");
@@ -1248,6 +1270,62 @@ int main(int argc, char **argv)
         sim_auth = SK_AUTH_GRANTED;
         run(1100);
         assert(strstr(lv_label_get_text(il), g_layout->pages[g_layout->current].title));   /* back to the page title */
+    }
+
+    printf("TLS: a changed certificate on the banner and in Settings, trusted by a tap; no way back to plain text\n");
+    {
+        lv_obj_t *il = lv_obj_get_child(lv_layer_top(), 0);
+        const char *old = "1f2e3d4c5b6a79880011223344556677889900aabbccddeeff00112233445566";
+        const char *new = "a1b2c3d4e5f60718293a4b5c6d7e8f900112233445566778899aabbccddeeff0";
+        sim_srv = (sk_server_t){ SK_SRC_MDNS, "192.168.1.113", 3443, true };
+        sim_cert.state = SK_CERT_PINNED;
+        strcpy(sim_cert.pin, old);
+        run(1100);
+        assert(strstr(lv_label_get_text(il), g_layout->pages[g_layout->current].title));   /* trusted: no banner */
+        tap_title(80);
+        run(300);
+        assert(find_text(lv_screen_active(), "Server: wss://192.168.1.113:3443 (found by mDNS)"));
+        assert(find_text(lv_screen_active(), "Server certificate: 1F:2E:3D:4C:5B:6A:79:88"));
+        assert(!find_text(lv_screen_active(), "Trust new certificate"));
+        tap_text("Close");
+        run(300);
+        s_conn = 0;
+        sim_cert.state = SK_CERT_CHANGED;
+        strcpy(sim_cert.seen, new);
+        run(1100);
+        assert(!strcmp(lv_label_get_text(il), "SERVER CERTIFICATE CHANGED  -  tap here"));   /* rather than NO SIGNAL K */
+        save("cert_banner.ppm");
+        tap_title(80);
+        run(300);
+        assert(settings_ui_is_open());
+        assert(find_text(lv_screen_active(), "Was  1F:2E:3D:4C:5B:6A:79:88\nNow  A1:B2:C3:D4:E5:F6:07:18"));
+        save("settings_cert.ppm");
+        sim_cert.seen[0] = 'b';                        /* yet another one before the screen follows */
+        tap_text("Trust new certificate");
+        assert(ntrust == 0 && !strcmp(sim_cert.pin, old));
+        run(600);
+        tap_text("Trust new certificate");             /* now the one on the screen */
+        assert(ntrust == 1 && sim_cert.pin[0] == 'b');
+        s_conn = 1;
+        run(600);
+        assert(!find_text(lv_screen_active(), "Trust new certificate"));
+        s_conn = 0;
+        sim_srv.src = SK_SRC_SEARCHING;
+        sim_cert.state = SK_CERT_PLAIN_ONLY;
+        run(600);
+        assert(find_text(lv_screen_active(), "Only a server without TLS answers"));
+        sim_srv = (sk_server_t){ SK_SRC_MANUAL, "192.168.1.113", 3000, false };
+        memset(&sim_cert, 0, sizeof sim_cert);
+        sim_cert.state = SK_CERT_WANTS_TLS;
+        run(600);
+        assert(find_text(lv_screen_active(), "set it as wss://host:port"));
+        tap_text("Close");
+        run(300);
+        s_conn = 1;
+        memset(&sim_cert, 0, sizeof sim_cert);
+        sim_srv = (sk_server_t){ SK_SRC_MDNS, "192.168.1.113", 3000, false };
+        run(1100);
+        assert(strstr(lv_label_get_text(il), g_layout->pages[g_layout->current].title));
     }
 
     printf("keyboard only: arrows page, Enter frames the active widgets, a slider by keys\n");

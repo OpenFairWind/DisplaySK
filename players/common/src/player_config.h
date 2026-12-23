@@ -16,6 +16,7 @@ typedef struct {
     char board[32];         /* sent in the announce, e.g. "raspberry-pi" */
     char sk_host[64];       /* fixed Signal K server ("" = Settings screen / mDNS); SKU_HOST_MAX */
     int sk_port;
+    bool sk_tls;            /* wss:// */
     char sk_token[512];
     int rot_offset;         /* CONFIG_MAST_ROTATION_OFFSET */
 

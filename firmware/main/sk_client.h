@@ -4,6 +4,7 @@
 #include "freertos/semphr.h"
 #include "layout.h"
 #include "sk_access.h"
+#include "sk_pin.h"
 #include "sk_url.h"
 
 /* Shared layout + values. Lock g_layout_mtx for every read/write. */
@@ -36,7 +37,7 @@ void sk_client_request_access(void);
 
 /* Which Signal K server the display uses, and how it got it. In order of
    priority: a server set on the Settings screen (NVS), the menuconfig
-   MAST_SK_HOST, then mDNS (_signalk-ws._tcp). */
+   MAST_SK_HOST, then mDNS (_signalk-wss._tcp or _signalk-ws._tcp). */
 typedef enum {
     SK_SRC_SEARCHING,   /* no server yet: looking for one with mDNS */
     SK_SRC_MDNS,        /* found by mDNS */
@@ -48,14 +49,37 @@ typedef struct {
     sk_src_t src;
     char host[SKU_HOST_MAX];   /* "" while searching */
     int port;
+    bool tls;                  /* wss:// and https:// */
 } sk_server_t;
 
 void sk_client_server(sk_server_t *out);
-/* Set the server by hand ("host", "host:port", "ws://host:port/..."); an empty
+/* Set the server by hand ("host", "host:port", "ws://host:port/...",
+   "wss://host:port/..."); an empty
    text goes back to mDNS (or the menuconfig host). Checks the text, saves it and
    reconnects in the background: safe from the LVGL task. SKU_EMPTY is a success
    here; any other error leaves everything as it was. */
 sku_err_t sk_client_set_server(const char *text);
+
+/* The server's TLS certificate (sk_pin.h): the first one is trusted and kept in
+   NVS. Choosing another server, or Automatic, forgets it. */
+typedef enum {
+    SK_CERT_NONE,        /* no TLS, or no certificate yet */
+    SK_CERT_PINNED,      /* the trusted one */
+    SK_CERT_CHANGED,     /* the server shows another one: not connected until the owner decides */
+    SK_CERT_PLAIN_ONLY,  /* a certificate is pinned, but mDNS finds only servers without TLS: not used */
+    SK_CERT_WANTS_TLS,   /* the ws:// address answers with a redirect: SSL is on, wss:// is needed */
+} sk_cert_state_t;
+
+typedef struct {
+    sk_cert_state_t state;
+    char pin[SKP_HEX];    /* trusted, "" = none */
+    char seen[SKP_HEX];   /* SK_CERT_CHANGED: the one the server shows now */
+} sk_cert_t;
+
+void sk_client_cert(sk_cert_t *out);
+/* Trust the certificate the screen shows (sk_cert_t.seen). False when the server
+   shows another one by now. Safe from the LVGL task. */
+bool sk_client_trust_cert(const char *seen);
 
 /* The display id: one saved on the display (NVS "disp_id", set on the Settings
    screen or by a rename from the editor) overrides the menuconfig

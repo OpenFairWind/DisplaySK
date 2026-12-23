@@ -146,7 +146,7 @@ Without a boat, your Signal K server can take live data from the public demo ser
 `wss://demo.signalk.org/signalk/v1/stream`: position, speed, heading, wind, depth and AIS
 targets from a real boat. The displays then show moving values, and the editor's preview
 does too. Your server connects to the demo server; the displays keep connecting to your
-server, as usual (they have no TLS, so they cannot use a `wss://` address themselves).
+server, as usual, because the pages come from the plugin there.
 
 In the Signal K admin, **Server → Data Connections → Add** (labels as in signalk-server 2.31):
 
@@ -434,10 +434,11 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 * **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits and `.-+ PS°:'NEW` only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
 * **HDMI**: 1280×720 by default, the mode Olimex validated. The panel is 16:10. For exact proportions, try the experimental `1280x800` mode.
 * **Network**: Ethernet (IP101 PHY, DHCP) and/or **Wi-Fi** (Waveshare and Olimex + C6 profiles). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and moves back to Ethernet as soon as the cable is plugged in again (about 1.5 s); a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, also after the ESP32-C6 restarts on its own (about 3 s back to Signal K), and power saving is off so touches are answered quickly.
-* **Finding the server**: by default the display finds the server on the network by **mDNS** (`_signalk-ws._tcp`), which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again.
+* **Finding the server**: by default the display finds the server on the network by **mDNS** (`_signalk-ws._tcp`, or `_signalk-wss._tcp` with SSL on), which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again.
   * **Set it by hand** when mDNS doesn't find it, or finds the wrong one (several servers on the network): Settings → **Server**, type the address and **Save**. The display reconnects at once and keeps the server in NVS, so it survives a restart. **Automatic** goes back to mDNS.
-  * Accepted forms: `192.168.1.20` (port 3000), `192.168.1.20:3000`, `signalk.local:3000`, or a URL such as `ws://192.168.1.20:3000/signalk/v1/stream` (only the host and port are used; a URL without a port means port 80). `wss://` and `https://` are refused: the firmware has no TLS. IPv6 addresses are not accepted.
-  * Order of priority: the server set on the screen, then `MAST_SK_HOST`/`MAST_SK_PORT` from menuconfig (a build-time default for a fleet), then mDNS.
+  * Accepted forms: `192.168.1.20` (port 3000), `192.168.1.20:3000`, `signalk.local:3000`, or a URL such as `ws://192.168.1.20:3000/signalk/v1/stream` (only the host and port are used; a URL without a port means port 80). With SSL on in the server: `wss://192.168.1.20:3443`. IPv6 addresses are not accepted.
+  * **SSL on in the server**: the display remembers the server's certificate the first time it connects. If the certificate changes, it stops and says **SERVER CERTIFICATE CHANGED**; if you changed it, tap the message and then **Trust new certificate**. Details, and what to do when you turn SSL off: [docs/tls.md](docs/tls.md).
+  * Order of priority: the server set on the screen, then `MAST_SK_HOST`/`MAST_SK_PORT`/`MAST_SK_TLS` from menuconfig (a build-time default for a fleet), then mDNS.
   * A device token is kept when you change the server. If the new server refuses it, the display drops it and asks the new server for access.
   * Signal K in **Docker Desktop** (macOS, Windows) cannot announce itself: multicast does not leave the container. Set the server by hand, or announce it from the host computer, e.g. on macOS `dns-sd -R "Signal K" _signalk-ws._tcp local 3000`.
 * **Status in the editor**: each display reports its board and active network (with the Wi-Fi signal in dBm). The editor's Displays tab shows them, and so does the remote.
@@ -449,6 +450,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out     # touch parser
 gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out              # Signal K server address
+gcc -I../firmware/main test_pin.c ../firmware/main/sk_pin.c && ./a.out              # server certificate, trust on first use
 gcc -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c && ./a.out       # USB keyboard + mouse
 gcc -I../firmware/main test_keynav.c ../firmware/main/keynav.c && ./a.out           # arrow-key navigation
 cd sim

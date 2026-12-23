@@ -113,7 +113,10 @@ static void update_indicator(void)
     lock();
     const layout_t *L = g_layout;
     sk_auth_t auth = sk_client_auth();
-    const char *warn = !sk_client_connected()     ? "NO SIGNAL K  -  tap here for settings"
+    sk_cert_t cert;
+    sk_client_cert(&cert);
+    const char *warn = cert.state == SK_CERT_CHANGED ? "SERVER CERTIFICATE CHANGED  -  tap here"
+                       : !sk_client_connected()   ? "NO SIGNAL K  -  tap here for settings"
                        : auth == SK_AUTH_PENDING  ? "APPROVE THIS DISPLAY IN SIGNAL K ADMIN"
                        : auth == SK_AUTH_DENIED   ? "SIGNAL K ACCESS DENIED  -  tap here for settings"
                        : auth == SK_AUTH_READONLY ? "SIGNAL K: READ-ONLY ACCESS"

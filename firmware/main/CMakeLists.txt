@@ -5,6 +5,8 @@ idf_component_register(
         "sk_client.c"
         "sk_access.c"
         "sk_url.c"
+        "sk_pin.c"
+        "sk_tls.c"
         "net.c"
         "ui.c"
         "widgets.c"
@@ -36,6 +38,7 @@ idf_component_register(
         usb
         esp_hw_support
         esp_http_client
+        mbedtls
         esp_partition
 )
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)

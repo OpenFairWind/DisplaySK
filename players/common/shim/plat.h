@@ -31,6 +31,7 @@ void plat_sleep_ms(int ms);
 void plat_mutex_init(plat_mutex_t *m);
 void plat_mutex_lock(plat_mutex_t *m);
 void plat_mutex_unlock(plat_mutex_t *m);
+void plat_mutex_destroy(plat_mutex_t *m);
 void plat_cond_init(plat_cond_t *c);
 /* false on timeout */
 bool plat_cond_wait_ms(plat_cond_t *c, plat_mutex_t *m, int ms);
