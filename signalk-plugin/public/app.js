@@ -130,6 +130,19 @@
     changed(true)
   }
 
+  // at start, and Retry on the login dialog: when the session ended with unsaved changes, they stay
+  async function open () {
+    try {
+      if (S.cfg && dirty()) {
+        S.server = await api('GET', '/state')
+        $('login').classList.add('hidden')
+        toast('Logged in again: your changes are still here, not saved yet', 6000)
+      } else await load()
+      loadPaths()
+      refreshStatus()
+    } catch (e) { if (e.message !== 'login required') toast('Cannot load: ' + e.message, 8000) }
+  }
+
   // line numbers only make sense for text; the editor reports errors by page/widget
   function stripLines (d) {
     for (const p of d.pages) {
@@ -1832,7 +1845,7 @@
       const r = await fetch(API + '/example', { credentials: 'same-origin' })
       $('source').value = await r.text()
     }
-    $('login-retry').onclick = () => load().catch(() => {})
+    $('login-retry').onclick = () => open()
     window.addEventListener('resize', () => { if (S.view === 'layouts') renderCanvas() })
     window.addEventListener('beforeunload', e => { if (S.cfg && dirty()) { e.preventDefault(); e.returnValue = '' } })
     document.addEventListener('keydown', e => {
@@ -1858,7 +1871,7 @@
       }
     })
     renderPalette()
-    load().then(() => { loadPaths(); refreshStatus() }).catch(e => { if (e.message !== 'login required') toast('Cannot load: ' + e.message, 8000) })
+    open()
     setInterval(refreshStatus, 10000)
   }
 

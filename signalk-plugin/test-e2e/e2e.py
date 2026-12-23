@@ -1,9 +1,9 @@
 import json, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
+from sk_env import BASE, SECURITY, TLS, login, urlopen
 
-BASE = 'http://localhost:' + __import__('os').environ.get('SK_PORT', '3000')
 def state():
-    return json.load(urllib.request.urlopen(BASE + '/plugins/displaysk-editor/api/state'))
+    return json.load(urlopen(BASE + '/plugins/displaysk-editor/api/state'))
 
 def bbox(loc):
     # bounding_box() does not wait and gives None while the preview is redrawn (after each
@@ -19,7 +19,8 @@ def bbox(loc):
 errors = []
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=__import__('os').environ.get('CHROME') or None, args=['--no-sandbox'])
-    pg = b.new_page(viewport={'width': 1500, 'height': 900})
+    pg = b.new_page(viewport={'width': 1500, 'height': 900}, ignore_https_errors=TLS)
+    login(pg, 'admin')
     pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     pg.goto(BASE + '/displaysk-editor/')
@@ -153,7 +154,7 @@ with sync_playwright() as p:
     assert 'cockpit' not in disp and disp['bridge']['configured'] and disp['bridge']['layout'] == 'cockpit' and disp['bridge']['rot'] == 180
     log = open('cockpit.log').read()
     assert 'renamed cockpit -> bridge' in log and 'bridge displays.bridge.config config: 1280x720 rot 180' in log, log[-800:]
-    node = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/cockpit/rename'))
+    node = json.load(urlopen(BASE + '/signalk/v1/api/vessels/self/displays/cockpit/rename'))
     assert node['value'] is None, node    # cleared once it announced itself as bridge
     pg.wait_for_selector('tr:has(td b:text-is("bridge")) .dot.on')
     assert pg.evaluate('window.__editor.cfg.displays.map(d => d.id)') == ['mast', 'bridge'], 'editor reloaded the renamed config'
@@ -174,9 +175,9 @@ with sync_playwright() as p:
     sp = state()['splash']
     print('splash after upload:', sp)
     assert sp['custom'] and sp['fmt'] == 'bmp' and sp['size'] == len(bmp) and sp['name'] == 'splash_test.bmp'
-    got = urllib.request.urlopen(BASE + '/plugins/displaysk-editor/splash/' + sp['hash']).read()
+    got = urlopen(BASE + '/plugins/displaysk-editor/splash/' + sp['hash']).read()
     assert got == bmp, 'the displays download the bytes that were uploaded'
-    cfg = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
+    cfg = json.load(urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
     assert cfg['splash'] == {'ms': 15000, 'bg': '#ffffff', 'hash': sp['hash'], 'fmt': 'bmp', 'size': len(bmp)}, cfg['splash']
     for _ in range(20):
         if f"splash {sp['hash']}: HTTP 200, {len(bmp)} bytes" in open('mast.log').read(): break
@@ -201,7 +202,7 @@ with sync_playwright() as p:
     pg.fill('#splash-bg', '#102030')
     pg.click('#save'); time.sleep(3)
     assert state()['config']['splash'] == {'timeoutMs': 3000, 'bg': '#102030'}, state()['config']['splash']
-    cfg = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
+    cfg = json.load(urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
     assert cfg['splash']['ms'] == 3000 and cfg['splash']['bg'] == '#102030' and cfg['splash']['fmt'] == 'bmp'
     pg.click('button[data-view=displays]')
     pg.wait_for_selector('#splash-card')
@@ -211,7 +212,7 @@ with sync_playwright() as p:
     pg.click('#splash-default')
     pg.wait_for_function("document.querySelector('#splash-what').textContent.includes('Built-in')")
     assert not state()['splash']['custom']
-    cfg = json.load(urllib.request.urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
+    cfg = json.load(urlopen(BASE + '/signalk/v1/api/vessels/self/displays/mast/config'))['value']
     assert cfg['splash']['hash'] == '' and cfg['splash']['ms'] == 3000
     for f in ('splash_test.bmp', 'splash_test.jpg', 'splash_test.txt'): os.remove(f)
 
@@ -360,15 +361,25 @@ with sync_playwright() as p:
     pg.wait_for_function('document.getElementById("import-info").textContent.startsWith("Cannot read it")')
     assert pg.is_disabled('#import-go')
     pg.click('#import .dialog button:text-is("Cancel")')
-    # the real server (security off): no configurations listed, applicationData never asked
+    # the real server
     pg.unroute('**/skServer/loginStatus'); pg.unroute('**/signalk/v1/applicationData/**')
-    asked = []
-    pg.on('request', lambda r: asked.append(r.url) if 'applicationData' in r.url else None)
-    pg.click('#import-open')
-    pg.wait_for_selector('#import-file')
-    assert pg.locator('#import-source option').all_inner_texts() == ['a file (KipConfig.json, SkipConfig.json)…']
-    assert 'No KIP or SKip configuration is saved on this server' in pg.inner_text('#import .dialog p.muted >> nth=0')
-    assert asked == [], asked
+    if SECURITY:                            # it keeps applicationData: one configuration in each scope
+        for scope, name in (('global', 'default'), ('user', 'mine')):
+            urlopen(urllib.request.Request(BASE + f'/signalk/v1/applicationData/{scope}/kip/11', json.dumps({name: KIP}).encode(), {'Content-Type': 'application/json'}, method='POST'))
+        pg.click('#import-open')
+        pg.wait_for_selector('#import-go')
+        opts = pg.locator('#import-source option').all_inner_texts()
+        print('import sources from the server', opts)
+        assert opts[:2] == ['KIP, global: default', 'KIP, user: mine'] and len(opts) == 3, opts
+        assert pg.inner_text('#import-info') == 'KIP configuration, version 12: 4 dashboards'
+    else:                                   # no configurations listed, applicationData never asked
+        asked = []
+        pg.on('request', lambda r: asked.append(r.url) if 'applicationData' in r.url else None)
+        pg.click('#import-open')
+        pg.wait_for_selector('#import-file')
+        assert pg.locator('#import-source option').all_inner_texts() == ['a file (KipConfig.json, SkipConfig.json)…']
+        assert 'No KIP or SKip configuration is saved on this server' in pg.inner_text('#import .dialog p.muted >> nth=0')
+        assert asked == [], asked
     pg.click('#import .dialog button:text-is("Cancel")')
     pg.click('#save'); time.sleep(2)
     assert any(l['id'] == 'fromkip' for l in state()['config']['layouts']), 'imported layout saved'
@@ -457,15 +468,15 @@ with sync_playwright() as p:
     def press(event, value=None):
         body = json.dumps({'value': {k: v for k, v in dict(page='pilot', id='ap', event=event, value=value).items() if v is not None}}).encode()
         r = urllib.request.Request(self_url + 'displays/bridge/event', body, {'Content-Type': 'application/json'}, method='PUT')
-        try: a = json.load(urllib.request.urlopen(r))
+        try: a = json.load(urlopen(r))
         except urllib.error.HTTPError as e: a = json.load(e)
         for _ in range(50):                 # the answer may come later: ask for it
             if a.get('state') != 'PENDING': break
             time.sleep(0.1)
             href = a['href']
-            a = json.load(urllib.request.urlopen(self_url.split('/signalk/')[0] + href))
+            a = json.load(urlopen(self_url.split('/signalk/')[0] + href))
         return a['statusCode']
-    def value(path): return json.load(urllib.request.urlopen(self_url + path.replace('.', '/')))['value']
+    def value(path): return json.load(urlopen(self_url + path.replace('.', '/')))['value']
     AP = 'steering.autopilot.'
     assert value(AP + 'state') == 'standby'
     assert press('adjust', 10) == 400, 'no corrections in standby'

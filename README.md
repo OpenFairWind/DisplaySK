@@ -134,7 +134,7 @@ npm install /path/to/signalk-remote      # optional: the DisplaySK Remote web ap
 sudo systemctl restart signalk
 ```
 
-Enable **DisplaySK Editor** in Admin → Plugin Config. Then open **Webapps → DisplaySK Editor** (`http://<server>:3000/displaysk-editor/`); the remote is at `/displaysk-remote/`. If Signal K security is on, you need to be logged in as an administrator.
+Enable **DisplaySK Editor** in Admin → Plugin Config. Then open **Webapps → DisplaySK Editor** (`http://<server>:3000/displaysk-editor/`); the remote is at `/displaysk-remote/`. If Signal K security is on, you need to be logged in as an administrator for the editor, and as a user with write access for the remote. Both also work over `https://`.
 
 > **Upgrading from `signalk-mast-display`**: the packages were renamed `displaysk-editor` and `displaysk-remote`, which changes the web app paths and the plugin id. Uninstall the old packages (`npm uninstall signalk-mast-display signalk-mast-display-remote` in `~/.signalk`), install the new ones, and keep your layouts and scenes by renaming `~/.signalk/plugin-config-data/signalk-mast-display.json` to `displaysk-editor.json` before restarting.
 
@@ -349,6 +349,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * **From Signal K**: generating a layout from the server's sample data, adding its pages again to the same layout (unique ids), undo, saving it and giving it to a display
   * **KIP / SKip**: importing the sample KIP configuration as saved on the server (the applicationData answers are given by the test, as security is off), the Details list, the imported layout with live values, a downloaded file added as a grid page, undo, a file that is not KIP's refused, no applicationData requests when security is off, and saving
   * `e2e_remote.py` tests DisplaySK Remote on a phone-sized screen with three displays: it lists the displays and their pages, sets pages, creates and edits scenes, applies them, checks that a scene stops matching after a manual change, uses night mode, and checks that scenes are saved
+  * `e2e_security.py` (with `SECURITY=1`, and `TLS=1` for https/wss) checks what nobody, a read-only user, a read/write user, an administrator and a device token may do, and that unsaved changes in the editor survive a new login.
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
   * the drawn widgets (`examples/instruments.mdl`): live values, zones, notification text escaped, every new type added from the palette, zones taken from the server's metadata, and the notice for a display with older firmware
   * the splash screen: a BMP uploaded and downloaded by a fake display, a large JPEG converted to PNG, a non-image refused, timeout and background saved, back to the logo

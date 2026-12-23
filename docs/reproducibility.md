@@ -170,6 +170,17 @@ sh reset.sh && python3 e2e_remote.py                   # remote (needs a fresh r
 pkill -f "signalk-server -c $CONF"; pkill -f 'node fake_display.js'
 ```
 
+With security on and over https/wss (`secure.js` makes test users and device tokens with
+random passwords, kept in `$CONF/e2e-auth.json`; leave `TLS` out for plain http):
+
+```sh
+export SECURITY=1 TLS=1 CONF=/tmp/skconf-tls SK_PORT=3443   # the http redirect is on SK_PORT + 1
+sh reset.sh && python3 e2e.py
+sh reset.sh && python3 e2e_remote.py
+rm -rf $CONF && sh reset.sh && python3 e2e_security.py      # SECURITY E2E PASSED
+unset SECURITY TLS
+```
+
 If port 3000 is busy, choose another `SK_PORT`; every script reads it. Set
 `CHROME=/path/to/chrome` to use an installed browser instead of Playwright's.
 The tests write screenshots into `test-e2e/`; the documentation uses:
@@ -321,6 +332,8 @@ Readers should weigh results by how they were obtained. As of this revision:
 |---|---|---|
 | MDL compiler, plugin logic, scenes, commands | Unit tests (§3.1) | verified |
 | Editor and remote behaviour | E2E against signalk-server 2.38.0, security **off** (§3.5) | verified |
+| Editor and remote with security on, over http/ws and https/wss | `e2e.py`, `e2e_remote.py`, `e2e_security.py` with `SECURITY=1`, and with `TLS=1` too (§3.5), 2026-12-23 | verified by hand, not in CI |
+| Players with security on: request, approval, stored token, revoked token, read-only token | macOS arm64 player against signalk-server 2.38.0, 2026-12-23 | **verified once** |
 | Firmware UI, layout model, HID parser | Host tests and simulator with real LVGL 9.6 (§3.2) | verified on the host |
 | Wire format | Schema conformance (§3.3) | verified for the examples |
 | Firmware build for both profiles, including `sk_client.c`, `net.c`, `touch.c`, `main.c` | CI job (§3.6): ESP-IDF v5.5.7, 0 warnings | verified (compile and link) |
@@ -336,7 +349,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Splash screen: built-in logo, closed by the first Signal K value or the 15 s timeout; a PNG and a BMP downloaded from the plugin with the device token (security on) and shown at the next start; back to the logo | Waveshare kit, plugin from this branch in a signalk-server 2.31.1 in Docker, serial logs, 2026-12-20; simulator scenario 15; `test_splash.c`; e2e (§3.5) | **verified on one kit** (the image on the panel was not looked at, only logged) |
 | Players: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm` | verified, headless |
 | Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |
-| Editor and remote with security on; other server versions | — | **not verified** |
+| Other server versions (editor and remote) | — | **not verified** |
 
 ### Threats to validity
 
