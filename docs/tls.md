@@ -54,11 +54,13 @@ certificates from public authorities without a pin (needs a public domain name a
 ## Cost
 
 * Flash: about 4 KB (Waveshare app 0x2093e0 → 0x20a340 bytes). The TLS code was already in the image.
-* Memory: about 32 KB at the peak of a handshake and 26 KB while connected, per connection. Measured with the same
-  buffer sizes on a 64-bit computer, not on a board. The boards take it from PSRAM.
+* Memory: about 32 KB at the peak of a handshake and 26 KB while connected, per connection, measured with the same
+  buffer sizes on a 64-bit computer. On the Olimex + C6 a connection took about 35 KB of PSRAM, and the internal heap
+  never went below 238 KB free.
+* Time: on that board a reconnect takes about 0.2 s, handshake included.
 * Stacks: 2 KB more for the Signal K task and 4 KB more for the splash download.
 
-No board has run this yet. What was tested: CLAUDE.md section 2.
+Tested on one board, the Olimex + C6 over Wi-Fi. Details: CLAUDE.md section 2.
 
 ## Limits
 
