@@ -278,6 +278,7 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | armhf check | the 32-bit binary is ARM EABI5 and starts under `qemu-arm` | CI |
 
 Tested on real hardware: a Raspberry Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
-display (2026-12-23). Not yet: its touch, the DRM, fbdev and evdev paths, DRM leases,
+display, then with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`), touch included
+(2026-12-23). Not yet: the DRM, fbdev and evdev paths, DRM leases,
 and joining a Wi-Fi network through NetworkManager with a real Wi-Fi chip. [reproducibility.md §5](reproducibility.md#5-verification-status)
 keeps the full list.

@@ -32,8 +32,8 @@ sudo systemctl start displaysk-player
 
 Keep `size = 1280x720` in the desktop set-up: the window is scaled to the screen. With
 `size = 800x480`, Settings and the 1280×720 layouts do not fit. The console (DRM) back-end
-does not scale: use the desktop for such a display. This also suits a Raspberry Pi 3 with
-the desktop image.
+does not scale: use the desktop for such a display, or SDL on the console (below). This also
+suits a Raspberry Pi 3 with the desktop image.
 
 `install.sh desktop` needs `sudo` only to copy the player to `/usr/local/bin`. Without it,
 from this folder:
@@ -48,6 +48,19 @@ sed "s|^Exec=.*|Exec=/usr/bin/lwrespawn $HOME/.local/bin/displaysk-player|" disp
 `lwrespawn` (part of the Raspberry Pi OS desktop) starts the player again if it stops. To stop
 the player for good, stop `lwrespawn` first. The log is in `~/.xsession-errors`.
 
+### Without the desktop
+
+SDL can draw on the console too, and scales the picture there. Compared with the desktop, a
+Pi 3 B+ booted in 44 s instead of 53 s and used 221 MB of memory instead of 377 MB. It is the
+console set-up (`displaysk-player.service`) with two changes:
+
+* in the player's configuration: `backend = sdl`, `fullscreen = yes`, `size = 1280x720`;
+* in the service: `Environment=SDL_VIDEODRIVER=kmsdrm`.
+
+The Pi must start without the desktop, which otherwise holds the screen:
+`sudo systemctl set-default multi-user.target`. Touch needs a player newer than 0.5.1, which
+ignores the touchscreen in this mode.
+
 ## Two independent screens
 
 * Each display has its own id (`id`, `id2`) and data folder: its token, the server chosen on its Settings screen, a display id set there or by Rename in the editor (used instead of `id`/`id2` until **Firmware's**) and any pending access request. In the plugin they are two displays.
@@ -59,4 +72,4 @@ the player for good, stop `lwrespawn` first. The log is in `~/.xsession-errors`.
 
 * Pi 5: `/dev/dri/card0` is the 3D unit and the display is `card1`. The player picks the card with a connected output (or set `card`).
 * HDMI-A-1 is the port next to the USB-C power socket.
-* Tested on a real Pi 3 B+ (desktop, one 800×480 DSI display, 2026-12-23), touch not tried. Not yet tested on a real Pi 4/5: the console, DRM leases and mirror mode are built but unverified. See `players/README.md`.
+* Tested on a real Pi 3 B+ (one 800×480 DSI display, 2026-12-23), on the desktop and, with touch, with SDL on the console. Not yet tested on a real Pi 4/5; the DRM back-end, DRM leases and mirror mode are built but unverified. See `players/README.md`.

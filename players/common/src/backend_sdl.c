@@ -232,6 +232,30 @@ static uint32_t sdl_key(const SDL_KeyboardEvent *k)
     }
 }
 
+/* A touch with a window also arrives as mouse events (SDL makes them). On the Linux
+ * console (SDL_VIDEODRIVER=kmsdrm) SDL reads the touchscreen itself, names no window
+ * and makes no mouse events: use the finger. x and y are 0..1 of the view, letterbox
+ * already taken off (SDL_RenderSetLogicalSize). The first finger down is the pointer. */
+static void finger_event(const SDL_TouchFingerEvent *f)
+{
+    static bool active;
+    static SDL_TouchID touch;
+    static SDL_FingerID finger;
+    if (f->windowID != 0 || f->touchId == SDL_MOUSE_TOUCHID) return;
+    if (f->type == SDL_FINGERDOWN) {
+        if (active) return;
+        active = true;
+        touch = f->touchId;
+        finger = f->fingerId;
+    } else if (!active || f->touchId != touch || f->fingerId != finger) {
+        return;
+    }
+    s_px = (int32_t)(f->x * (float)(s_vw - 1) + 0.5f);
+    s_py = (int32_t)(f->y * (float)(s_vh - 1) + 0.5f);
+    s_down = f->type != SDL_FINGERUP;
+    if (!s_down) active = false;
+}
+
 bool backend_sdl_poll(void)
 {
     SDL_Event e;
@@ -253,6 +277,11 @@ bool backend_sdl_poll(void)
             if (e.button.button != SDL_BUTTON_LEFT) break;
             s_px = e.button.x; s_py = e.button.y;
             s_down = e.type == SDL_MOUSEBUTTONDOWN;
+            break;
+        case SDL_FINGERDOWN:
+        case SDL_FINGERMOTION:
+        case SDL_FINGERUP:
+            finger_event(&e.tfinger);
             break;
         case SDL_KEYDOWN: {
             if (e.key.repeat) break;
