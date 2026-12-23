@@ -97,7 +97,7 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 * **USB keyboard and mouse**: run the whole display, Settings included, from a keyboard alone.
 * **Settings screen**: opens with a tap on the page title. You can set the Signal K server there (for servers in Docker Desktop, or networks with several servers), and turn Settings itself to portrait or landscape.
 * **Renamed** to DisplaySK Editor (`displaysk-editor`) and DisplaySK Remote (`displaysk-remote`).
-* Tested on the Waveshare kit and on the Olimex board with a C6 (see [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status)). The players have not yet run on a real Raspberry Pi.
+* Tested on the Waveshare kit and on the Olimex board with a C6 (see [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status)). The desktop player has run on one real Raspberry Pi (3 B+, DSI touch display); its touch has not been checked.
 
 ## Screens
 

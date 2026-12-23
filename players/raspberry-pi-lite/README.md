@@ -47,4 +47,5 @@ title and use the Settings screen, as on the board.
 * The polkit rule in `/etc/polkit-1/rules.d/50-displaysk-networkmanager.rules` lets the `displaysk` user manage NetworkManager.
 * Pi Zero 2 W: the CPU is slow, so the software rotation for portrait layouts costs frame rate. It's fine for instruments; swipes are less smooth than on the P4.
 * Log: `journalctl -u displaysk-player -f`. Lines have the same format as the board's serial log (`I (1234) sk: connected`).
+* A Pi 3 with the Raspberry Pi OS desktop, or with a small DSI display (800×480): use the [`raspberry-pi`](../raspberry-pi/README.md) desktop player, which scales the picture.
 * Not yet tested on a real Pi (built and tested in a Debian bookworm arm64 container; see `players/README.md`).

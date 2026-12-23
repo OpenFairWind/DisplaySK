@@ -143,11 +143,12 @@ off, sample NMEA data, this repository's plugin):
 * **TLS** (2026-12-23, signalk-server 2.38.0 with a self-signed certificate): with security on, `common/test/tls.js` on macOS arm64, macOS Intel (Rosetta), Linux arm64 and the Raspberry Pi build (both Docker): access request over https, approval, layout over `wss://`, restart, a changed certificate refused and then trusted by keyboard, a revoked token dropped and asked for again. With security off, `smoke.sh` over `wss://` on macOS arm64, Linux arm64 and x86_64, the Raspberry Pi build (Docker) and Windows (Wine). The Raspberry Pi Lite builds were compiled and started with `--help` only.
 * **Security on** (2026-12-23, signalk-server 2.38.0, macOS arm64, SDL dummy driver): access requested and approved, the stored token used at the next start, a revoked token asked for again, a read-only one shown as "READ-ONLY ACCESS".
 * **Every target with the current firmware** (2026-12-23, `main` at `2b5adbd`, after the TLS and refused-token changes; signalk-server 2.38.0): all eight builds have 0 warnings in our sources. `smoke.sh` over `ws://` and `instruments.sh` pass on macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64, the Raspberry Pi build (Docker) and Windows (Wine); `smoke.sh` over `wss://` on Linux x86_64, the Raspberry Pi build and Windows; `mdns.py` on Linux arm64. The Raspberry Pi Lite builds were only started with `--help` (armhf under `qemu-arm`).
+* **Raspberry Pi 3 B+** (2026-12-23, the `raspberry-pi` arm64 build, 0.5.0 then 0.5.1; Raspberry Pi OS trixie 64-bit with its labwc desktop, 800×480 DSI display, Wi-Fi; signalk-server 2.31.1 in Docker with security on): full-screen window scaled from 1280×720, access requested and approved, layout (4 pages, 19 widgets, 16 paths) and live values, Settings with the Wi-Fi list from NetworkManager, about 10 % CPU. 0.5.0 started by itself after a reboot, and a stopped player was started again by `lwrespawn`. Seen in screenshots taken on the Pi; touch was not tried.
 
-Not tested, because no hardware is available here and Docker has no vkms,
-framebuffer or uinput:
+Not tested (Docker has no vkms, framebuffer or uinput):
 
 * the DRM, fbdev and `/dev/input` back-ends on a real Raspberry Pi
 * DRM leases for two independent HDMI outputs
-* NetworkManager with a real Wi-Fi chip
-* signalk-server with security on, on Windows and on a real Raspberry Pi
+* a touchscreen on a real Raspberry Pi
+* joining a Wi-Fi network through NetworkManager with a real Wi-Fi chip
+* signalk-server with security on, on Windows; TLS on a real Raspberry Pi

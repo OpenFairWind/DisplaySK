@@ -28,6 +28,26 @@ sudo systemctl start displaysk-player
 ./install.sh desktop conf/desktop.conf
 ```
 
+## A small display (DSI, 800×480), or no `sudo`
+
+Keep `size = 1280x720` in the desktop set-up: the window is scaled to the screen. With
+`size = 800x480`, Settings and the 1280×720 layouts do not fit. The console (DRM) back-end
+does not scale: use the desktop for such a display. This also suits a Raspberry Pi 3 with
+the desktop image.
+
+`install.sh desktop` needs `sudo` only to copy the player to `/usr/local/bin`. Without it,
+from this folder:
+
+```sh
+mkdir -p ~/.local/bin ~/.config/displaysk ~/.config/autostart
+install -m 755 build/displaysk-player ~/.local/bin/
+install -m 600 conf/desktop.conf ~/.config/displaysk/player.conf
+sed "s|^Exec=.*|Exec=/usr/bin/lwrespawn $HOME/.local/bin/displaysk-player|" displaysk-player.desktop > ~/.config/autostart/displaysk-player.desktop
+```
+
+`lwrespawn` (part of the Raspberry Pi OS desktop) starts the player again if it stops. To stop
+the player for good, stop `lwrespawn` first. The log is in `~/.xsession-errors`.
+
 ## Two independent screens
 
 * Each display has its own id (`id`, `id2`) and data folder: its token, the server chosen on its Settings screen, a display id set there or by Rename in the editor (used instead of `id`/`id2` until **Firmware's**) and any pending access request. In the plugin they are two displays.
@@ -39,4 +59,4 @@ sudo systemctl start displaysk-player
 
 * Pi 5: `/dev/dri/card0` is the 3D unit and the display is `card1`. The player picks the card with a connected output (or set `card`).
 * HDMI-A-1 is the port next to the USB-C power socket.
-* Not yet tested on a real Pi 4/5: DRM leases, mirror mode and the desktop autostart are built but unverified. See `players/README.md`.
+* Tested on a real Pi 3 B+ (desktop, one 800×480 DSI display, 2026-12-23), touch not tried. Not yet tested on a real Pi 4/5: the console, DRM leases and mirror mode are built but unverified. See `players/README.md`.

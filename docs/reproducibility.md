@@ -348,7 +348,8 @@ Readers should weigh results by how they were obtained. As of this revision:
 | A real Wi-Fi drop at the access point while Wi-Fi is the only link | — | **not verified** |
 | Splash screen: built-in logo, closed by the first Signal K value or the 15 s timeout; a PNG and a BMP downloaded from the plugin with the device token (security on) and shown at the next start; back to the logo | Waveshare kit, plugin from this branch in a signalk-server 2.31.1 in Docker, serial logs, 2026-12-20; simulator scenario 15; `test_splash.c`; e2e (§3.5) | **verified on one kit** (the image on the panel was not looked at, only logged) |
 | Players: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm`; every target rebuilt and rerun by hand on 2026-12-23 | verified, headless |
-| Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |
+| Player on a Raspberry Pi 3 B+ (Raspberry Pi OS trixie desktop, SDL, 800×480 DSI display) | by hand, 2026-12-23, 0.5.0 and 0.5.1, signalk-server 2.31.1 with security on | verified: access approved, layout and live values, Settings shown with the Wi-Fi list, start after a reboot (0.5.0). Not checked: touch |
+| Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, joining Wi-Fi through NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |
 | Other server versions (editor and remote) | — | **not verified** |
 
 ### Threats to validity

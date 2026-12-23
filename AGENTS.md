@@ -126,6 +126,7 @@ macOS Intel under Rosetta, Windows under Wine, Linux arm64 in Docker (SDL dummy,
 all targets rebuilt and rerun with the current firmware sources on 2026-12-23;
 in CI on every push, headless smoke tests on Linux x86_64/arm64, Windows and macOS arm64/Intel runners, and the 32-bit Pi
 build started under `qemu-arm`.
-**Not verified**: any player on a real Raspberry Pi, or with a real screen and input;
+On a real Raspberry Pi 3 B+ (desktop, SDL, 800x480 DSI display) on 2026-12-23: approval, live values, start after a reboot.
+**Not verified**: players with real touch input, a Raspberry Pi on the console;
 the DRM, fbdev, evdev and dual-output (DRM lease) code at run time.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

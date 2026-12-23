@@ -277,6 +277,7 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | `host-test/sim` scenario "settings on a player whose network the operating system manages" | `NET_WIFI_SYSTEM` in `settings_ui.c` | CI |
 | armhf check | the 32-bit binary is ARM EABI5 and starts under `qemu-arm` | CI |
 
-Not yet tested on real hardware: any Raspberry Pi, the DRM, fbdev and evdev paths, DRM
-leases, and NetworkManager with a real Wi-Fi chip. [reproducibility.md §5](reproducibility.md#5-verification-status)
+Tested on real hardware: a Raspberry Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
+display (2026-12-23). Not yet: its touch, the DRM, fbdev and evdev paths, DRM leases,
+and joining a Wi-Fi network through NetworkManager with a real Wi-Fi chip. [reproducibility.md §5](reproducibility.md#5-verification-status)
 keeps the full list.
