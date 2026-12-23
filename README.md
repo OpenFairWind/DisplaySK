@@ -22,13 +22,14 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
-## Since v0.5.0 (not released yet)
+## What's new in v0.5.1
 
-In the source, not in the v0.5.0 download. The version number is still 0.5.0.
+[Download v0.5.1](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.5.1): plugin, remote, firmware for the three board profiles, and ready-built players.
 
 * **SSL on in the Signal K server**: displays and players connect over `wss://` and `https://`, found by mDNS or set by hand. They remember the server's certificate the first time and refuse another one until you press **Trust new certificate**. See [docs/tls.md](docs/tls.md).
 * **Fixed**: a display whose access was removed in the admin, or whose token expired, stayed on NO SIGNAL K. It now asks for access again.
-* **Fixed** in the editor: **Retry** after a new login threw away unsaved changes.
+* **Fixed** in the editor: **Retry** after a new login threw away unsaved changes. The login page now opens in a new tab.
+* Versions: firmware, players and `displaysk-editor` 0.5.1; the remote is still 0.2.0. From v0.4.4 or later, flashing the app alone is enough.
 * Tested with the players on macOS, Linux and Windows (Wine), and on the Olimex + ESP32-C6 board over Wi-Fi with serial logs. Not yet: the Waveshare kit, Ethernet, a real Raspberry Pi, or **Trust new certificate** pressed on a board's screen.
 
 ## What's new in v0.5.0

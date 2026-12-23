@@ -1,6 +1,6 @@
 {
   "name": "displaysk-editor",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Nextion-style touch displays (ESP32-P4) for Signal K: visual page/widget editor, multiple displays, touch events and commands",
   "main": "index.js",
   "files": [

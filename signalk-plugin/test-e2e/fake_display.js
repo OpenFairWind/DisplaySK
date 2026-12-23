@@ -7,7 +7,7 @@ let id = process.argv[2] || 'mast'
 const board = id === 'mast' ? 'olimex-esp32-p4-pc' : 'waveshare-esp32-p4-module-devkit'
 const net = id === 'mast' ? 'ethernet' : 'wifi'
 // cockpit has not been updated yet: the editor says what it cannot show
-const fw = id === 'cockpit' ? '0.4.4' : '0.5.0'
+const fw = id === 'cockpit' ? '0.4.4' : '0.5.1'
 const rssi = id === 'mast' ? undefined : -58
 // SECURITY=1: this display's device token; TLS=1: wss and https, the server's self-signed certificate accepted
 // (the firmware pins it instead: docs/tls.md)

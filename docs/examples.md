@@ -328,8 +328,8 @@ On start, the supervisor leases one HDMI output to each of two player processes
 plugin sees two new displays, with the board name the player was built for:
 
 ```json
-{ "id": "cockpit", "fw": "0.5.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
-{ "id": "helm",    "fw": "0.5.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
+{ "id": "cockpit", "fw": "0.5.1", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
+{ "id": "helm",    "fw": "0.5.1", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
 ```
 
 From here they behave like two boards: give each a layout in the editor, put them in a
