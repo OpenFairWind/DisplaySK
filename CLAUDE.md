@@ -173,7 +173,7 @@ signalk-remote/
 players/                  DisplaySK on computers, phones and tablets (README.md: settings, dual outputs, what is tested)
   common/core.cmake       firmware sources, shim, LVGL, cJSON, mbedTLS, PLAYER_VERSION: shared by the two CMake projects
   common/CMakeLists.txt   the Raspberry Pi players (PLAYER_BACKENDS: sdl, drm, fbdev)
-  qt/                     the Qt application of every other target: src/ (main, panel, panel_window, platform_*), icons, plists, manifest; test/ smoke-ios.sh, smoke-android.sh
+  qt/                     the Qt application of every other target: src/ (main, panel, panel_window, platform_*), icons, plists, manifest; test/ smoke-ios.sh, smoke-ios-temp.sh (its own simulators, CI), smoke-android.sh
   common/shim/            ESP-IDF/FreeRTOS shim + include/ (sdkconfig.h maps CONFIG_MAST_* to g_cfg); shim_conn.c: plain or TLS connection (mbedTLS)
   common/src/             player_app.c (start-up), main.c (Pi), player_config.c, net_player.c (+ nm_parse.c), backend_sdl/drm/fbdev.c, input_evdev.c, supervisor.c, test_hook.c
   common/test/            test_player.c, run.sh (--docker), fake-nmcli, smoke.sh (headless run, CI), tls.js (wss:// with its own server, CI), mdns.py (in a container only), instruments.sh (the drawn widgets, with boat.js), screenshots.sh (docs/players/)
@@ -371,6 +371,7 @@ What remains:
 | Settings says only a server without TLS answers | SSL was turned off on the server; a display with a pinned certificate does not go back to `ws://` by itself: Settings → Server → **Automatic** |
 | NO SIGNAL K after SSL was turned on, server set by hand | The `ws://` port only redirects: set `wss://host:3443` (Settings shows the hint) |
 | iOS: `Failed to find matching arch` on install in a simulator | Qt 6.8's simulator libraries are x86_64: use an iOS 18 simulator |
+| CI: a macOS or iOS job stays queued | With the repository variable `MAC_RUNNER` set it waits for our own Mac: awake, online, runner started (`./svc.sh status` in its folder)? Deleting the variable goes back to GitHub's Macs, which cancel after 15 min when none is free: re-run the job |
 | iPhone or iPad player finds no server | Settings → Privacy → Local Network on the device: DisplaySK must be allowed; or type the server on its Settings screen |
 | Display announces another id than menuconfig's | An id saved on the display (Settings → Display id, or Rename in the editor): log `display id "x" (saved on this display)`. **Firmware's** in Settings → Display id goes back to the firmware's |
 | Rename button greyed out / "cannot be renamed remotely" | Firmware older than the rename support (no `rename: true` in the announce): set the id on its Settings screen. "offline": the display must be connected |

@@ -385,7 +385,8 @@ jobs:
 
   players-macos:
     name: Players, macOS (${{ matrix.target }})
-    runs-on: ${{ matrix.runner }}
+    # our own Mac if the repository variable MAC_RUNNER names its label, never for a pull request
+    runs-on: ${{ github.event_name != 'pull_request' && vars.MAC_RUNNER || matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -397,14 +398,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'   # our own Mac has Python and Qt installed
         with:
           python-version: '3.12'
       - name: Cache Qt
+        if: runner.environment == 'github-hosted'   # our own Mac has Python and Qt installed
         uses: actions/cache@v6
         with:
           path: ~/Qt
           key: qt-${{ env.QT_VERSION }}-${{ matrix.target }}
       - name: Qt
+        if: runner.environment == 'github-hosted'   # our own Mac has Python and Qt installed
         run: |
           python -m pip install aqtinstall==3.3.0
           [ -x ~/Qt/$QT_VERSION/macos/bin/qt-cmake ] || python -m aqt install-qt mac desktop $QT_VERSION clang_64 -O ~/Qt --archives qtbase
@@ -495,18 +499,21 @@ jobs:
 
   players-ios:
     name: Players, iOS and iPadOS
-    runs-on: macos-15
+    runs-on: ${{ github.event_name != 'pull_request' && vars.MAC_RUNNER || 'macos-15' }}   # as players-macos
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'   # our own Mac has Python and Qt installed
         with:
           python-version: '3.12'
       - name: Cache Qt
+        if: runner.environment == 'github-hosted'   # our own Mac has Python and Qt installed
         uses: actions/cache@v6
         with:
           path: ~/Qt
           key: qt-${{ env.QT_VERSION }}-ios
       - name: Qt
+        if: runner.environment == 'github-hosted'   # our own Mac has Python and Qt installed
         run: |
           python -m pip install aqtinstall==3.3.0
           [ -x ~/Qt/$QT_VERSION/macos/bin/qt-cmake ] || python -m aqt install-qt mac desktop $QT_VERSION clang_64 -O ~/Qt --archives qtbase
@@ -520,19 +527,7 @@ jobs:
             echo "warnings in players/ or firmware/"; exit 1
           fi
       - name: Smoke test (iPhone and iPad simulators)
-        shell: bash
-        run: |
-          # an iOS 18 runtime: Qt 6.8 has x86_64 simulator libraries only, which iOS 26 no longer runs
-          for kind in iPhone iPad; do
-            UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          d = json.load(sys.stdin)["devices"]
-          print(next(x["udid"] for r in sorted(d, reverse=True) if ".iOS-18" in r for x in d[r] if x["name"].startswith(sys.argv[1])))' $kind)
-            xcrun simctl boot "$UDID"
-            xcrun simctl bootstatus "$UDID"
-            sh players/qt/test/smoke-ios.sh players/ios/build/simulator/DisplaySK.app "$UDID" smoke/$kind
-            xcrun simctl shutdown "$UDID"
-          done
+        run: sh players/qt/test/smoke-ios-temp.sh players/ios/build/simulator/DisplaySK.app smoke
       - name: Release package
         run: sh players/common/package.sh ios - dist
       - uses: actions/upload-artifact@v7

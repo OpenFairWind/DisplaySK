@@ -279,9 +279,9 @@ Core and Gui only.
 | `displaysk-player-raspberry-pi-lite-armhf.tar.gz` | `debian:bookworm`, cross-compiled (`crossbuild-essential-armhf`), checked under `qemu-arm` | 32-bit Raspberry Pi OS; ARMv7, so Pi Zero 2 W and later, not the ARMv6 Pi Zero W / Pi 1 |
 | `displaysk-player-raspberry-pi-arm64.tar.gz` | `debian:bookworm`, arm64 | console and desktop configs |
 | `displaysk-player-windows-x86_64.zip` | `windows-latest`, MSYS2 UCRT64 | `.exe` with Qt and its other DLLs, README, sample config |
-| `displaysk-player-macos-arm64.zip`, `-macos-intel.zip` | `macos-15`, `macos-15-intel`, Qt 6.8.3 | `DisplaySK Player.app` with Qt inside (ad-hoc signed) |
+| `displaysk-player-macos-arm64.zip`, `-macos-intel.zip` | `macos-15`, `macos-15-intel` or our own Mac ([reproducibility.md §3.7](reproducibility.md#37-everything-at-once)), Qt 6.8.3 | `DisplaySK Player.app` with Qt inside (ad-hoc signed) |
 | `displaysk-player-android-arm64.apk` | `ubuntu-24.04`, Qt 6.8.3, NDK 26.1 | the app, signed with the repository's key if it has one |
-| `displaysk-player-ios.ipa` | `macos-15`, Qt 6.8.3 | iPhone and iPad, **unsigned**: sign it before installing |
+| `displaysk-player-ios.ipa` | `macos-15` or our own Mac, Qt 6.8.3 | iPhone and iPad, **unsigned**: sign it before installing |
 
 The Linux binaries are built on Debian bookworm, so they need glibc 2.36, and the desktop one the distribution's Qt 6: they run on
 Raspberry Pi OS bookworm, Debian 12 and newer distributions.
@@ -293,7 +293,7 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 |---|---|---|
 | `players/common/test/run.sh` | config parsing and id rules, Linux keys → firmware key logic, `nmcli` output parsing | CI (Linux), or `--docker` |
 | `players/common/test/smoke.sh` | a real build, headless: page snapshot, F2 → Settings, clean exit; with a server, a layout must arrive | CI on every target (with signalk-server 2.38.0 on Linux x86_64) |
-| `players/qt/test/smoke-ios.sh`, `smoke-android.sh` | the same steps inside the app, in a simulator or emulator, and a picture of its screen | CI (offline) |
+| `players/qt/test/smoke-ios.sh`, `smoke-android.sh` | the same steps inside the app, in a simulator or emulator, and a picture of its screen; `smoke-ios-temp.sh` does it in a new iPhone and a new iPad simulator | CI (offline) |
 | `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device asks again | CI (Linux x86_64), by hand on the others |
 | `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
 | `players/common/test/instruments.sh` | the drawn widgets, the selector, the timer and the autopilot buttons, with a pretend boat and autopilot | by hand |
