@@ -14,7 +14,18 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "plat.h"
+
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+#define NO_REAL_MAC 1    /* phones hide it: every iPhone answers 02:00:00:00:00:00 */
+#endif
 
 #ifdef _WIN32
 #include <iphlpapi.h>
@@ -62,6 +73,16 @@ int shim_log_verbose;
 void shim_log(char level, const char *tag, const char *fmt, ...)
 {
     if ((level == 'D' || level == 'V') && !shim_log_verbose) return;
+#if defined(__ANDROID__)   /* adb logcat -s displaysk */
+    char line[1024];
+    int n = snprintf(line, sizeof line, "%c (%lld) %s: ", level, (long long)(esp_timer_get_time() / 1000), tag);
+    va_list aa;
+    va_start(aa, fmt);
+    if (n > 0 && n < (int)sizeof line) vsnprintf(line + n, sizeof line - (size_t)n, fmt, aa);
+    va_end(aa);
+    __android_log_write(level == 'E' ? ANDROID_LOG_ERROR : level == 'W' ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "displaysk", line);
+    return;
+#endif
     shim_init_once();
     plat_mutex_lock(&s_log_mtx);
     fprintf(stderr, "%c (%lld) %s: ", level, (long long)(esp_timer_get_time() / 1000), tag);
@@ -219,6 +240,28 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
 {
     (void)type;
     memset(mac, 0, 6);
+#if defined(NO_REAL_MAC)
+    /* It names this device in the Signal K access request, so it must be its own and stay the
+       same: random the first time, then kept with the player's data. */
+    nvs_handle_t h;
+    char hex[13] = "";
+    size_t len = sizeof hex;
+    if (nvs_open("player", NVS_READWRITE, &h) != ESP_OK) return ESP_FAIL;
+    if (nvs_get_str(h, "mac", hex, &len) != ESP_OK || strlen(hex) != 12) {
+        uint8_t r[6];
+        arc4random_buf(r, sizeof r);
+        r[0] = (uint8_t)((r[0] & 0xFC) | 0x02);   /* locally administered, unicast */
+        for (int i = 0; i < 6; i++) snprintf(hex + 2 * i, 3, "%02x", r[i]);
+        nvs_set_str(h, "mac", hex);
+        nvs_commit(h);
+    }
+    nvs_close(h);
+    for (int i = 0; i < 6; i++) {
+        char b[3] = { hex[2 * i], hex[2 * i + 1], 0 };
+        mac[i] = (uint8_t)strtoul(b, NULL, 16);
+    }
+    return ESP_OK;
+#else
 #ifdef _WIN32
     ULONG len = 16 * 1024;
     IP_ADAPTER_ADDRESSES *aa = malloc(len);
@@ -266,4 +309,5 @@ esp_err_t esp_read_mac(uint8_t *mac, esp_mac_type_t type)
     mac[0] = 0x02;
     mac[3] = (uint8_t)(h >> 16); mac[4] = (uint8_t)(h >> 8); mac[5] = (uint8_t)h;
     return ESP_OK;
+#endif
 }

@@ -40,7 +40,7 @@ def run(services, want, pin=None):
     stop = threading.Event()
     th = threading.Thread(target=responder, args=(services, stop)); th.start()
     p = subprocess.Popen([BIN, '--backend', 'sdl', '--config', '/dev/null', '--id', 't', '--data-dir', d, '--test-stdin', 'yes'],
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, 'SDL_VIDEODRIVER': 'dummy'})
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen', 'SDL_VIDEODRIVER': 'dummy'})
     p.stdin.write('wait 5000\nquit\n'); p.stdin.flush()
     log = p.communicate(timeout=40)[0]
     stop.set(); th.join()

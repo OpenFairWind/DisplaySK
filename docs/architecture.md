@@ -20,7 +20,7 @@ The system combines three ideas:
 1. **A dedicated, low-power renderer.** An ESP32-P4 microcontroller drives a sunlight-readable
    IP65 HDMI panel. It has no operating system or browser to maintain on the device itself.
    Where a computer is already on board, a **player** runs the same display code on a
-   Raspberry Pi, a PC or a Mac instead ([players.md](players.md)).
+   Raspberry Pi, a PC, a Mac, a phone or a tablet instead ([players.md](players.md)).
 2. **Declarative layouts.** Pages and widgets are described in a small domain-specific
    language, MDL (Mast Display Language). The plugin compiles MDL to a compact JSON
    document, in the same spirit as a Nextion HMI file.
@@ -40,7 +40,7 @@ The system combines three ideas:
 | Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management, layouts generated from the server's paths or imported from KIP/SKip (a file, or their configurations in the server's applicationData) |
 | DisplaySK Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
 | Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
-| Players | `players/` | C + LVGL 9.6; SDL2, DRM/KMS, fbdev, evdev | The firmware's display code, unmodified, on Raspberry Pi, Linux, Windows and macOS, on an ESP-IDF shim ([players.md](players.md)) |
+| Players | `players/` | C + LVGL 9.6; Qt 6 (C++) on computers, phones and tablets; DRM/KMS, fbdev, SDL2 on the Raspberry Pi | The firmware's display code, unmodified, on Raspberry Pi, Linux, Windows, macOS, Android, iOS and iPadOS, on an ESP-IDF shim ([players.md](players.md)) |
 
 ```mermaid
 flowchart LR
@@ -117,7 +117,7 @@ profile, Wi-Fi can replace the data cable, so only power has to reach the displa
 
 A player needs no board of its own: any computer with an HDMI output and the network can be
 a display. Typical uses are a Raspberry Pi behind a helm screen, a nav-station PC, or a
-laptop used as a second cockpit display. Every player is one more display for the plugin.
+laptop, phone or tablet used as a second cockpit display. Every player is one more display for the plugin.
 A Pi 4 or 5 with two HDMI outputs can be two displays.
 
 ```mermaid
@@ -131,11 +131,12 @@ flowchart LR
     P4["Pi 4 / Pi 5<br/>two HDMI outputs:<br/>cockpit + helm"]
     PC["Nav-station PC<br/>windows / linux"]
     MAC["Mac<br/>macos-arm64 / -intel"]
+    MOB["Phone or tablet<br/>android / ios / ipados"]
   end
-  SK <== "same Signal K paths" ==> D1 & PL & P4 & PC & MAC
+  SK <== "same Signal K paths" ==> D1 & PL & P4 & PC & MAC & MOB
 ```
 
-*Figure 3. Players and boards side by side. The server sees six displays: the Pi 4/5 counts as two.*
+*Figure 3. Players and boards side by side. The server sees seven displays: the Pi 4/5 counts as two.*
 
 The power budget is set by the panel (about 19 W), the board (about 1.5 W) and the
 conversion losses. The total, about 23–24 W, is just inside the 25.5 W of IEEE
@@ -305,14 +306,15 @@ open to any other Signal K client.
 | `policy: instant` subscriptions | A silent sensor becomes `--` after `stale` seconds instead of showing a cached value | Values are blank until the first delta after a reconnect |
 | Absolute widget geometry in JSON | Trivial renderer, pixel-identical between editor preview, simulator and device | Layouts are tied to a logical size (720×1280 or 1280×720); other sizes are centred |
 | Players compile the firmware sources unchanged on an ESP-IDF shim | One UI and one protocol implementation for boards and computers; every firmware fix reaches the players | The firmware may only use ESP-IDF APIs the shim provides (`players/common/shim/`); one process drives one display, so two outputs need two processes |
+| One Qt C++ application for desktops, phones and tablets; C with DRM, fbdev and SDL for the Raspberry Pi | One source for seven systems, with touch, scaling and app packaging from Qt; the Pi Lite needs no desktop and no Qt | Qt in every package (LGPL); macOS 12, Android 9 and iOS 16 are the oldest |
 | The server's TLS certificate is pinned on first use ([tls.md](tls.md)) | Signal K servers use a self-signed certificate for `localhost`: no authority can vouch for it | An impostor at the very first connection is trusted; a new certificate must be accepted on each display |
 | One global night palette | Night vision is a property of the cockpit, not of one display | `displays.<id>.night` looks per-display but is global |
 
 ## 7. Limitations
 
 * The firmware has run on one Waveshare kit and on the Olimex board with a C6; the players
-  have run on macOS, under Rosetta, under Wine and in Linux containers, but not yet on a
-  Raspberry Pi. See the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
+  have run on macOS, under Rosetta, under Wine, in Linux containers, in Android and iOS
+  emulators and, before the Qt application, on one Raspberry Pi 3 B+; not yet on a real phone or tablet. See the verification status in [reproducibility.md](reproducibility.md#5-verification-status).
 * TLS (`wss://`) checks that the server's certificate is the one seen first, not an
   authority, a name or an expiry date; see [tls.md](tls.md). It has run on the players and on one board
   (Olimex + C6, Wi-Fi), not yet on the Waveshare kit or over Ethernet.

@@ -1,0 +1,38 @@
+# DisplaySK player: Android
+
+A DisplaySK display on a phone or tablet, Android 9 or later, 64-bit ARM. It is the Qt application every
+desktop, phone and tablet shares ([`players/qt`](../qt/README.md), which also says what differs on a phone).
+
+<img src="../../docs/players/player-android.png" width="180" alt="The Sail page on Android">
+
+## Install
+
+`displaysk-player-android-arm64.apk` in the releases that have it (after 0.5.1). It is not in Google Play: open the
+file on the device and allow the installation, or `adb install displaysk-player-android-arm64.apk`.
+
+Android updates an app only from an APK signed with the same key. When it refuses ("App not
+installed"), remove the old one first. That also removes its display id and Signal K token.
+
+## Use
+
+* Tap the page title for Settings. Back closes Settings; on a page it leaves the app.
+* The server is found by mDNS, or set it in Settings → Server.
+
+## Build
+
+Needs CMake, Ninja, JDK 17, the Android SDK (platform 35, build tools), NDK 26.1.10909125, and Qt 6.8 for Android and
+for the computer:
+
+```sh
+sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.1.10909125'
+aqt install-qt all_os android 6.8.3 android_arm64_v8a -O ~/Qt      # and the desktop kit
+./build.sh                       # -> build/displaysk-player-arm64-v8a.apk
+./build.sh x86_64 --debug        # for an emulator on an Intel computer, takes test arguments
+```
+
+`ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_ALIAS` and `ANDROID_KEYSTORE_PASSWORD` sign it with your key; without
+them it gets the computer's debug key. CI uses the repository secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_ALIAS` and `ANDROID_KEYSTORE_PASSWORD`; without them, each release has a key of its own.
+
+Tested on an emulator only (Android 15, arm64; 2026-12-23): layout and live values, taps, swipes, Settings, Back, rotation,
+background and return. Not yet on a real device, nor mDNS or TLS on Android.

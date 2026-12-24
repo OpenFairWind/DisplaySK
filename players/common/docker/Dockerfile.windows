@@ -1,6 +1,6 @@
-# Cross-build environment for the Windows player (MinGW-w64, SDL2 built from source).
-#   docker build -t displaysk-build:windows -f Dockerfile.windows .
-FROM debian:bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential cmake ninja-build pkg-config git ca-certificates mingw-w64 \
-    && rm -rf /var/lib/apt/lists/*
+# Cross-build environment for the Windows player: Fedora has Qt 6 built for MinGW-w64.
+#   docker build -t displaysk-build:windows-qt -f Dockerfile.windows .
+FROM fedora:42
+RUN dnf -y -q install --setopt=install_weak_deps=False \
+      mingw64-gcc-c++ mingw64-qt6-qtbase qt6-qtbase-devel ninja-build cmake git \
+    && dnf clean all

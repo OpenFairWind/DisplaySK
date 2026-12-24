@@ -14,11 +14,11 @@ case "$ARCH" in
   *) echo "arch: arm64, armhf or amd64"; exit 2 ;;
 esac
 docker build -q ${PLAT:+--platform "$PLAT"} -t "$IMAGE" -f "$PLAYERS/common/docker/$DOCKERFILE" "$PLAYERS/common/docker" >/dev/null
-docker run --rm ${PLAT:+--platform "$PLAT"} -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$ROOT:/src" "$IMAGE" sh -c '
+docker run --rm -e PLAYER_SOURCE="${PLAYER_SOURCE:-players/common}" ${PLAT:+--platform "$PLAT"} -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$ROOT:/src" "$IMAGE" sh -c '
   set -e
   B=/src/$0   # sh -c: $0 is the build dir, "$@" the CMake options
   EXTRA=""
   [ -d /src/host-test/sim/.build/lvgl/src ] && EXTRA="-DLVGL_DIR=/src/host-test/sim/.build/lvgl -DCJSON_DIR=/src/host-test/sim/.build/cJSON"
-  cmake -S /src/players/common -B "$B" -G Ninja $EXTRA "$@"
+  cmake -S "/src/$PLAYER_SOURCE" -B "$B" -G Ninja $EXTRA "$@"
   cmake --build "$B" --parallel
   echo "built: $B/displaysk-player"' "$BDIR" "$@"

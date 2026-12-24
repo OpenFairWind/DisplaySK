@@ -18,21 +18,21 @@
   "properties": {
     "id": { "$ref": "#/$defs/id", "description": "Display id. Default: the host name, lower case, other characters as '_'" },
     "id2": { "$ref": "#/$defs/id", "description": "dual = independent: the second output's id. Default: <id>_2" },
-    "board": { "type": "string", "maxLength": 31, "description": "Board name in displays.announce. Default: the build's target (linux, raspberry-pi-lite, macos-arm64 ...)" },
+    "board": { "type": "string", "maxLength": 31, "description": "Board name in displays.announce. Default: the build's target (linux, raspberry-pi-lite, macos-arm64 ...; ios or ipados, whichever it runs on)" },
     "server": { "type": "string", "pattern": "^((wss?|https?)://)?[^\\s:/]+(:[0-9]{1,5})?(/\\S*)?$", "description": "Fixed Signal K server: host, host:port, ws://... or, with SSL on in the server, wss://host[:port] (the firmware's MAST_SK_HOST/PORT/TLS). Default: Settings screen, then mDNS" },
     "port": { "$ref": "#/$defs/int", "description": "Signal K port when server has none. Default 3000" },
     "token": { "type": "string", "description": "Fixed Signal K token. Default: device access request, token kept in nvs.json" },
     "rotation-offset": { "enum": ["0", "90", "180", "270"], "description": "Panels whose native orientation is portrait (MAST_ROTATION_OFFSET)" },
-    "backend": { "enum": ["sdl", "drm", "fbdev"], "description": "sdl: desktop window; drm: DRM/KMS on the console; fbdev: /dev/fbN" },
+    "backend": { "enum": ["qt", "sdl", "drm", "fbdev"], "description": "qt: the window of the Linux, Windows, macOS and mobile players, where sdl means the same; sdl: desktop window on the Raspberry Pi; drm: DRM/KMS on the console; fbdev: /dev/fbN" },
     "dual": { "enum": ["off", "mirror", "independent"], "description": "Two outputs: the same picture, or one DisplaySK each (a supervisor runs two players)" },
-    "output": { "type": "string", "description": "SDL display index, or DRM connector name (HDMI-A-1)" },
+    "output": { "type": "string", "description": "Display index (qt also takes its name), or DRM connector name (HDMI-A-1)" },
     "output2": { "type": "string", "description": "The second output (dual)" },
     "card": { "type": "string", "pattern": "^/dev/dri/card[0-9]+$", "description": "DRM card. Default: the first with a connected output" },
     "fbdev": { "type": "string", "pattern": "^/dev/fb[0-9]+$", "description": "Framebuffer device. Default /dev/fb0" },
     "size": { "type": "string", "pattern": "^[0-9]{1,4}x[0-9]{1,4}$", "description": "Panel size WxH. Default 1280x720, as the board" },
     "fullscreen": { "$ref": "#/$defs/yesno" },
     "window-frame": { "$ref": "#/$defs/yesno" },
-    "turn-window": { "$ref": "#/$defs/yesno", "description": "sdl: a portrait layout turns the window instead of the picture" },
+    "turn-window": { "$ref": "#/$defs/yesno", "description": "qt, sdl: a portrait layout turns the window instead of the picture" },
     "input": { "type": "string", "description": "evdev devices to use: comma-separated parts of the name or of the /dev/input/by-path path" },
     "input2": { "type": "string", "description": "The second output's devices (dual = independent)" },
     "input-exclude": { "type": "string", "description": "evdev devices to leave alone" },
@@ -47,6 +47,7 @@
     "verbose": { "$ref": "#/$defs/yesno" },
     "instance": { "$ref": "#/$defs/int", "description": "Internal: set by the supervisor (1 or 2)" },
     "drm-fd": { "$ref": "#/$defs/int", "description": "Internal: DRM lease file descriptor passed by the supervisor" },
-    "test-stdin": { "$ref": "#/$defs/yesno", "description": "Tests: scripted input and snapshots on stdin" }
+    "test-stdin": { "$ref": "#/$defs/yesno", "description": "Tests: scripted input and snapshots on stdin" },
+    "test-file": { "type": "string", "description": "Tests: the same script from a file, where an app has no stdin (Android, iOS)" }
   }
 }

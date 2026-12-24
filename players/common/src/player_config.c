@@ -144,7 +144,12 @@ static bool set_opt(const char *k, const char *v)
     else if (!strcmp(k, "token")) CP(g_cfg.sk_token, v);
     else if (!strcmp(k, "rotation-offset")) g_cfg.rot_offset = atoi(v);
     else if (!strcmp(k, "backend")) {
-        if (!strcmp(v, "sdl")) g_cfg.backend = PB_SDL;
+        if (!strcmp(v, "qt")) g_cfg.backend = PB_QT;
+#if defined(PLAYER_HAS_QT)
+        else if (!strcmp(v, "sdl")) g_cfg.backend = PB_QT;   /* settings written for the players up to 0.5.1 */
+#else
+        else if (!strcmp(v, "sdl")) g_cfg.backend = PB_SDL;
+#endif
         else if (!strcmp(v, "drm")) g_cfg.backend = PB_DRM;
         else if (!strcmp(v, "fbdev")) g_cfg.backend = PB_FBDEV;
         else return false;
@@ -188,6 +193,7 @@ static bool set_opt(const char *k, const char *v)
     else if (!strcmp(k, "data-dir")) CP(g_cfg.data_dir, v);
     else if (!strcmp(k, "verbose")) g_cfg.verbose = truthy(v);
     else if (!strcmp(k, "test-stdin")) g_cfg.test_stdin = truthy(v);
+    else if (!strcmp(k, "test-file")) CP(g_cfg.test_file, v);
     else return false;
     return true;
 }
@@ -235,11 +241,11 @@ void player_config_usage(const char *argv0)
         "  --server HOST[:PORT]   fixed Signal K server, or wss://HOST[:PORT] with SSL on\n"
         "                         (default: Settings screen, then mDNS)\n"
         "  --token TOKEN          fixed Signal K token (default: device access request)\n"
-        "  --backend sdl|drm|fbdev\n"
+        "  --backend qt|sdl|drm|fbdev   (what this build has; sdl also means qt in the Qt players)\n"
         "  --size WxH             panel size (default 1280x720)\n"
-        "  --fullscreen yes|no    (sdl; F11 toggles)\n"
-        "  --turn-window yes|no   (sdl) a portrait layout turns the window, not the picture\n"
-        "  --output N|NAME        SDL display index, or DRM connector (HDMI-A-1)\n"
+        "  --fullscreen yes|no    (sdl, qt; F11 toggles)\n"
+        "  --turn-window yes|no   (sdl, qt) a portrait layout turns the window, not the picture\n"
+        "  --output N|NAME        display index (sdl, qt), or DRM connector (HDMI-A-1)\n"
         "  --dual off|mirror|independent   two outputs: same picture, or one DisplaySK each\n"
         "  --output2, --id2, --input2      the second output's settings (dual independent)\n"
         "  --card /dev/dri/cardN  (drm)    --fbdev /dev/fb0 (fbdev)\n"

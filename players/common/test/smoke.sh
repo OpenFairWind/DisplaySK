@@ -1,5 +1,5 @@
 #!/bin/sh
-# Smoke test of a built player, headless (SDL dummy video driver):
+# Smoke test of a built player, headless (Qt offscreen or SDL dummy video):
 #   smoke.sh <player binary> <out dir> [host:port of a Signal K server with the plugin]
 # Starts the player with --test-stdin, takes a snapshot of the splash screen, skips it
 # with Esc, takes a snapshot of the page, opens Settings with F2, takes a third
@@ -26,7 +26,7 @@ key 27
 wait 500
 quit
 EOF
-SDL_VIDEODRIVER=dummy "$BIN" --backend sdl --server "$SERVER" --id smoke --data-dir "$OUT/data" \
+QT_QPA_PLATFORM=offscreen SDL_VIDEODRIVER=dummy "$BIN" --backend sdl --server "$SERVER" --id smoke --data-dir "$OUT/data" \
   --test-stdin yes < "$OUT/script" > "$LOG" 2>&1 &
 PID=$!
 i=0

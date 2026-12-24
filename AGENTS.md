@@ -23,7 +23,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `signalk-plugin/public/mdl.js` | MDL compiler, the editor's page generator (`generate`) and KIP/SKip importer (`importKip`), **UMD**: loaded by Node, the browser and the simulator build |
 | `signalk-plugin/public/` | Layout editor web app |
 | `signalk-remote/public/` | DisplaySK Remote web app |
-| `players/` | DisplaySK players for Raspberry Pi (64- and 32-bit), Linux, Windows and macOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); SDL, DRM/KMS and fbdev back ends (`players/README.md`, design in `docs/players.md`) |
+| `players/` | DisplaySK players for Raspberry Pi (64- and 32-bit), Linux, Windows, macOS, Android, iOS and iPadOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); one Qt C++ application (`players/qt/`) for all but the Raspberry Pi, which has DRM/KMS, fbdev and SDL back ends (`players/README.md`, design in `docs/players.md`) |
 | `host-test/` | Host C tests and the LVGL simulator (`sim/`) |
 | `docs/` | Architecture, data flow, examples, reproducibility, JSON Schemas, generated figures |
 | `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases |
@@ -45,7 +45,7 @@ cd host-test && cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/ma
 cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_splash.c ../firmware/main/splash_img.c \
    ../firmware/main/splash_logo.c sim/.build/cJSON/cJSON.c -o s && ./s   # splash screen config, header, image checks
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
-cd players/macos-arm64 && ./build.sh                                # player (or players/linux, --docker for Linux/Windows)
+cd players/macos-arm64 && ./build.sh                                # player, needs Qt 6 (or players/linux, --docker for Linux/Windows; players/ios, players/android)
 sh players/common/test/run.sh --docker                              # player config, keys, nmcli parsing (Linux, or in Docker)
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke   # headless run of a built player
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/, docs/settings/, docs/splash/
@@ -82,13 +82,14 @@ Pass `SK_PORT` if port 3000 is busy.
    verification table in CLAUDE.md §2 / `docs/reproducibility.md` §5. Say what you actually ran.
 10. **Small, focused diffs**; one root cause per change.
 11. **The players stay aligned with the firmware.** Every player target (`raspberry-pi-lite`, `raspberry-pi`,
-    `linux`, `windows`, `macos-arm64`, `macos-intel`) compiles `firmware/main` unchanged, so a firmware feature
+    `linux`, `windows`, `macos-arm64`, `macos-intel`, `android`, `ios`) compiles `firmware/main` unchanged, so a firmware feature
     or fix is done only when it builds and behaves the same in the players. Don't fork firmware code into
     `players/`: when the firmware needs a platform call the shim lacks, add it to `players/common/shim/`
     (or the player's `net_player.c`, back ends) in the same change, and handle player-only cases in the firmware
     source the way `settings_ui.c` handles `NET_WIFI_SYSTEM` and `MAST_FIXED_SERVER_TEXT`. Keep the version
-    numbers equal: `FW_VERSION` in `sk_client.c` and `PLAYER_VERSION` in `players/common/CMakeLists.txt`
-    (and its fallback in `players/common/src/main.c`). Update `players/README.md` when a setting or behaviour
+    numbers equal: `FW_VERSION` in `sk_client.c` and `PLAYER_VERSION` in `players/common/core.cmake`
+    (and its fallback in `players/common/src/player_app.c`). Linux, Windows, macOS, Android, iOS and iPadOS share one Qt
+    source, `players/qt/src`: keep differences in `platform_*`. Update `players/README.md` when a setting or behaviour
     changes, and run at least one player (`players/common/test/smoke.sh`); CI builds the others.
 12. **The documentation stays aligned with the firmware and the players**, in the same change as the code:
     the text (README.md, MDL.md, `signalk-remote/README.md`, `players/README.md`, `docs/*.md`, CLAUDE.md, this file),
@@ -126,6 +127,8 @@ macOS Intel under Rosetta, Windows under Wine, Linux arm64 in Docker (SDL dummy,
 all targets rebuilt and rerun with the current firmware sources on 2026-12-23;
 in CI on every push, headless smoke tests on Linux x86_64/arm64, Windows and macOS arm64/Intel runners, and the 32-bit Pi
 build started under `qemu-arm`.
+The Qt application that replaced the SDL desktop players (2026-12-23): headless on macOS arm64 and Intel (Rosetta), Linux arm64 and
+x86_64 (Docker) and Windows (Wine); an Android emulator with touch; iPhone and iPad simulators. Not on a real phone or tablet.
 On a real Raspberry Pi 3 B+ (desktop, SDL, 800x480 DSI display) on 2026-12-23: approval, live values, start after a reboot;
 the same Pi with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`, no desktop): start at boot, live values, touch.
 **Not verified**: a Raspberry Pi with the DRM back-end;

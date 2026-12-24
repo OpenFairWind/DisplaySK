@@ -1,7 +1,7 @@
 # DisplaySK players
 
-A player is a DisplaySK display that runs on a computer instead of the ESP32-P4
-board. Each player runs the firmware's own code, unchanged:
+A player is a DisplaySK display that runs on a computer, a phone or a tablet
+instead of the ESP32-P4 board. Each player runs the firmware's own code, unchanged:
 
 * `firmware/main/ui.c`: pages, widgets, swipes, the focus frame for keyboards
 * `firmware/main/settings_ui.c`: the Settings screen
@@ -29,39 +29,47 @@ attached to each [release](https://github.com/OpenFairWind/DisplaySK/releases).
 |---|---|---|---|---|
 | [`raspberry-pi-lite/`](raspberry-pi-lite/) | Pi Zero 2 W, Pi 3; Raspberry Pi OS Lite 64-bit or 32-bit, no window manager | HDMI through DRM/KMS (framebuffer as a fallback) | USB/HDMI touchscreens, mice, keyboards (`/dev/input`) | yes, through NetworkManager: scan, join, forget, as on the board |
 | [`raspberry-pi/`](raspberry-pi/) | Pi 4, Pi 5 | console (DRM) or desktop (SDL); 1 or 2 HDMI outputs, mirrored or independent | `/dev/input` (console), the desktop's input (desktop) | NetworkManager when present |
-| [`linux/`](linux/) | any Linux PC (x86_64, arm64) | a window or full screen (SDL), or the console (DRM, framebuffer) | the desktop's input, or `/dev/input` | NetworkManager when present, otherwise shown only |
-| [`windows/`](windows/) | Windows 10/11 x86_64 | a window or full screen | mouse, touch, keyboard | managed by Windows (shown only) |
-| [`macos-arm64/`](macos-arm64/) | Macs with Apple silicon, macOS 11+ | a window or full screen | mouse, trackpad, keyboard | managed by macOS (shown only) |
-| [`macos-intel/`](macos-intel/) | Intel Macs, macOS 11+ | a window or full screen | mouse, trackpad, keyboard | managed by macOS (shown only) |
+| [`linux/`](linux/) | any Linux PC (x86_64, arm64) | a window or full screen (Qt), or the console (DRM, framebuffer) | the desktop's input, or `/dev/input` | NetworkManager when present, otherwise shown only |
+| [`windows/`](windows/) | Windows 11 and 10, x86_64 | a window or full screen | mouse, touch, keyboard | managed by Windows (shown only) |
+| [`macos-arm64/`](macos-arm64/) | Macs with Apple silicon, macOS 12+ | a window or full screen | mouse, trackpad, keyboard | managed by macOS (shown only) |
+| [`macos-intel/`](macos-intel/) | Intel Macs, macOS 12+ | a window or full screen | mouse, trackpad, keyboard | managed by macOS (shown only) |
+| [`android/`](android/) | phones and tablets, Android 9+, arm64 | full screen | touch, keyboard | managed by Android (shown only) |
+| [`ios/`](ios/) | iPhone and iPad, iOS / iPadOS 16+ (you sign the app) | full screen | touch, keyboard | managed by iOS (shown only) |
 
 ## How it is built
 
+Linux, Windows, macOS, Android, iOS and iPadOS are one Qt C++ application, [`qt/`](qt/README.md). The
+Raspberry Pi players draw through DRM, the framebuffer or SDL, in C. All of them share `common/`:
+
 ```
 players/common/
-  src/        main.c (start-up as firmware/main/main.c), player_config.c (settings),
+  core.cmake  the sources below, LVGL, cJSON, mbedTLS and the version, for both CMake projects
+              (CMakeLists.txt here: Raspberry Pi; ../qt/CMakeLists.txt: the Qt application)
+  src/        player_app.c (start-up as firmware/main/main.c), main.c (Raspberry Pi),
+              player_config.c (settings),
               net_player.c (net.h: addresses, route changes, NetworkManager Wi-Fi),
               backend_sdl.c, backend_drm.c, backend_fbdev.c, input_evdev.c (Linux input),
               blit.c (rotation in software, as esp_lvgl_port), supervisor.c (dual independent),
-              test_hook.c (--test-stdin: scripted input + snapshots)
+              test_hook.c (--test-stdin, --test-file: scripted input + snapshots)
   shim/       the ESP-IDF calls the firmware sources use, on POSIX and Windows:
               FreeRTOS (threads, mutexes, queues), esp_log, esp_timer, NVS (a JSON file),
               esp_websocket_client (ping/pong, reconnect), esp_http_client, both plain or TLS
-              (shim_conn.c, mbedTLS), mdns (PTR browse),
+              (shim_conn.c, mbedTLS), mdns (PTR browse; on macOS and iOS through Bonjour),
               and sdkconfig.h, which maps CONFIG_MAST_* to the run-time settings
   docker/     build containers: Debian bookworm (= Raspberry Pi OS), its armhf cross compiler
-              (32-bit Raspberry Pi OS) and MinGW-w64 for Windows; CMake toolchain files
+              (32-bit Raspberry Pi OS) and Fedora's MinGW-w64 Qt for Windows
   test/       test_player.c (host tests), fake-nmcli (NetworkManager stand-in), run.sh,
               smoke.sh (headless run of a build), tls.js (wss:// with its own server),
               mdns.py (which server is chosen; in a container), screenshots.sh (docs/players/)
-  package.sh  release packages (tar.gz for Linux, zip for Windows and macOS)
+  package.sh  release packages (tar.gz for Linux, zip for Windows and macOS, apk, ipa)
 ```
 
 LVGL 9.6 is configured as in the host simulator (`host-test/sim/run.sh`), but
 with 32-bit colour. The build scripts reuse the simulator's LVGL and cJSON
 trees when they are there. Otherwise CMake downloads LVGL v9.6.0 and
 cJSON v1.7.19. TLS is mbedTLS 3.6.8 (the LTS branch in ESP-IDF 5.5), always
-downloaded and linked statically (`-DMBEDTLS_DIR=` for a local copy). The macOS and Windows builds link SDL 2.30 statically, so they
-ship as a single file (or a single app).
+downloaded and linked statically (`-DMBEDTLS_DIR=` for a local copy). The macOS, Windows and mobile packages have Qt inside; the
+Linux one uses the distribution's.
 
 The board's ESP-IDF build is not affected: `players/` is a separate CMake
 project. The firmware has two small additions for the players. In `net.h` it
@@ -80,32 +88,33 @@ The default config file:
 * Linux: `/etc/displaysk/player.conf` if it exists, otherwise `~/.config/displaysk/player.conf`
 * macOS: `~/Library/Application Support/DisplaySK/player.conf`
 * Windows: `%APPDATA%\DisplaySK\player.conf`
+* Android, iOS, iPadOS: none; use the Settings screen ([`qt/README.md`](qt/README.md#phones-and-tablets))
 
 Use `--config FILE` to read a different file.
 
 | Setting | Board equivalent | Meaning |
 |---|---|---|
-| `id` | `MAST_DISPLAY_ID` | display id, `^[a-z0-9_]{1,15}$`; default: from the host name. It also names the data folder. An id set later on the Settings screen or by Rename in the editor is saved in that folder and used instead (the start-up line still shows this one) |
+| `id` | `MAST_DISPLAY_ID` | display id, `^[a-z0-9_]{1,15}$`; default: from the host name (phones and tablets: made up at the first start). It also names the data folder. An id set later on the Settings screen or by Rename in the editor is saved in that folder and used instead (the start-up line still shows this one) |
 | `server` (`host[:port]`, or `wss://host[:port]` with SSL on: [docs/tls.md](../docs/tls.md)), `token` | `MAST_SK_HOST/PORT/TLS`, `MAST_SK_TOKEN` | a fixed server and token; default: the Settings screen, then mDNS, then the device access request |
 | `rotation-offset` | `MAST_ROTATION_OFFSET` | for panels whose native orientation is portrait |
 | `touch-swap-xy`, `touch-invert-x`, `touch-invert-y` | the same | touchscreen mapping (`/dev/input`) |
 | `swipe-min-px`, `long-press-ms` | `MAST_TOUCH_SWIPE_MIN_PX`, `MAST_TOUCH_LONG_MS` | gestures |
-| `backend` | | `sdl`, `drm` or `fbdev` |
+| `backend` | | `qt` (Linux, Windows, macOS), `sdl` (Raspberry Pi desktop), `drm` or `fbdev`. In a Qt player `sdl` also means `qt` |
 | `size` | (HDMI mode) | panel size, default `1280x720`; DRM picks this mode and centres the layout if the screen cannot show it |
-| `output`, `output2` | | SDL display index (`0`, `1`) or DRM connector (`HDMI-A-1`); `fbdev`: `/dev/fbN` in dual mode |
+| `output`, `output2` | | display index (`0`, `1`; in a Qt player also its name) or DRM connector (`HDMI-A-1`); `fbdev`: `/dev/fbN` in dual mode |
 | `dual` | | `off`, `mirror` (the same picture on two outputs, one DisplaySK) or `independent` (one DisplaySK per output) |
 | `id2`, `input2` | | the second display of `dual = independent` (default id: `<id>_2`) |
 | `input`, `input-exclude` | | `/dev/input` devices to use: parts of a name or path, comma separated |
-| `fullscreen`, `turn-window`, `window-frame`, `hide-cursor` | | SDL window. With `turn-window = yes`, a portrait layout turns the window instead of the picture. F11 toggles full screen |
+| `fullscreen`, `turn-window`, `window-frame`, `hide-cursor` | | the window. With `turn-window = yes`, a portrait layout turns the window instead of the picture. F11 toggles full screen |
 | `network` | | `auto`, `networkmanager` or `system` (the Settings screen shows the OS's address, with no Wi-Fi list) |
 | `card`, `fbdev` | | DRM device (default: the first with a connected output), framebuffer device |
 | `data-dir` | NVS | the stored token, the server chosen on the screen, its TLS certificate's fingerprint and a pending access request, kept in `<data-dir>/<id>/nvs.json`; the splash screen image from the editor in `<data-dir>/<id>/splash.bin` (the board's `splash` partition) |
-| `verbose`, `test-stdin` | | debug log; scripted tests (see below) |
+| `verbose`, `test-stdin`, `test-file` | | debug log; scripted tests (see below) |
 
 ## Two HDMI outputs (Raspberry Pi 4/5, PCs)
 
-* `dual = mirror`: one DisplaySK, the same picture on both outputs. With DRM, each output gets its own buffer, and the picture is centred if the modes differ. With SDL, there is one window per monitor.
-* `dual = independent`: two DisplaySKs with their own ids, layouts, pages and Settings screens. The firmware UI keeps its state in statics, so the player runs a small supervisor that starts one player process per output and restarts either one if it stops. With DRM, the supervisor holds the card and leases each output (connector, CRTC and primary plane) to its own process, using DRM leases. With SDL, each process opens a full-screen window on its own monitor. Use `input` and `input2` to say which touchscreen and keyboard belong to which screen.
+* `dual = mirror`: one DisplaySK, the same picture on both outputs. With DRM, each output gets its own buffer, and the picture is centred if the modes differ. On a desktop, there is one window per monitor.
+* `dual = independent`: two DisplaySKs with their own ids, layouts, pages and Settings screens. The firmware UI keeps its state in statics, so the player runs a small supervisor that starts one player process per output and restarts either one if it stops. With DRM, the supervisor holds the card and leases each output (connector, CRTC and primary plane) to its own process, using DRM leases. On a desktop, each process opens a full-screen window on its own monitor. Use `input` and `input2` to say which touchscreen and keyboard belong to which screen.
 
 ## Tests
 
@@ -114,9 +123,10 @@ players/common/test/run.sh --docker      # host tests: nmcli parsing, Linux keys
 players/common/test/smoke.sh BIN OUT [host:port]   # headless run: page snapshot, F2 -> Settings, quit (CI runs it on every target)
 node players/common/test/tls.js BIN SIGNALK_SERVER OUT   # wss://, access request, changed certificate, refused token, with its own server
 players/common/test/instruments.sh BIN OUT host:port     # the drawn widgets and the autopilot (needs a test server and boat.js)
+players/qt/test/smoke-ios.sh, smoke-android.sh           # the smoke test in a simulator, an emulator or on a device
 ```
 
-`--test-stdin yes` drives a real build from a script on stdin:
+`--test-stdin yes` (or `--test-file FILE`) drives a real build from a script on stdin:
 
 * `tap X Y [MS]`, `press X Y`, `move X Y`, `release`: touch input at screen coordinates
 * `key CODE` (`hid_boot.h` codes, for example 258 = F2, 27 = Esc), `text STRING`: keyboard input
@@ -124,14 +134,23 @@ players/common/test/instruments.sh BIN OUT host:port     # the drawn widgets and
 * `snap FILE.ppm`: save a snapshot of the screen
 * `quit`
 
-`SDL_VIDEODRIVER=dummy` runs the SDL back-end without a screen.
+`QT_QPA_PLATFORM=offscreen` runs a Qt player without a screen, `SDL_VIDEODRIVER=dummy` the SDL back-end.
 
 CI builds every target on every push, in Debian bookworm for Linux (x86_64,
 arm64, and armhf cross-compiled and started under `qemu-arm`), on real Windows and
 macOS (arm64 and Intel) runners, and runs `smoke.sh` on each: on Linux x86_64
-against signalk-server 2.38.0 with the plugin, and there `tls.js` too.
+against signalk-server 2.38.0 with the plugin, and there `tls.js` too. The Android app runs its smoke
+test in an emulator, the iOS app in an iPhone and an iPad simulator.
 
-What was tested by hand (2026-12-20, unless another date is given) against signalk-server 2.38.2 (Docker, security
+The **Qt application** (2026-12-23, signalk-server 2.38.0, 0 warnings in our sources):
+
+* **macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64 (Docker)**, headless: `smoke.sh` with a server, `tls.js`, `instruments.sh`. Linux arm64 also as a full-screen X11 window under Xvfb, `mdns.py`, and the Wi-Fi flow with the fake `nmcli`.
+* **Windows** (cross-built, under Wine 8), headless: `smoke.sh` over `ws://` and `wss://`, `instruments.sh`.
+* **Android** (emulator, Android 15 arm64): `smoke-android.sh`; then taps, swipes, Settings by a tap on the title, Back, rotation, background and return, on the emulator's screen. Two faults found there and fixed: a very quick tap was lost, and parts of older pages stayed on the screen.
+* **iPhone 16 Pro and iPad Pro 11" simulators** (iOS 18.4): `smoke-ios.sh`, and their screens looked at. The simulator runs came before the quick-tap fix, which is in the code all the Qt players share.
+* **Raspberry Pi builds** (still C and SDL/DRM, rebuilt after the shared code was split): `smoke.sh` over `wss://` and `instruments.sh` on the Pi 4/5 build in Docker; the Lite builds only compiled (arm64 also `--help`).
+
+The **earlier desktop players**, SDL instead of Qt, same firmware sources, tested by hand (2026-12-20, unless another date is given) against signalk-server 2.38.2 (Docker, security
 off, sample NMEA data, this repository's plugin):
 
 * **macOS arm64**: announce, layout (4 pages, 19 widgets, 16 paths), live values, swipe, tap on the title → Settings, F2 → Settings, arrows → focus frame (it starts on Server, as there is no Wi-Fi list), Esc, → = next page. `turn-window` shows a portrait window. The Settings screen shows the OS network with no Wi-Fi list.
@@ -147,6 +166,8 @@ off, sample NMEA data, this repository's plugin):
 
 Not tested (Docker has no vkms, framebuffer or uinput):
 
+* the Qt players by hand in a real window on macOS, Windows or a Linux desktop (Wayland included), and on two monitors
+* a real iPhone, iPad or Android device; on iOS: touch, rotation, background and return, iOS 26 or later; on both: mDNS, TLS
 * the DRM, fbdev and `/dev/input` back-ends on a real Raspberry Pi
 * DRM leases for two independent HDMI outputs
 * a touchscreen on a real Raspberry Pi
