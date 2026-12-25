@@ -237,6 +237,18 @@ downloadable artefacts. A green run on a commit is the reference reproduction of
 commit. On a tag `v*`, the release job publishes the plugin, the remote, the firmware and
 the player packages as a GitHub release.
 
+**The macOS, iOS and iPadOS jobs on our own Mac.** GitHub is often short of Macs and cancels a job that
+waits 15 minutes. If the repository variable `MAC_RUNNER` (Settings → Secrets and variables → Actions →
+Variables) holds the label of a [self-hosted runner](https://docs.github.com/actions/hosting-your-own-runners),
+these jobs run there on pushes to `main`, tags and manual runs. Delete the variable to go back to GitHub's
+Macs. Pull requests always use GitHub's Macs. That is not a protection by itself, because a pull request can
+change the workflow: the repository is public, so keep Settings → Actions → General → *Approval for running
+fork pull request workflows* on **Require approval for all external contributors**, and read a pull request,
+its workflow files included, before approving its run. The Mac needs Apple silicon with Rosetta, Xcode with
+an iOS 18 simulator runtime, CMake, Ninja, Python 3 and Qt 6.8.3 for macOS and iOS in `~/Qt`. It runs one job
+at a time and must be awake and online: a job waits for it. The iOS smoke test makes its own simulators and
+deletes them (`players/qt/test/smoke-ios-temp.sh`).
+
 ### 3.8 Players
 
 ```sh

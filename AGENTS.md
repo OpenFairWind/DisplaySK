@@ -26,7 +26,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `players/` | DisplaySK players for Raspberry Pi (64- and 32-bit), Linux, Windows, macOS, Android, iOS and iPadOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); one Qt C++ application (`players/qt/`) for all but the Raspberry Pi, which has DRM/KMS, fbdev and SDL back ends (`players/README.md`, design in `docs/players.md`) |
 | `host-test/` | Host C tests and the LVGL simulator (`sim/`) |
 | `docs/` | Architecture, data flow, examples, reproducibility, JSON Schemas, generated figures |
-| `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases |
+| `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases. The Mac and iOS jobs run on our own Mac when the variable `MAC_RUNNER` is set (docs/reproducibility.md §3.7) |
 
 ## Commands
 

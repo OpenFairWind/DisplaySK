@@ -140,7 +140,8 @@ CI builds every target on every push, in Debian bookworm for Linux (x86_64,
 arm64, and armhf cross-compiled and started under `qemu-arm`), on real Windows and
 macOS (arm64 and Intel) runners, and runs `smoke.sh` on each: on Linux x86_64
 against signalk-server 2.38.0 with the plugin, and there `tls.js` too. The Android app runs its smoke
-test in an emulator, the iOS app in an iPhone and an iPad simulator.
+test in an emulator, the iOS app in an iPhone and an iPad simulator. The Mac and iOS jobs can run on our own
+Mac ([docs/reproducibility.md §3.7](../docs/reproducibility.md#37-everything-at-once)); the Intel build is then tested under Rosetta.
 
 The **Qt application** (2026-12-23, signalk-server 2.38.0, 0 warnings in our sources):
 
