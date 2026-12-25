@@ -38,7 +38,7 @@ start() {
   START=$((START + 1)); i=0; SHOT=0
   $ADB shell am force-stop $ID
   $ADB logcat -c
-  $ADB shell "am start -W -n $ID/org.qtproject.qt.android.bindings.QtActivity -e applicationArguments '--server $SERVER --test-file $D/script'"
+  $ADB shell "am start -W -n $ID/$ID.PlayerActivity -e applicationArguments '--server $SERVER --test-file $D/script'"
 }
 start
 until log | grep -q 'qt: stopping'; do
