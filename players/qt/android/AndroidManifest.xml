@@ -22,9 +22,11 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Player">
+        <!-- configChanges: every public one. For any other Android recreates the window, and Qt 6.8 then starts
+             the app again or, in its first second, leaves it with an empty window. -->
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
-            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|colorMode|touchscreen|fontWeightAdjustment|grammaticalGender"
             android:launchMode="singleTop"
             android:screenOrientation="unspecified"
             android:exported="true">
