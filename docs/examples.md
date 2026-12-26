@@ -122,6 +122,14 @@ corrections and the tacks are dim until it is engaged ([how it works](../MDL.md#
 *The same page on a player, engaged in Auto. The pretend autopilot refused a tack, and the
 display says why.*
 
+<p>
+<img src="players/player-iphone-autopilot.png" width="400" alt="The Autopilot page on an iPhone">
+<img src="players/player-ipad-instruments.png" width="270" alt="The Wind page on an iPad">
+</p>
+
+*The same layout on an iPhone and an iPad (simulators), used as displays. More in
+[players.md](players.md#4-phones-and-tablets).*
+
 ## 3. Building a page in the editor
 
 The **DisplaySK Editor** (Signal K → Webapps) reads and writes the same MDL. The
@@ -343,7 +351,7 @@ curl -X PUT -H 'Content-Type: application/json' -d '{"value":"wind"}' \
 If one screen's player stops, the supervisor starts it again after 2 s while the other
 keeps running. The same layout on a Mac or a PC needs no configuration at all:
 `displaysk-player --server signalk.local:3000 --id saloon` opens a window that shows the
-display in [players.md](players.md#players-displaysk-on-computers).
+display in [players.md](players.md).
 
 ## 8. A real boat's data, made with From Signal K
 
@@ -371,7 +379,7 @@ page batteries2 "House battery"
 
 ![A real boat's layout, 16 pages](display-boat.png)
 
-*Figure 14. The 16 pages in the day palette, with demo values: Navigation, Wind, Depth,
+*Figure 17. The 16 pages in the day palette, with demo values: Navigation, Wind, Depth,
 Under keel, Steering, two Course pages, a page per battery, Solar, Tanks, Engine & charging,
 Outside, Cabin and Tide. The display shows a value with no unit of its own (seconds,
 pascals, hertz, watts) as a plain number, so its label names the unit. In the narrowest

@@ -25,7 +25,8 @@ different team can build it from the description and obtain consistent behaviour
 | Schema conformance check | `docs/schemas/validate.py` | Python + Node |
 | Display figures | `docs/display-*.png`, `docs/pages/`, `docs/settings/`, `docs/splash/` | `host-test/sim/figures.sh` |
 | Web-app screenshots | `docs/screenshots/` | the e2e tests (see §3.5) |
-| Player screenshots | `docs/players/` | `players/common/test/screenshots.sh` (see §3.8) |
+| Player screenshots | `docs/players/` | `players/common/test/screenshots.sh`; phones and tablets: `players/qt/test/screenshots-mobile.sh` (see §3.8) |
+| Plugin configuration schema | `docs/schemas/plugin-config.schema.json` | written from `index.js`; checks `signalk-plugin/examples/plugin-config.json` |
 | Player config schema | `docs/schemas/player-config.schema.json` | written from `player_config.c` |
 | KIP / SKip import schema | `docs/schemas/kip-import.schema.json` | written from the KIP (`mxtommy/Kip` `2a9f586`) and SKip (`halos-org/skip` `df5a4f3`, 1.6.1) sources; checks `signalk-plugin/examples/kip-config.json` |
 | Continuous integration | `.github/workflows/ci.yml` | GitHub Actions |
@@ -137,7 +138,10 @@ Compiles the example layouts and validates them, together with
 player config file shipped in `players/` against `player-config.schema.json`, the sample
 KIP configuration (`signalk-plugin/examples/kip-config.json`) against
 `kip-import.schema.json`, and the layouts `MDL.importKip` makes of it (free and grid)
-against the layout schema.
+against the layout schema. The sample plugin configuration
+(`signalk-plugin/examples/plugin-config.json`) is validated against `plugin-config.schema.json`, its
+layouts are compiled and validated, and that schema's names, patterns and limits are
+compared with the plugin's own form (`plugin.schema` in `index.js`).
 
 ### 3.4 Display figures
 
@@ -302,10 +306,33 @@ docker run --rm -v "$PWD:/src" displaysk-build:arm64 sh -c "apt-get update -q &&
 
 | Script mode | Output in `docs/players/` |
 |---|---|
-| (the `screen.png` of `smoke-ios.sh` and `smoke-android.sh`, made smaller) | `player-ios.png`, `player-ipados.png`, `player-android.png` |
 | `desktop` | `player-page1.png`, `player-page2.png`, `player-page3.png` (a swipe, then →), `player-settings-system.png` |
 | `instruments` | `player-instruments.png`, `player-instruments-power.png`, `player-autopilot.png` (needs `boat.js`, below) |
 | `nm` | `player-settings-wifi.png`, `player-wifi-wrong.png`, `player-wifi-joined.png` |
+
+**Phones and tablets.** The pictures are copies of a simulator's or emulator's own screen, made while a script in
+the app changes the pages:
+
+```sh
+M=players/qt/test/screenshots-mobile.sh
+sh $M ios players/ios/build/simulator/DisplaySK.app SIMULATOR_UDID iphone docs/players 127.0.0.1:3300
+sh $M android players/android/build/displaysk-player-arm64-v8a-debug.apk emulator-5554 android docs/players 10.0.2.2:3300
+# the drawn widgets, in landscape: boat.js for the display id <name>_i, and "instruments" at the end
+(cd signalk-plugin/test-e2e && WS_MODULE=/tmp/sk/node_modules/ws SK_PORT=3300 node boat.js iphone_i) &
+sh $M ios players/ios/build/simulator/DisplaySK.app SIMULATOR_UDID iphone docs/players 127.0.0.1:3300 instruments
+```
+
+| Name | Device used | Files |
+|---|---|---|
+| `iphone` | iPhone 16 Pro simulator, iOS 18.4 | `player-iphone-{sail,wind,nav,boat,settings}.png`, and `-{instruments,power,autopilot}.png` |
+| `ipad` | iPad Pro 11" (M4) simulator, iPadOS 18.4 | `player-ipad-…`, the same eight |
+| `android` | Pixel 9a emulator, Android 15 | `player-android-…`, the same eight |
+| `tablet` | Pixel Tablet emulator, Android 15 | `player-tablet-…`, the same eight |
+
+* The simulator must run iOS 18: Qt 6.8 has no libraries for newer ones on Apple silicon.
+* Turn an iOS simulator to landscape by hand before `instruments` (Device → Rotate Left): `simctl` cannot. The script
+  turns the Android emulators.
+* Use devices made for this (`xcrun simctl create`, `avdmanager create avd`): the app and its data are removed first.
 
 The values on the pages come from live sample data, so they differ between runs.
 
@@ -363,6 +390,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | A real Wi-Fi drop at the access point while Wi-Fi is the only link | — | **not verified** |
 | Splash screen: built-in logo, closed by the first Signal K value or the 15 s timeout; a PNG and a BMP downloaded from the plugin with the device token (security on) and shown at the next start; back to the logo | Waveshare kit, plugin from this branch in a signalk-server 2.31.1 in Docker, serial logs, 2026-12-20; simulator scenario 15; `test_splash.c`; e2e (§3.5) | **verified on one kit** (the image on the panel was not looked at, only logged) |
 | The Qt application (`players/qt`): macOS, Linux, Windows, Android, iOS, iPadOS | 2026-12-23, signalk-server 2.38.0: `smoke.sh` and `instruments.sh` headless on macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64 (Docker), Windows (Wine); `tls.js` on all but Windows; Android emulator with touch; iPhone and iPad simulators; smoke test of each in CI | verified headless and in emulators; real windows, phones and tablets **not verified** |
+| The Qt application on phones and tablets: pages, Settings, drawn widgets in landscape | 2026-12-26, signalk-server 2.38.0, security off: `screenshots-mobile.sh` in iPhone 16 Pro and iPad Pro 11" simulators (iOS 18.4) and Pixel 9a and Pixel Tablet emulators (Android 15), layouts received, every picture looked at | verified in simulators, pages changed by scripted keys; real devices **not verified** |
 | The players before Qt, and the Raspberry Pi ones: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm`; every target rebuilt and rerun by hand on 2026-12-23 | verified, headless |
 | Player on a Raspberry Pi 3 B+ (Raspberry Pi OS trixie desktop, SDL, 800×480 DSI display) | by hand, 2026-12-23, 0.5.0 and 0.5.1, signalk-server 2.31.1 with security on | verified: access approved, layout and live values, Settings shown with the Wi-Fi list, start after a reboot (0.5.0). Then SDL on the console, no desktop (`SDL_VIDEODRIVER=kmsdrm`): start at boot, live values, and touch with the fix made after 0.5.1 |
 | Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, joining Wi-Fi through NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |

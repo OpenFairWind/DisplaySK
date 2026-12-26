@@ -22,6 +22,23 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
+## What's new since v0.5.1
+
+On `main`, not in a release yet:
+
+* **DisplaySK on phones and tablets**: an app for Android and one for iPhone and iPad. See [Players](#players-displaysk-on-a-computer-a-phone-or-a-tablet-players).
+* The players for macOS, Windows, Linux, Android, iOS and iPadOS are now one Qt application ([players/qt](players/qt/README.md)). The Raspberry Pi players are as before.
+* **Fixed**: touch on a Raspberry Pi with SDL on the console, without a desktop.
+* Tested headless on computers, and in Android emulators and iPhone and iPad simulators. Not yet on a real phone or tablet, nor by hand in a window.
+
+<p>
+<img src="docs/players/player-iphone-sail.png" width="130" alt="The Sail page on an iPhone">
+<img src="docs/players/player-android-wind.png" width="126" alt="The Wind page on an Android phone">
+<img src="docs/players/player-ipad-instruments.png" width="390" alt="The Wind page with drawn widgets on an iPad">
+</p>
+
+*DisplaySK in an iPhone simulator, an Android emulator and an iPad simulator.*
+
 ## What's new in v0.5.1
 
 [Download v0.5.1](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.5.1): plugin, remote, firmware for the three board profiles, and ready-built players.
@@ -49,55 +66,7 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 ![The drawn widgets](docs/display-instruments.png)
 
-## What's new in v0.4.4
-
-[Download v0.4.4](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.4): plugin, remote, firmware for the three board profiles, and ready-built players.
-
-* **Splash screen**: a display shows the DisplaySK logo at start, until its first Signal K value arrives or for at most 15 s. Choose another image (PNG, BMP or GIF, animated too), the timeout and the background colour in the editor's Displays tab. See [Splash screen](#splash-screen). The firmware has a new `splash` flash partition: the first update from v0.4.x needs a full `idf.py flash` (the saved Wi-Fi, server, token and display id are kept).
-* **Import from KIP or SKip** in the editor: **⇪ KIP / SKip** turns the dashboards of [KIP](https://github.com/mxtommy/Kip) or [SKip](https://github.com/halos-org/skip) into DisplaySK pages, one per dashboard, keeping each widget's place, path, unit, scale and colour. It reads a file they downloaded, or a configuration they saved on the Signal K server. See [the editor](#1-signal-k-plugin-and-visual-editor-signalk-plugin) and [the examples](docs/examples.md#importing-dashboards-from-kip-or-skip).
-* **Full-circle dials** (`sweep=360`) with numbers on no longer print the last number over the first (360 over 0, 180 over −180) on the display and the players: the first one is shown, as in the editor. Tested in the host simulator; not yet on a board.
-* Versions: the firmware, the players and the editor plugin (`displaysk-editor`) are 0.4.4; the remote is still 0.2.0.
-* The splash screen was tested on the Waveshare kit (built-in logo, a PNG and a BMP from the editor, the timeout), with the players on macOS, Linux and Windows; not yet on the Olimex boards, nor a GIF on a board. The KIP / SKip import was tested with unit tests and end-to-end against signalk-server 2.38.0 with a sample KIP configuration; not yet with real KIP or SKip configurations from a boat, nor against a server with security on.
-
-## What's new in v0.4.3
-
-[Download v0.4.3](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.3): plugin, remote, firmware for the three board profiles, and ready-built players.
-
-* **From Signal K, tuned on a real boat's data** (166 paths: batteries, solar, chargers, tanks, cabin sensors, course and under-keel data):
-  * A page for each battery, solar panel, charger, engine or cabin ("House battery": SOC, volts, amps, temperature, time left), and new groups for Course, Under keel, Tide and Outside.
-  * The groups ticked at first are the ones that fit on the display (16 pages), most useful first, so nothing is left out unless you tick more.
-  * Clearer labels: no internal names ("capacity", "calcValues"), long words shortened only as needed (BOW THR VOLTS, FRIDGE TEMP), tanks as FUEL 1, FUEL 2, and the unit after values the display shows as plain numbers (BARO Pa, TTG s).
-  * Left out: sensor housekeeping (a sensor's battery and link quality), the host computer's statistics, energy counters and charger inputs. Paths the server has no units for get them from their name.
-* Only the editor plugin changed (`displaysk-editor` 0.4.3). The firmware and the players are the same as in v0.4.1 and still report 0.4.1; the remote is still 0.2.0.
-
-## What's new in v0.4.2
-
-[Download v0.4.2](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.2): plugin, remote, firmware for the three board profiles, and ready-built players.
-
-* **Generate from Signal K** in the editor: **⚡ From Signal K** reads the values your server has and builds the pages and widgets for you, one page per group (Navigation, Wind, Depth, Performance, Steering, Environment, Engine, Electrical, Tanks), with units, decimals and labels chosen from each path and its Signal K units. Make a new layout from them or add the pages to the current one, then edit them as usual. See [the editor](#1-signal-k-plugin-and-visual-editor-signalk-plugin).
-* Only the editor plugin changed (`displaysk-editor` 0.4.2). The firmware and the players are the same as in v0.4.1 and still report 0.4.1; the remote is still 0.2.0.
-* Tested with unit tests and end-to-end against signalk-server 2.38.0 with sample data; not yet with a real boat's data.
-
-## What's new in v0.4.1
-
-[Download v0.4.1](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.1): plugin, remote, firmware for the three board profiles, and ready-built players.
-
-* **Display id without a rebuild**: set it at the panel (Settings → **Display id**), or rename a connected display from the editor's Displays tab (**Rename**). The display keeps the new id after a restart; **Firmware's** goes back to the built-in one. See [Renaming a display](#renaming-a-display). Displays on older firmware can still be renamed only by rebuilding them.
-* **Firmware version** and board under the Settings title.
-* Every player has the same features as the firmware: they all report 0.4.1.
-* Tested on the Waveshare kit (set at the panel, kept after a restart, Rename from the editor, Firmware's) and on the macOS (arm64, Intel), Windows, Linux x86_64 and Raspberry Pi players. The Raspberry Pi Lite players were only checked to read a saved id at start.
-
-## What's new in v0.4.0
-
-[Download v0.4.0](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.4.0): plugin, remote, firmware for the three board profiles, and ready-built players.
-
-* **Players**: DisplaySK on a **Raspberry Pi** (Zero 2 W and 3 on Raspberry Pi OS Lite, 64- or 32-bit; 4 and 5 with one or two HDMI outputs), a **Linux PC**, **Windows** or a **Mac**. They run the firmware's own UI and Settings screen, so the plugin and the remote treat each one as one more display. See [Players](#players-displaysk-on-a-raspberry-pi-a-pc-or-a-mac-players) and [docs/players.md](docs/players.md).
-* **Olimex ESP32-P4-PC + ESP32-C6** (`olimex_p4_pc_c6`): Wi-Fi through a C6 on the UEXT connector, alongside Ethernet.
-* **Ethernet ↔ Wi-Fi failover**: Signal K moves to Wi-Fi when the cable is pulled and back to Ethernet when it returns. Wi-Fi starts again by itself when the C6 restarts.
-* **USB keyboard and mouse**: run the whole display, Settings included, from a keyboard alone.
-* **Settings screen**: opens with a tap on the page title. You can set the Signal K server there (for servers in Docker Desktop, or networks with several servers), and turn Settings itself to portrait or landscape.
-* **Renamed** to DisplaySK Editor (`displaysk-editor`) and DisplaySK Remote (`displaysk-remote`).
-* Tested on the Waveshare kit and on the Olimex board with a C6 (see [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status)). The desktop player has run on one real Raspberry Pi (3 B+, DSI touch display); its touch has not been checked.
+Older releases, v0.4.0 to v0.4.4: [CHANGELOG.md](CHANGELOG.md).
 
 ## Screens
 
@@ -121,6 +90,15 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 
 *Day and night palettes. In the night palette everything is red on black, to keep night vision.*
 
+**Settings**: network, Signal K server and display id are set on the display itself, by touch or keyboard ([docs/settings.md](docs/settings.md)).
+
+<p>
+<img src="docs/settings/settings.png" width="190" alt="Settings: status and Wi-Fi networks">
+<img src="docs/settings/settings_join.png" width="190" alt="Joining a Wi-Fi network">
+<img src="docs/settings/settings_server.png" width="190" alt="Typing the Signal K server">
+<img src="docs/settings/settings_display_id.png" width="190" alt="Typing the display id">
+</p>
+
 ## Documentation
 
 | | |
@@ -128,10 +106,13 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 | [docs/architecture.md](docs/architecture.md) | How the system is built: components, deployment, firmware tasks, design decisions |
 | [docs/data-flow.md](docs/data-flow.md) | Every Signal K path and message, with sequence diagrams |
 | [docs/players.md](docs/players.md) | The display on a Raspberry Pi, a PC, a Mac, a phone or a tablet: design, two outputs, configuration, packaging |
+| [docs/settings.md](docs/settings.md) | The Settings screen, view by view: Wi-Fi, server, display id, access, keyboard use |
+| [docs/tls.md](docs/tls.md) | `wss://` and `https://` to the Signal K server |
 | [docs/examples.md](docs/examples.md) | Worked examples: MDL source next to the rendered screens, commands, scenes, curl |
 | [docs/reproducibility.md](docs/reproducibility.md) | How to reproduce every test, figure and screenshot, and what is verified |
 | [MDL.md](MDL.md) | The layout language |
-| [docs/schemas/](docs/schemas/) | JSON Schemas of the layout document, the `displays.*` values and the player configuration |
+| [docs/schemas/](docs/schemas/) | JSON Schemas of the layout document, the `displays.*` values, the plugin's and the players' configuration, and the KIP / SKip import ([list](docs/README.md#schemas)) |
+| [CHANGELOG.md](CHANGELOG.md) | Older releases |
 
 ## 1. Signal K plugin and visual editor (`signalk-plugin/`)
 
@@ -259,7 +240,7 @@ The editor has three tabs.
 
 **MDL source** shows the same layout as text ([MDL.md](MDL.md)). Edit it there and press Apply. Comments are not kept when the visual editor rewrites the text.
 
-**Save** checks every layout, stores the configuration and restarts the plugin. Every display then gets its layout within a second.
+**Save** checks every layout, stores the configuration and restarts the plugin. Every display then gets its layout within a second. What is stored: [schema](docs/schemas/plugin-config.schema.json), [example](signalk-plugin/examples/plugin-config.json).
 
 ### Remote control and scenes (`signalk-remote/`)
 
@@ -437,7 +418,7 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 * **Olimex ESP32-P4-PC USB**: its FE1.1s hub runs at high speed and ESP-IDF 5.5 has no transaction translator, so full- and low-speed devices behind it (touch controllers, keyboards, mice) are refused. The firmware runs the USB host at full speed on this board ("Touch: USB host at full speed", on by default for the Olimex boards). `CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100` (the default 30 ms was too short for the receiver above).
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
 * **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`), or later on the display (Settings → Display id) or from the editor (Rename). Give each display on the boat its own id.
-* **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*); **Display id** sets the display id (see *Renaming a display*). Under the title, the firmware version and the board. **Landscape / Portrait** turns the Settings screen only, for a display whose pages are the other way round; the pages keep their own orientation, and the next opening starts in it again. The screen closes after 2 minutes without a touch or a key. Screenshots: `docs/settings/`.
+* **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*); **Display id** sets the display id (see *Renaming a display*). Under the title, the firmware version and the board. **Landscape / Portrait** turns the Settings screen only, for a display whose pages are the other way round; the pages keep their own orientation, and the next opening starts in it again. The screen closes after 2 minutes without a touch or a key. Every view, with pictures: [docs/settings.md](docs/settings.md).
 * **Signal K**: one WebSocket handles everything. The display announces itself (`displays.announce`), values come in as deltas, and events and page changes go out as PUTs.
   * **Security on**: the display asks for access itself (a Signal K device access request) and shows "APPROVE THIS DISPLAY IN SIGNAL K ADMIN". In the admin, go to **Security → Access Requests** and approve "Mast display …" with **Read/Write**. The display keeps the token in NVS. If the token is later removed or expires, it asks again. If access is denied or read-only, Settings offers **Request Signal K access again**.
   * A token set in menuconfig (`MAST_SK_TOKEN`) is used instead, and then the display never asks.
@@ -505,8 +486,20 @@ cd players/macos-arm64 && ./build.sh
 <p>
 <img src="docs/players/player-page1.png" width="200" alt="A player showing the Sail page">
 <img src="docs/players/player-settings-wifi.png" width="200" alt="Wi-Fi on the Settings screen of a Raspberry Pi player">
-<img src="docs/players/player-ipados.png" width="250" alt="The Sail page on an iPad">
 </p>
+
+*A computer (macOS), and the Settings screen of a Raspberry Pi player.*
+
+| iPhone | Android phone | iPad | Android tablet |
+|---|---|---|---|
+| <img src="docs/players/player-iphone-nav.png" width="150" alt="The Nav page on an iPhone"> | <img src="docs/players/player-android-boat.png" width="146" alt="The Boat page on an Android phone"> | <img src="docs/players/player-ipad-wind.png" width="200" alt="The Wind page on an iPad"> | <img src="docs/players/player-tablet-sail.png" width="182" alt="The Sail page on an Android tablet"> |
+
+<p>
+<img src="docs/players/player-iphone-autopilot.png" width="400" alt="The autopilot controls on an iPhone">
+<img src="docs/players/player-tablet-power.png" width="295" alt="Batteries and tanks on an Android tablet">
+</p>
+
+*Simulators and emulators with test data. All the pages on every device: [docs/players.md](docs/players.md#4-phones-and-tablets).*
 
 See [players/README.md](players/README.md) for the settings, the dual-output set-ups and what has been tested, and
 [docs/players.md](docs/players.md) for how the players are built.

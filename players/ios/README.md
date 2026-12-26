@@ -3,10 +3,33 @@
 One app for both, iOS or iPadOS 16 or later. It is the Qt application every desktop, phone and tablet shares
 ([`players/qt`](../qt/README.md), which also says what differs on a phone).
 
+**iPhone**
+
 <p>
-<img src="../../docs/players/player-ios.png" width="180" alt="The Sail page on an iPhone">
-<img src="../../docs/players/player-ipados.png" width="270" alt="The Sail page on an iPad">
+<img src="../../docs/players/player-iphone-sail.png" width="150" alt="The Sail page on an iPhone">
+<img src="../../docs/players/player-iphone-wind.png" width="150" alt="The Wind page on an iPhone">
+<img src="../../docs/players/player-iphone-boat.png" width="150" alt="The Boat page on an iPhone">
+<img src="../../docs/players/player-iphone-settings.png" width="150" alt="Settings on an iPhone">
 </p>
+<p>
+<img src="../../docs/players/player-iphone-instruments.png" width="330" alt="The drawn widgets on an iPhone">
+<img src="../../docs/players/player-iphone-autopilot.png" width="330" alt="The autopilot controls on an iPhone">
+</p>
+
+**iPad**
+
+<p>
+<img src="../../docs/players/player-ipad-sail.png" width="165" alt="The Sail page on an iPad">
+<img src="../../docs/players/player-ipad-wind.png" width="165" alt="The Wind page on an iPad">
+<img src="../../docs/players/player-ipad-boat.png" width="165" alt="The Boat page on an iPad">
+<img src="../../docs/players/player-ipad-settings.png" width="165" alt="Settings on an iPad">
+</p>
+<p>
+<img src="../../docs/players/player-ipad-instruments.png" width="330" alt="The drawn widgets on an iPad">
+<img src="../../docs/players/player-ipad-autopilot.png" width="330" alt="The autopilot controls on an iPad">
+</p>
+
+*iPhone 16 Pro and iPad Pro 11" simulators, test data.*
 
 ## Install
 
@@ -37,5 +60,5 @@ Qt 6.8 has Intel libraries only for the simulator. On a Mac with Apple silicon t
 simulator: iOS 26 simulators refuse the app. Real devices are not affected.
 
 Tested in simulators only (iPhone 16 Pro and iPad Pro 11", iOS 18.4; 2026-12-23): start, own display id, layout and live
-values, Settings by a scripted key. The device build compiles. Not yet: a real iPhone or iPad, a finger on the screen, rotation,
-background and return, mDNS, TLS, and iOS 26 or later.
+values, Settings by a scripted key. On 2026-12-26 also the pages above, by scripted keys, with the simulators turned to landscape before the start. The device build compiles. Not yet: a real iPhone or iPad, a finger on the screen, rotation
+while it runs, background and return, mDNS, TLS, and iOS 26 or later.

@@ -2,6 +2,15 @@
 
 Remote control for the displays served by the **DisplaySK Editor** plugin (`displaysk-editor`). It is made for a phone in the cockpit.
 
+<p>
+  <img src="../docs/screenshots/remote-displays.png" width="200" alt="Displays and their pages">
+  <img src="../docs/screenshots/remote-scene-applied.png" width="200" alt="A scene applied">
+  <img src="../docs/screenshots/remote-edit-scene.png" width="200" alt="Creating a scene">
+  <img src="../docs/screenshots/remote-night.png" width="200" alt="Night palette">
+</p>
+
+*Displays and their pages, the Anchoring scene applied, creating a scene, and the night palette.*
+
 * **Displays**: every display, whether it's online, portrait or landscape, all its pages and the page it shows now. Tap a page, or use ◀ ▶, to change it.
 * **Scenes**: named sets of display/page choices, for example Anchoring, Navigation, Sailing, Starting, Windward or Running. One tap switches every display in the scene.
   * A scene is highlighted while all its displays still show its pages. It gets a dashed outline once someone changes one of them by hand.

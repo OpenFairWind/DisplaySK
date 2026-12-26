@@ -25,6 +25,16 @@ attached to each [release](https://github.com/OpenFairWind/DisplaySK/releases).
 <img src="../docs/players/player-settings-wifi.png" width="180" alt="Settings, Wi-Fi through NetworkManager">
 </p>
 
+<p>
+<img src="../docs/players/player-iphone-wind.png" width="130" alt="The Wind page on an iPhone">
+<img src="../docs/players/player-android-sail.png" width="126" alt="The Sail page on an Android phone">
+<img src="../docs/players/player-ipad-nav.png" width="195" alt="The Nav page on an iPad">
+<img src="../docs/players/player-tablet-instruments.png" width="400" alt="The drawn widgets on an Android tablet">
+</p>
+
+*Top: computers and a Raspberry Pi. Bottom: an iPhone, an Android phone, an iPad and an Android tablet, in simulators
+and emulators ([all their pages](../docs/players.md#4-phones-and-tablets)).*
+
 | Folder | Hardware / OS | Screen | Input | Wi-Fi on the Settings screen |
 |---|---|---|---|---|
 | [`raspberry-pi-lite/`](raspberry-pi-lite/) | Pi Zero 2 W, Pi 3; Raspberry Pi OS Lite 64-bit or 32-bit, no window manager | HDMI through DRM/KMS (framebuffer as a fallback) | USB/HDMI touchscreens, mice, keyboards (`/dev/input`) | yes, through NetworkManager: scan, join, forget, as on the board |
@@ -60,7 +70,8 @@ players/common/
               (32-bit Raspberry Pi OS) and Fedora's MinGW-w64 Qt for Windows
   test/       test_player.c (host tests), fake-nmcli (NetworkManager stand-in), run.sh,
               smoke.sh (headless run of a build), tls.js (wss:// with its own server),
-              mdns.py (which server is chosen; in a container), screenshots.sh (docs/players/)
+              mdns.py (which server is chosen; in a container), screenshots.sh (docs/players/;
+              phones and tablets: ../qt/test/screenshots-mobile.sh)
   package.sh  release packages (tar.gz for Linux, zip for Windows and macOS, apk, ipa)
 ```
 
@@ -124,6 +135,7 @@ players/common/test/smoke.sh BIN OUT [host:port]   # headless run: page snapshot
 node players/common/test/tls.js BIN SIGNALK_SERVER OUT   # wss://, access request, changed certificate, refused token, with its own server
 players/common/test/instruments.sh BIN OUT host:port     # the drawn widgets and the autopilot (needs a test server and boat.js)
 players/qt/test/smoke-ios.sh, smoke-android.sh           # the smoke test in a simulator, an emulator or on a device
+players/qt/test/screenshots-mobile.sh                    # the phones' and tablets' pictures in docs/players/
 ```
 
 `--test-stdin yes` (or `--test-file FILE`) drives a real build from a script on stdin:
@@ -149,6 +161,7 @@ The **Qt application** (2026-12-23, signalk-server 2.38.0, 0 warnings in our sou
 * **Windows** (cross-built, under Wine 8), headless: `smoke.sh` over `ws://` and `wss://`, `instruments.sh`.
 * **Android** (emulator, Android 15 arm64): `smoke-android.sh`; then taps, swipes, Settings by a tap on the title, Back, rotation, background and return, on the emulator's screen. Two faults found there and fixed: a very quick tap was lost, and parts of older pages stayed on the screen.
 * **iPhone 16 Pro and iPad Pro 11" simulators** (iOS 18.4): `smoke-ios.sh`, and their screens looked at. The simulator runs came before the quick-tap fix, which is in the code all the Qt players share.
+* **Phones and tablets again** (2026-12-26): iPhone 16 Pro and iPad Pro 11" simulators (iOS 18.4), Pixel 9a and Pixel Tablet emulators (Android 15). The default layout's four pages, Settings, and the drawn widgets in landscape, changed by scripted keys; the pictures in the documentation come from these runs.
 * **Raspberry Pi builds** (still C and SDL/DRM, rebuilt after the shared code was split): `smoke.sh` over `wss://` and `instruments.sh` on the Pi 4/5 build in Docker; the Lite builds only compiled (arm64 also `--help`).
 
 The **earlier desktop players**, SDL instead of Qt, same firmware sources, tested by hand (2026-12-20, unless another date is given) against signalk-server 2.38.2 (Docker, security

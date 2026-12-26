@@ -163,7 +163,7 @@ sequenceDiagram
   M->>U: ui_create() — screens from the built-in layout, then the splash screen on top
   M->>T: touch_create_indev() — LVGL pointer
   M->>N: net_start() — Ethernet and/or Wi-Fi in the background
-  M->>S: sk_client_start() — server set on screen, menuconfig host or mDNS; WebSocket
+  M->>S: sk_client_start() — server set on screen, menuconfig host or mDNS, then WebSocket
   M->>T: touch_start() — USB host, HID driver
   Note over U: The display is usable (built-in page, "NO SIGNAL K")<br/>before any network exists. The splash screen<br/>(image from the splash partition) covers it until<br/>the first Signal K value, the timeout, a tap or a key
 ```
@@ -289,6 +289,36 @@ browser inside the editor, and in the build of the host simulator. Validation, t
 error messages and unit formatting are therefore identical in all three places. The
 firmware re-implements only the formatting, and the contract tests keep the two
 implementations equal (`test.js` and `test_layout.c`).
+
+What the plugin stores (layouts as MDL, displays, scenes, splash settings) is described by
+[`plugin-config.schema.json`](schemas/plugin-config.schema.json):
+
+```mermaid
+erDiagram
+  CONFIG ||--|{ LAYOUT : "library"
+  CONFIG ||--o{ DISPLAY : "known displays"
+  CONFIG ||--o{ SCENE : "named scenes"
+  LAYOUT ||--|{ PAGE : "MDL compiles to"
+  DISPLAY }o--|| LAYOUT : "shows"
+  SCENE }o--o{ DISPLAY : "page per display"
+  LAYOUT {
+    string id
+    string mdl
+  }
+  DISPLAY {
+    string id
+    string layout
+    bool flip
+    number autoCycleSeconds
+  }
+  SCENE {
+    string id
+    string name
+    object pages
+  }
+```
+
+*Figure 7. The stored configuration. A scene names pages by id, so renaming a page breaks the scenes that use it.*
 
 The **DisplaySK Remote** web app deliberately uses only standard Signal K paths
 (`displays.list`, `displays.scenes`, `displays.scene`, `displays.activeScene`) and

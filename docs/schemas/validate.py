@@ -10,6 +10,9 @@ firmware tests use, and every player config file (players/**/*.conf) against
 player-config.schema.json. The sample KIP configuration (signalk-plugin/examples/
 kip-config.json) is checked against kip-import.schema.json, and what the editor's
 Import makes of it (MDL.importKip, free and grid) against the layout schema.
+The sample plugin configuration (signalk-plugin/examples/plugin-config.json) is checked
+against plugin-config.schema.json and compiled, and that schema's names, patterns and
+limits are compared with plugin.schema in signalk-plugin/index.js.
 Needs Node and the Python package jsonschema.
 """
 import glob
@@ -71,6 +74,50 @@ L = json.loads(out)
 L['splash'] = {'ms': 2500, 'bg': '#0a1b2c', 'hash': '7b7647f7', 'fmt': 'png', 'size': 30271}
 ok &= check('default.mdl with a custom splash image', L)
 ok &= check('host-test/example_layout.json', json.load(open(os.path.join(ROOT, 'host-test', 'example_layout.json'))))
+
+# the plugin's stored configuration: the sample, and the schema against the plugin's own form (plugin.schema)
+CSCHEMA = json.load(open(os.path.join(ROOT, 'docs', 'schemas', 'plugin-config.schema.json')))
+Draft202012Validator.check_schema(CSCHEMA)
+conf_file = os.path.join(ROOT, 'signalk-plugin', 'examples', 'plugin-config.json')
+conf = json.load(open(conf_file))
+cerrors = [f'{"/".join(map(str, e.path))}: {e.message}' for e in Draft202012Validator(CSCHEMA).iter_errors(conf)]
+CONFIG = """
+const m = require(process.argv[1]); const c = JSON.parse(require('fs').readFileSync(process.argv[3], 'utf8'));
+const plugin = require(process.argv[2])({ debug () {}, error () {} });
+process.stdout.write(JSON.stringify({ layouts: c.layouts.map(l => m.compile(l.mdl).layout), form: plugin.schema }));
+"""
+out = json.loads(subprocess.run(['node', '-e', CONFIG, mdl_js, os.path.join(ROOT, 'signalk-plugin', 'index.js'), conf_file],
+                                capture_output=True, text=True, check=True).stdout)
+pages = {}
+for src, layout in zip(conf['layouts'], out['layouts']):
+    layout['rot'] = 90 if layout['h'] > layout['w'] else 0
+    ok &= check(f'{os.path.relpath(conf_file, ROOT)} layout "{src["id"]}"', layout)
+    pages[src['id']] = {p['id'] for p in layout['pages']}
+layout_of = {d['id']: d['layout'] for d in conf['displays']}
+cerrors += [f'display {d}: no layout "{l}"' for d, l in layout_of.items() if l not in pages]
+cerrors += [f'scene {s["id"]}: {d} has no page "{p}"' for s in conf['scenes'] for d, p in s['pages'].items() if p not in pages.get(layout_of.get(d), ())]
+
+
+def same_form(where, ours, form):
+    if '$ref' in ours:
+        ours = CSCHEMA['$defs'][ours['$ref'].rsplit('/', 1)[1]]
+    for k in ('enum', 'pattern', 'minimum', 'maximum', 'default'):
+        if k in form and ours.get(k) != form[k]:
+            cerrors.append(f'{where}: {k} is {ours.get(k)!r} in the schema, {form[k]!r} in index.js')
+    if 'items' in form:
+        same_form(where + '[]', ours['items'], form['items'])
+    if 'properties' in form:
+        if set(ours['properties']) != set(form['properties']):
+            cerrors.append(f'{where}: the schema has {sorted(ours["properties"])}, index.js {sorted(form["properties"])}')
+        for k in set(ours['properties']) & set(form['properties']):
+            same_form(f'{where}.{k}', ours['properties'][k], form['properties'][k])
+
+
+same_form('config', CSCHEMA, out['form'])
+for e in cerrors:
+    print(f'plugin configuration: {e}')
+print(f'{os.path.relpath(conf_file, ROOT)} (plugin-config schema, index.js): {"OK" if not cerrors else "INVALID"}')
+ok &= not cerrors
 
 # player configs: 'name = value' lines, as players/common/src/player_config.c reads them
 PSCHEMA = json.load(open(os.path.join(ROOT, 'docs', 'schemas', 'player-config.schema.json')))

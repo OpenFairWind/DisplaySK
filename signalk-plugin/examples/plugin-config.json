@@ -1,0 +1,62 @@
+{
+  "nightMode": "auto",
+  "splash": {
+    "timeoutMs": 15000,
+    "bg": "#ffffff"
+  },
+  "layouts": [
+    {
+      "id": "mast",
+      "name": "Mast",
+      "mdl": "display orientation=portrait stale=5\n\npage sail \"Sail\"\n  layout stack\n  value bsp label=BSP path=navigation.speedThroughWater unit=kn dec=1\n  value twa label=TWA path=environment.wind.angleTrueWater unit=angle dec=0\n\npage anchor \"Anchor\"\n  layout stack\n  value dpt label=DEPTH path=environment.depth.belowTransducer unit=m dec=1\n  button light \"ANCHOR\" state=electrical.switches.anchorLight.state put=electrical.switches.anchorLight.state toggle\n"
+    },
+    {
+      "id": "helm",
+      "name": "Helm",
+      "mdl": "display orientation=landscape\n\npage wind \"Wind\"\n  layout free\n  wind w1 x=20 y=64 w=800 h=636 path=environment.wind.angleApparent aws=environment.wind.speedApparent unit=kn dec=1\n\npage pilot \"Autopilot\"\n  layout free\n  autopilot ap x=20 y=64 w=800 h=636 label=AUTOPILOT\n"
+    }
+  ],
+  "displays": [
+    {
+      "id": "mast",
+      "name": "Mast",
+      "layout": "mast",
+      "flip": false,
+      "autoCycleSeconds": 0
+    },
+    {
+      "id": "helm",
+      "name": "Helm",
+      "layout": "helm",
+      "flip": true,
+      "autoCycleSeconds": 0
+    },
+    {
+      "id": "ipad",
+      "name": "Skipper's iPad",
+      "layout": "helm",
+      "flip": false,
+      "autoCycleSeconds": 20
+    }
+  ],
+  "scenes": [
+    {
+      "id": "sailing",
+      "name": "Sailing",
+      "icon": "⛵",
+      "pages": {
+        "mast": "sail",
+        "helm": "wind"
+      }
+    },
+    {
+      "id": "anchoring",
+      "name": "Anchoring",
+      "icon": "⚓",
+      "pages": {
+        "mast": "anchor",
+        "helm": "wind"
+      }
+    }
+  ]
+}

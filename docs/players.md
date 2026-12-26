@@ -31,15 +31,13 @@ All but the two Raspberry Pi targets are **one Qt C++ application**, [`players/q
 </p>
 
 <p>
-<img src="players/player-ios.png" width="150" alt="Sail page on an iPhone">
-<img src="players/player-android.png" width="150" alt="Sail page on Android">
-<img src="players/player-ipados.png" width="225" alt="Sail page on an iPad">
+<img src="players/player-instruments.png" width="405" alt="The Wind page with drawn widgets on a player">
+<img src="players/player-instruments-power.png" width="405" alt="The Power page: batteries, tanks and a charger selector">
 </p>
 
-*Top: the macOS player against signalk-server 2.38.0 with sample NMEA data, all with the default
+*The macOS player against signalk-server 2.38.0 with sample NMEA data and the default
 layout: the Sail, Wind and Nav pages, and the Settings screen, where the network is set by
-the operating system and the server by the player's settings. Bottom: the Sail page in an iPhone simulator, an
-Android emulator and an iPad simulator.*
+the operating system and the server by the player's settings. Below, the drawn widgets. Phones and tablets: [§4](#4-phones-and-tablets).*
 
 ## 1. Design goal: the same display, not a look-alike
 
@@ -72,7 +70,7 @@ flowchart TB
     NVS[nvs_* : data-dir/id/nvs.json<br/>shim_nvs.c]
     WS[esp_websocket_client: ws://, wss://, ping/pong, reconnect<br/>shim_ws.c, shim_conn.c]
     HTTP[esp_http_client<br/>shim_http.c]
-    MD[mdns_query_async: _signalk-wss._tcp, _signalk-ws._tcp<br/>shim_mdns.c, shim_mdns_apple.c (Bonjour)]
+    MD["mdns_query_async: _signalk-wss._tcp, _signalk-ws._tcp<br/>shim_mdns.c, shim_mdns_apple.c (Bonjour)"]
     CFG[sdkconfig.h: CONFIG_MAST_* from the player's config]
   end
   subgraph SRC["players/common/src"]
@@ -186,7 +184,50 @@ player shows the same picture as the board on any screen.
   On an iPad the picture stays 24 points below the top edge, where the system draws its window controls.
 * With SDL and Qt, the same key map is built from the key events, and text comes from them too (`SDL_TEXTINPUT`, `QKeyEvent::text()`).
 
-## 4. Data flow
+## 4. Phones and tablets
+
+One Qt application covers iPhone, iPad and Android. What a phone changes is around the picture, not in it:
+
+* **Start**: no command line. A display id is made up at the first start and kept (`iphone_3f9a`, `ipad_3f9a`, `android_3f9a`).
+* **Shape**: the picture keeps the board's 16:9, as large as fits, with black around it. The app is always full screen.
+* **Orientation**: the layout decides, as on the board. Hold the phone the way the layout is drawn, or give it a layout of
+  the other orientation: a landscape layout on a phone held upright is small.
+* **Away and back**: the system suspends the app; back on the screen, it reconnects at once.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Splash: start
+  Splash --> Pages: first Signal K value, timeout, tap or key
+  Pages --> Settings: tap on the title, F2
+  Settings --> Pages: Close, Back (Android), 2 minutes
+  Pages --> Suspended: the app leaves the screen
+  Suspended --> Pages: back on the screen, net_player_resumed(), new connection
+  Pages --> [*]: Back (Android), or the system ends the app
+```
+
+**The default layout** (portrait), sample NMEA data:
+
+| | Sail | Wind | Nav | Boat |
+|---|---|---|---|---|
+| iPhone | <img src="players/player-iphone-sail.png" width="120" alt="Sail page, iPhone"> | <img src="players/player-iphone-wind.png" width="120" alt="Wind page, iPhone"> | <img src="players/player-iphone-nav.png" width="120" alt="Nav page, iPhone"> | <img src="players/player-iphone-boat.png" width="120" alt="Boat page, iPhone"> |
+| iPad | <img src="players/player-ipad-sail.png" width="150" alt="Sail page, iPad"> | <img src="players/player-ipad-wind.png" width="150" alt="Wind page, iPad"> | <img src="players/player-ipad-nav.png" width="150" alt="Nav page, iPad"> | <img src="players/player-ipad-boat.png" width="150" alt="Boat page, iPad"> |
+| Android phone | <img src="players/player-android-sail.png" width="120" alt="Sail page, Android phone"> | <img src="players/player-android-wind.png" width="120" alt="Wind page, Android phone"> | <img src="players/player-android-nav.png" width="120" alt="Nav page, Android phone"> | <img src="players/player-android-boat.png" width="120" alt="Boat page, Android phone"> |
+| Android tablet | <img src="players/player-tablet-sail.png" width="150" alt="Sail page, Android tablet"> | <img src="players/player-tablet-wind.png" width="150" alt="Wind page, Android tablet"> | <img src="players/player-tablet-nav.png" width="150" alt="Nav page, Android tablet"> | <img src="players/player-tablet-boat.png" width="150" alt="Boat page, Android tablet"> |
+
+**The drawn widgets** (`examples/instruments.mdl`, landscape), a pretend boat and autopilot:
+
+| | Wind | Power | Autopilot |
+|---|---|---|---|
+| iPhone | <img src="players/player-iphone-instruments.png" width="230" alt="Wind, iPhone"> | <img src="players/player-iphone-power.png" width="230" alt="Power, iPhone"> | <img src="players/player-iphone-autopilot.png" width="230" alt="Autopilot, iPhone"> |
+| iPad | <img src="players/player-ipad-instruments.png" width="230" alt="Wind, iPad"> | <img src="players/player-ipad-power.png" width="230" alt="Power, iPad"> | <img src="players/player-ipad-autopilot.png" width="230" alt="Autopilot, iPad"> |
+| Android phone | <img src="players/player-android-instruments.png" width="230" alt="Wind, Android phone"> | <img src="players/player-android-power.png" width="230" alt="Power, Android phone"> | <img src="players/player-android-autopilot.png" width="230" alt="Autopilot, Android phone"> |
+| Android tablet | <img src="players/player-tablet-instruments.png" width="230" alt="Wind, Android tablet"> | <img src="players/player-tablet-power.png" width="230" alt="Power, Android tablet"> | <img src="players/player-tablet-autopilot.png" width="230" alt="Autopilot, Android tablet"> |
+
+*2026-12-26, signalk-server 2.38.0: iPhone 16 Pro and iPad Pro 11" simulators (iOS 18.4), Pixel 9a and Pixel Tablet
+emulators (Android 15). The pages were changed by scripted keys, not by a finger. Values differ between the
+pictures because the data moves. The Settings screens are in [settings.md](settings.md#on-a-phone-or-a-tablet).*
+
+## 5. Data flow
 
 A player speaks exactly the protocol in [data-flow.md](data-flow.md). The announce carries
 the player's target as `board` and the interface that carries the traffic as `net`:
@@ -263,7 +304,7 @@ On Windows, macOS, Android, iOS and desktop Linux without NetworkManager, the op
 the network (`NET_WIFI_SYSTEM`). Settings then shows the address only, with no Wi-Fi list,
 and the keyboard frame starts on Server.
 
-## 5. Build, packaging and release
+## 6. Build, packaging and release
 
 Two CMake projects share [`players/common/core.cmake`](../players/common/core.cmake) (the firmware sources, the
 shim, LVGL, cJSON, mbedTLS and the version number): [`players/qt/CMakeLists.txt`](../players/qt/CMakeLists.txt) for
@@ -287,7 +328,7 @@ The Linux binaries are built on Debian bookworm, so they need glibc 2.36, and th
 Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 [`players/common/package.sh`](../players/common/package.sh) packs each build.
 
-## 6. Testing
+## 7. Testing
 
 | Test | What it checks | Where it runs |
 |---|---|---|
@@ -297,7 +338,8 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device asks again | CI (Linux x86_64), by hand on the others |
 | `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
 | `players/common/test/instruments.sh` | the drawn widgets, the selector, the timer and the autopilot buttons, with a pretend boat and autopilot | by hand |
-| `players/common/test/screenshots.sh` | regenerates the images in this document (`desktop`, `nm` and `instruments` modes) | by hand, see [reproducibility.md §3.8](reproducibility.md#38-players) |
+| `players/common/test/screenshots.sh` | regenerates the computers' images in this document (`desktop`, `nm` and `instruments` modes) | by hand, see [reproducibility.md §3.8](reproducibility.md#38-players) |
+| `players/qt/test/screenshots-mobile.sh` | regenerates the phones' and tablets' images (`pages` and `instruments` modes), from simulators and emulators | by hand, as above |
 | `host-test/sim` scenario "settings on a player whose network the operating system manages" | `NET_WIFI_SYSTEM` in `settings_ui.c` | CI |
 | armhf check | the 32-bit binary is ARM EABI5 and starts under `qemu-arm` | CI |
 

@@ -25,7 +25,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `signalk-remote/public/` | DisplaySK Remote web app |
 | `players/` | DisplaySK players for Raspberry Pi (64- and 32-bit), Linux, Windows, macOS, Android, iOS and iPadOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); one Qt C++ application (`players/qt/`) for all but the Raspberry Pi, which has DRM/KMS, fbdev and SDL back ends (`players/README.md`, design in `docs/players.md`) |
 | `host-test/` | Host C tests and the LVGL simulator (`sim/`) |
-| `docs/` | Architecture, data flow, examples, reproducibility, JSON Schemas, generated figures |
+| `docs/` | Architecture, data flow, players, the Settings screen, examples, reproducibility, JSON Schemas, generated figures and screenshots (index: `docs/README.md`) |
 | `.github/workflows/ci.yml` | CI: every test below, figures, e2e, firmware builds, releases. The Mac and iOS jobs run on our own Mac when the variable `MAC_RUNNER` is set (docs/reproducibility.md §3.7) |
 
 ## Commands
@@ -48,6 +48,7 @@ python3 docs/schemas/validate.py                                    # compiler o
 cd players/macos-arm64 && ./build.sh                                # player, needs Qt 6 (or players/linux, --docker for Linux/Windows; players/ios, players/android)
 sh players/common/test/run.sh --docker                              # player config, keys, nmcli parsing (Linux, or in Docker)
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke   # headless run of a built player
+sh players/qt/test/screenshots-mobile.sh ios|android APP DEVICE NAME docs/players HOST:PORT   # phone and tablet pictures (docs/reproducibility.md 3.8)
 cd host-test/sim && ./figures.sh                                    # regenerate docs/display-*.png, docs/pages/, docs/settings/, docs/splash/
 ```
 
@@ -75,7 +76,7 @@ Pass `SK_PORT` if port 3000 is busy.
 6. **Write a failing test first** for a bug: a host test, a simulator scenario (`host-test/sim/sim.c`;
    the stub mutex has a `sim_on_give` hook for forcing interleavings, and fails the run when it is taken twice), a `test.js` case or an e2e step.
 7. **Generated files**: never hand-edit `firmware/main/fonts/*.c` (lv_font_conv, command in docs/reproducibility.md 3.8), `firmware/main/splash_logo.c`
-   (`splash/png2c.py` from `splash/displaysk.png`), `docs/display-*.png`, `docs/pages/`, `docs/settings/`, `docs/splash/` (`figures.sh`), `docs/screenshots/` (e2e tests) or `docs/players/` (`players/common/test/screenshots.sh`).
+   (`splash/png2c.py` from `splash/displaysk.png`), `docs/display-*.png`, `docs/pages/`, `docs/settings/`, `docs/splash/` (`figures.sh`), `docs/screenshots/` (e2e tests) or `docs/players/` (`players/common/test/screenshots.sh`; `player-{iphone,ipad,android,tablet}-*`: `players/qt/test/screenshots-mobile.sh`).
 8. **No secrets in git.** `sdkconfig` holds the Wi-Fi password and the Signal K token and is ignored;
    commit only `sdkconfig.defaults` and `profiles/*.defaults`.
 9. **Documentation follows behaviour**: README.md, MDL.md, `signalk-remote/README.md`, `docs/` and the
@@ -93,9 +94,10 @@ Pass `SK_PORT` if port 3000 is busy.
     changes, and run at least one player (`players/common/test/smoke.sh`); CI builds the others.
 12. **The documentation stays aligned with the firmware and the players**, in the same change as the code:
     the text (README.md, MDL.md, `signalk-remote/README.md`, `players/README.md`, `docs/*.md`, CLAUDE.md, this file),
-    the schemas (`docs/schemas/layout-v2`, `signalk-paths`, `player-config` and `kip-import` `.schema.json`, checked by
+    the schemas (`docs/schemas/layout-v2`, `signalk-paths`, `plugin-config`, `player-config` and `kip-import` `.schema.json`, checked by
     `docs/schemas/validate.py`), the figures (`docs/display-*.png`, `docs/pages/`, `docs/settings/`: `host-test/sim/figures.sh`)
-    and the screenshots (`docs/screenshots/`: the e2e tests; `docs/players/`: `players/common/test/screenshots.sh`).
+    and the screenshots (`docs/screenshots/`: the e2e tests; `docs/players/`: `players/common/test/screenshots.sh`, and
+    `players/qt/test/screenshots-mobile.sh` for phones and tablets). A new Settings view goes into `docs/settings.md`.
     A change that adds or alters a path, a JSON field, a setting or something on screen regenerates the
     figures and screenshots that show it and updates the schema that describes it; never leave an image
     showing a screen that no longer exists.
@@ -128,7 +130,8 @@ all targets rebuilt and rerun with the current firmware sources on 2026-12-23;
 in CI on every push, headless smoke tests on Linux x86_64/arm64, Windows and macOS arm64/Intel runners, and the 32-bit Pi
 build started under `qemu-arm`.
 The Qt application that replaced the SDL desktop players (2026-12-23): headless on macOS arm64 and Intel (Rosetta), Linux arm64 and
-x86_64 (Docker) and Windows (Wine); an Android emulator with touch; iPhone and iPad simulators. Not on a real phone or tablet.
+x86_64 (Docker) and Windows (Wine); an Android emulator with touch; iPhone and iPad simulators. On 2026-12-26 all the default pages, Settings and the drawn
+widgets in landscape on iPhone, iPad, Android phone and tablet simulators, by scripted keys. Not on a real phone or tablet.
 On a real Raspberry Pi 3 B+ (desktop, SDL, 800x480 DSI display) on 2026-12-23: approval, live values, start after a reboot;
 the same Pi with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`, no desktop): start at boot, live values, touch.
 **Not verified**: a Raspberry Pi with the DRM back-end;

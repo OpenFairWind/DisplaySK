@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/OpenFairWind/DisplaySK/docs/schemas/plugin-config.schema.json",
+  "title": "DisplaySK Editor plugin configuration",
+  "description": "What the displaysk-editor plugin stores in the server's plugin-config-data/displaysk-editor.json, under \"configuration\", and what the editor sends to PUT /plugins/displaysk-editor/api/config. Implemented by validate() and normalise() in signalk-plugin/index.js. An empty object is a valid stored configuration: the plugin then uses the built-in layout \"default\" on the display \"mast\". Not expressed here, but checked by the plugin when it saves: ids are unique, each display's layout exists, every layout compiles. The splash image is not here: it is a file in the plugin's data directory.",
+  "type": "object",
+  "properties": {
+    "nightMode": {
+      "description": "Night palette on every display; auto follows environment.mode",
+      "enum": [
+        "auto",
+        "day",
+        "night"
+      ],
+      "default": "auto"
+    },
+    "splash": {
+      "description": "Splash screen, the same on every display",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeoutMs": {
+          "description": "Longest time on screen at start; 0 = no splash screen",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "default": 15000
+        },
+        "bg": {
+          "description": "Background colour",
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "default": "#ffffff"
+        }
+      }
+    },
+    "layouts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/layout"
+      }
+    },
+    "displays": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/display"
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/scene"
+      }
+    }
+  },
+  "$defs": {
+    "displayId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,15}$",
+      "not": {
+        "enum": [
+          "announce",
+          "list",
+          "scene",
+          "scenes",
+          "activescene",
+          "all"
+        ]
+      }
+    },
+    "layoutId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,24}$"
+    },
+    "layout": {
+      "type": "object",
+      "required": [
+        "id",
+        "mdl"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/layoutId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mdl": {
+          "description": "The layout as MDL text (MDL.md); compiled to layout-v2.schema.json",
+          "type": "string"
+        }
+      }
+    },
+    "display": {
+      "type": "object",
+      "required": [
+        "id",
+        "layout"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/displayId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "layout": {
+          "$ref": "#/$defs/layoutId"
+        },
+        "flip": {
+          "description": "Mounted upside down: 180 degrees more",
+          "type": "boolean",
+          "default": false
+        },
+        "autoCycleSeconds": {
+          "description": "Next page every N seconds; 0 = off",
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,24}$"
+        },
+        "name": {
+          "description": "The plugin keeps the first 40 characters",
+          "type": "string",
+          "minLength": 1
+        },
+        "icon": {
+          "description": "An emoji",
+          "type": "string"
+        },
+        "pages": {
+          "description": "Display id -> page id",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z0-9_]{1,15}$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
