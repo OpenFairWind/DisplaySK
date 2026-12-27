@@ -310,7 +310,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: firmware-qemu-log
+          name: qemu-log   # not firmware-*: the release packs those
           path: |
             ${{ runner.temp }}/qemu/*.txt
             ${{ runner.temp }}/qemu/*/*.ppm
