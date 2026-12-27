@@ -28,14 +28,17 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 [**preview.mp4**](docs/preview.mp4): every widget and the main features in 90 seconds, no sound. It is the boards' firmware on an emulated ESP32-P4, with simulated boat data; a real board draws at its own speed. How it is made: [docs/reproducibility.md](docs/reproducibility.md#the-preview-film).
 
-## What's new since v0.6.0
+## What's new in v0.6.1
 
-On `main`, not in a release yet:
+[Download v0.6.1](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.6.1): fixes for the displays. Update the firmware or the player; the editor plugin has not changed.
 
 * **Fixed**: a display could jump back to the previous page by itself when the page was changed just as the server answered an older message, so the next tap could land on the wrong page. A page changed while the connection is down is now kept too.
 * **Fixed**: a board stayed on NO SIGNAL K when the server, or a proxy in front of it, closed the connection properly. A normal signalk-server restart was not affected.
 * **Fixed**: with many values on a page, the boards' firmware could show an answer from the server up to 3 seconds late: part of every burst of values was dropped and had to be sent again. In the emulator, a tap on a selector now shows within 0.35 s. Measured there only, not on a board.
 * **Fixed**: when a value changed twice within 200 ms, signalk-server kept the second change from the display. A switch, lamp or alarm that is reported only when it changes could then stay wrong. Controls and states now get every change at once; measured numbers get the newest value every 200 ms.
+* **New**: a [90-second film](docs/preview.mp4) of every widget and the main features.
+* Versions: firmware and players 0.6.1; `displaysk-editor` is still 0.6.0 and the remote 0.2.0. From v0.4.4 or later, flashing the app alone is enough.
+* Tested on computers and with the firmware in QEMU, not yet on a board.
 
 ## What's new in v0.6.0
 
