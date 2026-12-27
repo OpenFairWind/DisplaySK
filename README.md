@@ -34,6 +34,8 @@ On `main`, not in a release yet:
 * The players for macOS, Windows, Linux, Android, iOS and iPadOS are now one Qt application ([players/qt](players/qt/README.md)). The Raspberry Pi players are as before.
 * **Fixed**: the number on a slider now follows your finger; it used to wait for Signal K's answer.
 * **Small touchscreens** on a Raspberry Pi (800×480): the picture is scaled to the screen without a desktop too, and the demo has [pages made for one](demo/README.md#on-a-small-touchscreen).
+* **Raspberry Pi switched off at the breaker**: [`protect-sd.sh`](players/raspberry-pi-lite/README.md#switching-off-by-cutting-the-power) makes the SD card read-only and still keeps the display's settings.
+* **Fixed**: a Raspberry Pi player that started before NetworkManager had no Wi-Fi list on its Settings screen.
 * **Fixed**: a quick tap could be lost while the screen was being repainted (boards and Raspberry Pi).
 * **Fixed**: one long swipe could turn two pages or more. Every display had this.
 * **Fixed**: Settings on a board without Wi-Fi (the Olimex board alone) no longer shows an empty list of networks.

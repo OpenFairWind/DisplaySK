@@ -22,7 +22,7 @@ case "$TARGET" in
     [ -x "$BIN" ] || BIN=$PLAYERS/$TARGET/build/displaysk-player
     [ -x "$BIN" ] || { echo "no build: $BIN"; exit 1; }
     mkdir -p "$STAGE/common" "$STAGE/$TARGET/build"
-    for f in install-linux.sh displaysk-player.service 50-displaysk-networkmanager.rules; do
+    for f in install-linux.sh protect-sd.sh displaysk-player.service 50-displaysk-networkmanager.rules; do
       cp "$PLAYERS/common/$f" "$STAGE/common/"
     done
     (cd "$PLAYERS/$TARGET" && for f in *; do

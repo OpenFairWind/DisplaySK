@@ -62,6 +62,23 @@ The Pi must start without the desktop, which otherwise holds the screen:
 `sudo systemctl set-default multi-user.target`. Touch needs a player newer than 0.5.1, which
 ignores the touchscreen in this mode.
 
+## Switching off by cutting the power
+
+On a boat the display usually loses its power with the breaker, and a write cut short can damage the SD card's file
+system. Once everything is installed and working (console set-up; with the desktop, the player's own settings in the home folder are not kept):
+
+```sh
+sudo sh ../common/protect-sd.sh on      # restarts the Pi
+```
+
+* The card becomes read-only (`overlayroot`, as raspi-config's *Overlay File System*, and `/boot/firmware`). The system runs on a copy in memory.
+* What you change on the display is kept: its settings, the Signal K token and the Wi-Fi network. They are written to the card within about 30 seconds, which is the only time it is writable. **Wait a minute after changing a setting** before you cut the power.
+* Any other change on the Pi is gone at the next start, and automatic update checks are off. For updates: `sudo displaysk-protect-sd off` (restarts), update, then `sudo displaysk-protect-sd on`.
+* `displaysk-protect-sd status` shows the state. A Pi has no clock: without a network it starts at the time of the last saved change.
+* If it does not start any more: put the card in a computer and delete `overlayroot=tmpfs ` from `cmdline.txt`.
+
+This lowers the risk, but nothing protects a poor card or a weak supply: `vcgencmd get_throttled` should say `0x0`.
+
 ## Two independent screens
 
 * Each display has its own id (`id`, `id2`) and data folder: its token, the server chosen on its Settings screen, a display id set there or by Rename in the editor (used instead of `id`/`id2` until **Firmware's**) and any pending access request. In the plugin they are two displays.

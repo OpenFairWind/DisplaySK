@@ -39,6 +39,23 @@ the original Pi Zero W or Pi 1.
 You don't need to type the server or the Wi-Fi password on the Pi. Tap the page
 title and use the Settings screen, as on the board.
 
+## Switching off by cutting the power
+
+On a boat the display usually loses its power with the breaker, and a write cut short can damage the SD card's file
+system. Once everything is installed and working:
+
+```sh
+sudo sh ../common/protect-sd.sh on      # restarts the Pi
+```
+
+* The card becomes read-only (`overlayroot`, as raspi-config's *Overlay File System*, and `/boot/firmware`). The system runs on a copy in memory.
+* What you change on the display is kept: its settings, the Signal K token and the Wi-Fi network. They are written to the card within about 30 seconds, which is the only time it is writable. **Wait a minute after changing a setting** before you cut the power.
+* Any other change on the Pi is gone at the next start, and automatic update checks are off. For updates: `sudo displaysk-protect-sd off` (restarts), update, then `sudo displaysk-protect-sd on`.
+* `displaysk-protect-sd status` shows the state. A Pi has no clock: without a network it starts at the time of the last saved change.
+* If it does not start any more: put the card in a computer and delete `overlayroot=tmpfs ` from `cmdline.txt`.
+
+This lowers the risk, but nothing protects a poor card or a weak supply: `vcgencmd get_throttled` should say `0x0`.
+
 ## Notes
 
 * The service stops the login prompt on tty1 (`Conflicts=getty@tty1.service`). The player grabs the keyboard, so keys don't reach the console. To get a shell, use SSH, or stop the service.
