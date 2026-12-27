@@ -24,7 +24,7 @@ echo '{"a":1}' > /low/var/lib/displaysk/mast/nvs.json; chmod 600 /low/var/lib/di
 echo wifi > /low/etc/netplan/90-NM-a.yaml; echo d > /low/etc/systemd/system/displaysk-player.service.d/demo.conf
 printf 'PARTUUID=1  /boot/firmware  vfat    defaults,ro          0       2\nPARTUUID=2  /  ext4  defaults,noatime  0 1\n' > /low/etc/fstab
 echo "overlayroot=tmpfs console=tty1 root=x" > /low/boot/firmware/cmdline.txt; mkdir -p /low/etc/rpi/swap.conf.d; touch /low/etc/rpi/swap.conf.d/90-displaysk-sd.conf; ln -s /dev/null /low/etc/systemd/system/man-db.timer
-cp /p/protect-sd.sh /low/usr/bin/; mount -o remount,ro /low
+cp /p/protect-sd.sh /low/usr/bin/; mkdir -p /low/usr/local/sbin; install -m 755 /p/protect-sd.sh /low/usr/local/sbin/displaysk-protect-sd; mount -o remount,ro /low
 mount -t overlay o -o lowerdir=/low,upperdir=/rw/u,workdir=/rw/w /m; mount --move /low /m/media/root-ro; mount -t proc p /m/proc; mount -t sysfs s /m/sys; mount -t tmpfs r /m/run; mount --bind /dev /m/dev
 mkdir -p /b && mount -t tmpfs b /b && cp -a /m/boot/firmware/. /b/ && mount --move /b /m/boot/firmware && mount -o remount,ro /m/boot/firmware
 
@@ -50,19 +50,21 @@ printf '#!/bin/sh\necho REBOOT\n' > /m/usr/bin/systemctl; chmod +x /m/usr/bin/sy
 ck "off: cmdline, fstab, swap, timers" "[ \"\$(cat /m/boot/firmware/cmdline.txt)\" = 'console=tty1 root=x' ] && ! grep -q ',ro' $R/etc/fstab && [ \$(wc -l < $R/etc/fstab) = 2 ] && [ ! -e $R/etc/rpi/swap.conf.d/90-displaysk-sd.conf ] && [ ! -L $R/etc/systemd/system/man-db.timer ]"
 umount /m/boot/firmware; mount -o remount,ro $R; ck "file system clean" "e2fsck -fn \$(findmnt -no SOURCE $R) >/dev/null 2>&1"
 else
-R=/m/media/root-ro; cp /p/protect-sd.sh /m/tmp/p.sh
+R=/m/media/root-ro; { cat /p/protect-sd.sh; echo '# newer'; } > /m/tmp/p.sh
 for b in install cmp mktemp cp chmod; do cp $(command -v $b) /m/usr/bin/$b; ldd $(command -v $b) | grep -o '/[^ ]*' | while read l; do mkdir -p /m/$(dirname $l); cp -L $l /m/$l; done; done
 mk() { mkdir -p $(dirname $1); printf '#!/bin/sh\n# %s\necho "DisplaySK player (x)"; exit 2\n' $2 > $1; chmod 755 $1; }
-chroot /m mount --options-source disable -o remount,rw /media/root-ro; mk $R/usr/local/bin/displaysk-player one; chroot /m mount --options-source disable -o remount,ro /media/root-ro; echo 2 > /proc/sys/vm/drop_caches; set +e
+chroot /m mount --options-source disable -o remount,rw /media/root-ro; mk $R/usr/local/bin/displaysk-player zero; chroot /m mount --options-source disable -o remount,ro /media/root-ro; echo 2 > /proc/sys/vm/drop_caches; set +e
 cat > /m/usr/bin/systemctl <<'X'
 #!/bin/sh
 case "$1" in show) if grep -q bad /usr/local/bin/displaysk-player; then date +%s%N; else echo 42; fi ;; esac
 X
 chmod +x /m/usr/bin/systemctl; printf '#!/bin/sh\n' > /m/usr/bin/sleep; B=usr/local/bin/displaysk-player; ro="grep ' /m/media/root-ro ' /proc/self/mountinfo | grep -q ' ro[ ,].*- ext4 .* ro'"
+# the installed script, read from the card as after a restart: it must not replace itself there while it runs
+mk /m/h/one one; chroot /m sh /usr/local/sbin/displaysk-protect-sd update /h/one; ck "update by the installed script" "grep -q one $R/$B && grep -q one /m/$B && grep -q zero $R/$B.old"; ck "card closed" "$ro && ! touch $R/x 2>/dev/null"
 mk /m/h/raspberry-pi/build/displaysk-player two; echo '{"a":9}' > /m/var/lib/displaysk/mast/nvs.json
 chroot /m sh /tmp/p.sh update /h/raspberry-pi; ck "update from a folder: card and live" "grep -q two $R/$B && grep -q two /m/$B && grep -q one $R/$B.old"
 ck "settings saved with it" "grep -q 9 $R/var/lib/displaysk/mast/nvs.json"; ck "card closed" "$ro && ! touch $R/x 2>/dev/null"
-ck "units and script on the card" "[ -x $R/usr/local/sbin/displaysk-protect-sd ] && [ -L $R/etc/systemd/system/multi-user.target.wants/displaysk-protect-sd-end.service ] && [ -L $R/etc/systemd/system/timers.target.wants/displaysk-protect-sd.timer ]"
+ck "units and script on the card" "grep -q '^# newer' $R/usr/local/sbin/displaysk-protect-sd && [ -x $R/usr/local/sbin/displaysk-protect-sd ] && [ -L $R/etc/systemd/system/multi-user.target.wants/displaysk-protect-sd-end.service ] && [ -L $R/etc/systemd/system/timers.target.wants/displaysk-protect-sd.timer ]"
 mk /m/h/bad bad; chroot /m sh /usr/local/sbin/displaysk-protect-sd update /h/bad; ck "a player that keeps stopping: old one back, card untouched" "grep -q two $R/$B && grep -q two /m/$B"
 echo garbage > /m/h/g; chmod +x /m/h/g; chroot /m sh /usr/local/sbin/displaysk-protect-sd update /h/g; ck "not a player: refused" "grep -q two $R/$B && grep -q two /m/$B"
 chroot /m sh /usr/local/sbin/displaysk-protect-sd update back; ck "back" "grep -q one $R/$B && grep -q one /m/$B && grep -q two $R/$B.old"; ck "card closed" "$ro"

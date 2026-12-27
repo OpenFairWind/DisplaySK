@@ -28,6 +28,12 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 [**preview.mp4**](docs/preview.mp4): every widget and the main features in 90 seconds, no sound. It is the boards' firmware on an emulated ESP32-P4, with simulated boat data; a real board draws at its own speed. How it is made: [docs/reproducibility.md](docs/reproducibility.md#the-preview-film).
 
+## What's new since v0.6.1
+
+On `main`, not in a release yet:
+
+* **Fixed**: on a Raspberry Pi with a protected card, `sudo displaysk-protect-sd update` installed the new player but could leave the card writable until a restart. With the script of v0.6.1 or earlier, restart the Pi when it says so.
+
 ## What's new in v0.6.1
 
 [Download v0.6.1](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.6.1): fixes for the displays. Update the firmware or the player; the editor plugin has not changed.
