@@ -53,8 +53,7 @@ before you go on. A weak supply damages cards, whatever the software does.
 ## 3. Install the player
 
 `protect-sd.sh`, the scaled small screens and the Wi-Fi list found at a cold start came with **0.6.0**: use that release
-or a later one. Until it is out, build the player from this repository
-([how](../players/raspberry-pi-lite/README.md#install)).
+or a later one.
 
 Download `displaysk-player-raspberry-pi-lite-arm64.tar.gz` from the
 [releases](https://github.com/OpenFairWind/DisplaySK/releases) and copy it to the Pi:

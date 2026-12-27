@@ -22,9 +22,9 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
-## What's new since v0.5.1
+## What's new in v0.6.0
 
-On `main`, not in a release yet:
+[Download v0.6.0](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.6.0): plugin, remote, firmware for the three board profiles, and ready-built players, the Android and iOS apps included.
 
 * **Switch panel pages**: tabs, switches, dimmers, − / + steppers, value cards, tanks, and arrows that show where the power flows ([MDL.md](MDL.md#widgets)). They need firmware or player 0.6.0.
 * **Boat drawings**: a side and a top view of your boat on the display, with its lights and cabins lighting up. The editor draws them ([Boat drawings](#boat-drawings)).
@@ -41,6 +41,7 @@ On `main`, not in a release yet:
 * **Fixed**: Settings on a board without Wi-Fi (the Olimex board alone) no longer shows an empty list of networks.
 * **Fixed**: touch on a Raspberry Pi with SDL on the console, without a desktop.
 * The boards' firmware is now also tested in Espressif's QEMU, an emulated ESP32-P4 ([docs/reproducibility.md](docs/reproducibility.md#38-the-firmware-in-qemu)).
+* Versions: firmware, players and `displaysk-editor` 0.6.0; the remote is still 0.2.0. From v0.4.4 or later, flashing the app alone is enough.
 * Tested headless on computers, in Android emulators and iPhone and iPad simulators, and the firmware in QEMU. The Raspberry Pi player also ran on a Pi 3 B+ with an 800×480 touchscreen, its plug pulled included. Not yet on a board, on a real phone or tablet, nor by hand in a window.
 
 ![The demo boat: Overview, Lights, Power and Hydraulics](docs/display-x362.png)
@@ -520,7 +521,7 @@ the editor and the remote see it as one more display.
 | [`players/android`](players/android/) | Android 9+, phones and tablets | full screen, `.apk` |
 | [`players/ios`](players/ios/) | iPhone and iPad, iOS / iPadOS 16+ | full screen; Apple requires you to sign the app yourself |
 
-All but the Raspberry Pi players are one Qt C++ application, [`players/qt`](players/qt/README.md). That is new since v0.5.1:
+All but the Raspberry Pi players are one Qt C++ application, [`players/qt`](players/qt/README.md). That is new in v0.6.0:
 the v0.5.1 packages are the earlier SDL players, for macOS 11 or later, and have no Android or iOS app.
 
 Every [release](https://github.com/OpenFairWind/DisplaySK/releases) has a ready-built package for each target: unpack it and
