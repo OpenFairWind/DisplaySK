@@ -48,4 +48,4 @@ title and use the Settings screen, as on the board.
 * Pi Zero 2 W: the CPU is slow, so the software rotation for portrait layouts costs frame rate. It's fine for instruments; swipes are less smooth than on the P4.
 * Log: `journalctl -u displaysk-player -f`. Lines have the same format as the board's serial log (`I (1234) sk: connected`).
 * A Pi 3 with the Raspberry Pi OS desktop: use the [`raspberry-pi`](../raspberry-pi/README.md) player, which also runs in a window.
-* Not yet tested on a real Pi (built and tested in a Debian bookworm arm64 container; see `players/README.md`).
+* This build is not yet tested on a real Pi; the same DRM and touch code ran in the `raspberry-pi` build on a Pi 3 B+ (built and tested in a Debian bookworm arm64 container; see `players/README.md`).

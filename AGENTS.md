@@ -147,6 +147,7 @@ the same Pi with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`, no desktop): star
 On 2026-12-27: the firmware itself in QEMU (layouts, Settings, touch, keyboard, mouse, TLS, tokens, DHCP and a static address over Ethernet);
 TLS, mDNS and touch in the Android emulator and the iPhone simulator; TLS on Windows (Wine); signalk-server 2.31.1 and 2.38.2; a TLS reverse
 proxy; read-only guests; an expired token.
-**Not verified**: a static address over Wi-Fi or on a board; everything of 0.6.0 on a board; a Raspberry Pi with the DRM back-end;
-the DRM, fbdev, evdev and dual-output (DRM lease) code at run time.
+The Raspberry Pi 3 B+ again on 2026-12-27: DRM scaled to its 800x480 screen, with scripted touches through evdev.
+**Not verified**: a static address over Wi-Fi or on a board; everything of 0.6.0 on a board; DRM on HDMI;
+fbdev on a screen and the dual-output (DRM lease) code at run time.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).

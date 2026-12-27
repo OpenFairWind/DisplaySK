@@ -353,6 +353,6 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 The Qt application has run headless on every desktop target, on an Android emulator (with touch) and in iPhone and iPad
 simulators, by touch in both; not yet on a real phone or tablet, nor by hand in a window. The Raspberry Pi player was tested on real hardware: a Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
 display, then with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`), touch included
-(2026-12-23). Not yet: the DRM, fbdev and evdev paths, DRM leases,
+(2026-12-23). DRM scaled to its 800×480 screen and touches through evdev ran there on 2026-12-27. Not yet: DRM on HDMI, fbdev on a screen, DRM leases,
 and joining a Wi-Fi network through NetworkManager with a real Wi-Fi chip. [reproducibility.md §5](reproducibility.md#5-verification-status)
 keeps the full list.
