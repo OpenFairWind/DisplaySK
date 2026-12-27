@@ -122,7 +122,8 @@ update() {
     exec 9>/run/displaysk-protect-sd.lock; flock 9
     remount rw "$RO" || die "cannot open the card: the new player is gone at the next start"
     trap closed EXIT; trap 'exit 1' INT TERM
-    put "$t/old" "$RO$PLAYER.old" && put "$SELF" "$RO$SELF" && units "$RO" && put "$t/new" "$RO$PLAYER"; r=$?
+    # this script may be running from the card: replaced there while open, it would keep the card writable
+    put "$t/old" "$RO$PLAYER.old" && { cmp -s "$SELF" "$RO$SELF" || put "$SELF" "$RO$SELF"; } && units "$RO" && put "$t/new" "$RO$PLAYER"; r=$?
     trap - EXIT; closed
     [ $r = 0 ] && cmp -s "$t/new" "$RO$PLAYER" || die "the card did not take the new player: it is gone at the next start"
   fi
