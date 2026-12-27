@@ -51,7 +51,7 @@ range is expected to give the same results.
 | signalk-server (e2e) | **2.38.0** | yes, in the commands below | only 2.38.0 tested |
 | Playwright (Python) | 1.64 | — | ≥ 1.40 |
 | Chromium / Chrome | Chrome 159 (local); Playwright's Chromium (CI) | — | any current |
-| ESP-IDF (firmware) | v5.5.7 (CI container `espressif/idf:release-v5.5`) | no | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
+| ESP-IDF (firmware) | v5.5.6 (CI container `espressif/idf:v5.5.6`) | yes, in CI | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
 | Firmware components | `esp_hosted` 2.13.1, `esp_wifi_remote` 1.6.5, `esp_websocket_client` 1.9.0, `usb_host_hid` 1.3.0, `mdns` 1.16.1 | no | resolved by the component manager on 2026-12-19; the CI build uploads `dependencies.lock` |
 | Olimex BSP | OLIMEX/ESP32-P4-PC `main` | no | pins `lvgl/lvgl 9.6.0~1`, `esp_lvgl_port 2.7.0` (vendored), `esp_video 1.4.1` |
 | Players: build | CMake ≥ 3.21 (Raspberry Pi only: 3.16), Ninja; Linux: `debian:bookworm` (gcc 12, Qt 6.4.2, SDL 2.26 for the Pi, libdrm 2.4.114); Windows: MSYS2 UCRT64 and its Qt 6, or Fedora 42's MinGW; macOS, Android, iOS: Qt **6.8.3**; Android: NDK 26.1, JDK 17 | Qt on macOS, Android, iOS: yes | LVGL and cJSON as above |
@@ -233,7 +233,8 @@ idf.py -B build/pcc6 -DMAST_BOARD=olimex_p4_pc_c6 set-target esp32p4 && idf.py -
 ```
 
 Use ESP-IDF 5.5.x (`. $IDF_PATH/export.sh`). The CI workflow runs the same three
-builds in the `espressif/idf:release-v5.5` container and fails if either breaks.
+builds in the `espressif/idf:v5.5.6` container and fails if either breaks. Use that version for a
+board: v5.5.7-324, in the v0.6.0 and v0.6.1 releases, lost packets between the Olimex board and its C6.
 Expected result (ESP-IDF v5.5.7, 2026-12-19): `Project build complete`, no compiler
 warnings, and an application image of 0x195aa0 bytes for `olimex_p4_pc` and 0x1d6640
 bytes for `waveshare_p4_module_devkit`, which leaves 60 % and 54 % of the 4 MB app
@@ -462,9 +463,9 @@ Readers should weigh results by how they were obtained. As of this revision:
 | DHCP or a static address on the Settings screen (`net_ip.c`, `net.c`, `settings_ui.c`) | 2026-12-27: `test_net_ip.c`, simulator scenario, `host-test/qemu/address.sh` (Ethernet), three firmware profiles built | verified in QEMU over Ethernet; Wi-Fi, two interfaces at once and a real board **not verified** |
 | The firmware in QEMU (§3.8) | 2026-12-27, ESP-IDF v5.5.6, QEMU esp-develop-9.2.2-20261109, signalk-server 2.38.0: all six tests | verified; what the emulator lacks is listed in §3.8 |
 | Quick taps during a repaint (`touch_queue_t`) | 2026-12-27: `test_touch.c`; `host-test/qemu/run.sh test` on a slowed computer (on a Mac: `taskpolicy -b`), where the old firmware lost a tap | verified in QEMU; on a board **not verified** |
-| The page chosen stays; reconnect after a proper close (`sk_client.c`) | 2026-12-27: `players/common/test/page-jump.js` fails with v0.6.0 and passes now on macOS arm64 and Intel (Rosetta), Linux arm64 and the Pi build (Docker) and in QEMU | verified; on a board **not verified** |
-| Bursts of values not dropped (`CONFIG_LWIP_TCP_RECVMBOX_SIZE`) | 2026-12-27, QEMU, signalk-server 2.38.0: 8 taps on a selector shown after 0.3 to 4 s before, 0.2 to 0.35 s now; packets sent again 48 of 567 before, 0 of 695 now (by hand, no script in the repository) | verified in QEMU; on a board **not verified** |
-| The last of two quick changes stays (`add_sub()`, `layout_path_every()`) | 2026-12-27: `players/common/test/quick-change.js` fails on the code before and passes now on macOS arm64 and Intel (Rosetta), Linux arm64 and the Pi build (Docker) and in QEMU, signalk-server 2.38.0; 2.31.1 on macOS arm64 | verified; on a board **not verified** |
+| The page chosen stays; reconnect after a proper close (`sk_client.c`) | 2026-12-27: `players/common/test/page-jump.js` fails with v0.6.0 and passes now on macOS arm64 and Intel (Rosetta), Linux arm64 and the Pi build (Docker) and in QEMU | verified; 2026-12-27 also on the Olimex + C6 (a temporary build with test commands, not in the repository) |
+| Bursts of values not dropped (`CONFIG_LWIP_TCP_RECVMBOX_SIZE`) | 2026-12-27, QEMU, signalk-server 2.38.0: 8 taps on a selector shown after 0.3 to 4 s before, 0.2 to 0.35 s now; packets sent again 48 of 567 before, 0 of 695 now (by hand, no script in the repository) | verified in QEMU; 2026-12-27 also on the Olimex + C6 (a temporary build with test commands, not in the repository) |
+| The last of two quick changes stays (`add_sub()`, `layout_path_every()`) | 2026-12-27: `players/common/test/quick-change.js` fails on the code before and passes now on macOS arm64 and Intel (Rosetta), Linux arm64 and the Pi build (Docker) and in QEMU, signalk-server 2.38.0; 2.31.1 on macOS arm64 | verified; 2026-12-27 also on the Olimex + C6 (a temporary build with test commands, not in the repository) |
 | One swipe, one page (`ui.c`) | 2026-12-27: found in the iPhone simulator, simulator scenario "a long swipe on the background…" (fails without the fix), then the iPhone simulator again | verified in simulators |
 | Other server versions | 2026-12-27, signalk-server 2.31.1 and 2.38.2: `e2e.py`, `e2e_remote.py`, and on the macOS arm64 player `instruments.sh` and `tls.js` | verified; other versions **not verified** |
 | Behind a reverse proxy that adds TLS (`test-e2e/tls-proxy.js`) | 2026-12-27, security off: `e2e.py`, `e2e_remote.py`, `smoke.sh` over `wss://` on macOS arm64 | verified with that small proxy; nginx, Caddy and a path prefix **not verified** |

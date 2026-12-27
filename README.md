@@ -28,11 +28,13 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 [**preview.mp4**](docs/preview.mp4): every widget and the main features in 90 seconds, no sound. It is the boards' firmware on an emulated ESP32-P4, with simulated boat data; a real board draws at its own speed. How it is made: [docs/reproducibility.md](docs/reproducibility.md#the-preview-film).
 
-## What's new since v0.6.1
+## What's new in v0.6.2
 
-On `main`, not in a release yet:
+[Download v0.6.2](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.6.2). Update the firmware of an Olimex board with the ESP32-C6, and the script on a Raspberry Pi with a protected card. Otherwise it is the same as v0.6.1.
 
+* **Fixed**: the ready-built firmware of v0.6.0 and v0.6.1 lost packets between the Olimex board and its ESP32-C6. The releases are now built with ESP-IDF v5.5.6, which does not do this.
 * **Fixed**: on a Raspberry Pi with a protected card, `sudo displaysk-protect-sd update` installed the new player but could leave the card writable until a restart. With the script of v0.6.1 or earlier, restart the Pi when it says so.
+* Versions: firmware and players 0.6.2; `displaysk-editor` is still 0.6.0 and the remote 0.2.0. From v0.4.4 or later, flashing the app alone is enough.
 
 ## What's new in v0.6.1
 
@@ -40,11 +42,12 @@ On `main`, not in a release yet:
 
 * **Fixed**: a display could jump back to the previous page by itself when the page was changed just as the server answered an older message, so the next tap could land on the wrong page. A page changed while the connection is down is now kept too.
 * **Fixed**: a board stayed on NO SIGNAL K when the server, or a proxy in front of it, closed the connection properly. A normal signalk-server restart was not affected.
-* **Fixed**: with many values on a page, the boards' firmware could show an answer from the server up to 3 seconds late: part of every burst of values was dropped and had to be sent again. In the emulator, a tap on a selector now shows within 0.35 s. Measured there only, not on a board.
+* **Fixed**: with many values on a page, the boards' firmware could show an answer from the server up to 3 seconds late: part of every burst of values was dropped and had to be sent again. On the Olimex board over Wi-Fi, a tap on a selector now shows within 0.23 s; it took up to 1.2 s.
 * **Fixed**: when a value changed twice within 200 ms, signalk-server kept the second change from the display. A switch, lamp or alarm that is reported only when it changes could then stay wrong. Controls and states now get every change at once; measured numbers get the newest value every 200 ms.
 * **New**: a [90-second film](docs/preview.mp4) of every widget and the main features.
 * Versions: firmware and players 0.6.1; `displaysk-editor` is still 0.6.0 and the remote 0.2.0. From v0.4.4 or later, flashing the app alone is enough.
-* Tested on computers and with the firmware in QEMU, not yet on a board.
+* Tested on computers, with the firmware in QEMU, and on the Olimex + ESP32-C6 board over Wi-Fi.
+* **Known problem**: on the Olimex board with the ESP32-C6, the ready-built firmware of v0.6.0 and v0.6.1 loses some packets on the link to the C6. The display stays connected or reconnects by itself. Fixed in v0.6.2.
 
 ## What's new in v0.6.0
 
