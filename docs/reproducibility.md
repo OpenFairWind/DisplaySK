@@ -296,6 +296,7 @@ A crash, a restart nobody asked for or a damaged heap fails the test. `memory.tx
 
 ```sh
 cd players/macos-arm64 && ./build.sh                        # or linux/, raspberry-pi/ ...; Windows: players/windows/build.sh (Docker)
+players/common/test/protect-sd.sh                           # the read-only SD card, on a pretend Raspberry Pi (Docker)
 sh players/common/test/run.sh --docker                      # config, keys, nmcli parsing (Linux, or in Docker)
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke             # headless, offline
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke HOST:PORT   # with the plugin's server
@@ -437,6 +438,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | The players before Qt, and the Raspberry Pi ones: build, protocol, UI and Settings (§3.9) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm`; every target rebuilt and rerun by hand on 2026-12-23 | verified, headless |
 | Player on a Raspberry Pi 3 B+ (Raspberry Pi OS trixie desktop, SDL, 800×480 DSI display) | by hand, 2026-12-23, 0.5.0 and 0.5.1, signalk-server 2.31.1 with security on | verified: access approved, layout and live values, Settings shown with the Wi-Fi list, start after a reboot (0.5.0). Then SDL on the console, no desktop (`SDL_VIDEODRIVER=kmsdrm`): start at boot, live values, and touch with the fix made after 0.5.1 |
 | Raspberry Pi 3 B+ on its 800×480 DSI screen, no desktop: DRM scaled from 1280×768, evdev touch, the systemd service (SDL) | 2026-12-27: player log, and the switch change received by the demo server; touches made by a script (`uinput`), a 28 s run with DRM | verified; the picture with DRM and a finger **not verified** |
+| Read-only SD card that keeps the settings (`protect-sd.sh`) | 2026-12-27: `players/common/test/protect-sd.sh`; on the Pi 3 B+: on, two settings saved, a player updated, the plug pulled once | verified on one Pi; a cut during a save, `off` there and the [guide](raspberry-pi-image.md) on an empty Raspberry Pi OS Lite card **not verified** |
 | Players on a Raspberry Pi: DRM on HDMI, fbdev on a screen, a keyboard through evdev, DRM leases for two outputs, joining Wi-Fi through NetworkManager with a real Wi-Fi chip | — | **not verified** |
 | DHCP or a static address on the Settings screen (`net_ip.c`, `net.c`, `settings_ui.c`) | 2026-12-27: `test_net_ip.c`, simulator scenario, `host-test/qemu/address.sh` (Ethernet), three firmware profiles built | verified in QEMU over Ethernet; Wi-Fi, two interfaces at once and a real board **not verified** |
 | The firmware in QEMU (§3.8) | 2026-12-27, ESP-IDF v5.5.6, QEMU esp-develop-9.2.2-20261109, signalk-server 2.38.0: all six tests | verified; what the emulator lacks is listed in §3.8 |

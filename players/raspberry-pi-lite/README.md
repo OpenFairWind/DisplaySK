@@ -9,6 +9,8 @@ This player turns a Pi into a DisplaySK display that works like the ESP32-P4 boa
 The player draws straight on the HDMI output (DRM/KMS). It reads touchscreens,
 mice and keyboards from `/dev/input`, and it joins Wi-Fi through NetworkManager.
 
+**Starting from an empty SD card?** Follow [A Raspberry Pi Lite player, from an empty card to the boat](../../docs/raspberry-pi-image.md).
+
 ## Install
 
 **Ready-built:** download the package for your Raspberry Pi OS from the [releases](https://github.com/OpenFairWind/DisplaySK/releases):
@@ -24,7 +26,7 @@ the original Pi Zero W or Pi 1.
 
 **From source:**
 
-1. Write **Raspberry Pi OS Lite (bookworm)**, 64-bit (or 32-bit), with Raspberry Pi Imager. You can set Wi-Fi there, or later on the display's Settings screen.
+1. Write **Raspberry Pi OS Lite** (bookworm or later), 64-bit (or 32-bit), with Raspberry Pi Imager. You can set Wi-Fi there, or later on the display's Settings screen.
 2. On the Pi:
    ```sh
    sudo apt install build-essential cmake ninja-build pkg-config libdrm-dev git

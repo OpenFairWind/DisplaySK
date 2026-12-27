@@ -34,14 +34,14 @@ On `main`, not in a release yet:
 * The players for macOS, Windows, Linux, Android, iOS and iPadOS are now one Qt application ([players/qt](players/qt/README.md)). The Raspberry Pi players are as before.
 * **Fixed**: the number on a slider now follows your finger; it used to wait for Signal K's answer.
 * **Small touchscreens** on a Raspberry Pi (800×480): the picture is scaled to the screen without a desktop too, and the demo has [pages made for one](demo/README.md#on-a-small-touchscreen).
-* **Raspberry Pi switched off at the breaker**: [`protect-sd.sh`](players/raspberry-pi-lite/README.md#switching-off-by-cutting-the-power) makes the SD card read-only and still keeps the display's settings.
+* **Raspberry Pi switched off at the breaker**: [`protect-sd.sh`](players/raspberry-pi-lite/README.md#switching-off-by-cutting-the-power) makes the SD card read-only and still keeps the display's settings. The [Raspberry Pi guide](docs/raspberry-pi-image.md) goes from an empty card to a finished display.
 * **Fixed**: a Raspberry Pi player that started before NetworkManager had no Wi-Fi list on its Settings screen.
 * **Fixed**: a quick tap could be lost while the screen was being repainted (boards and Raspberry Pi).
 * **Fixed**: one long swipe could turn two pages or more. Every display had this.
 * **Fixed**: Settings on a board without Wi-Fi (the Olimex board alone) no longer shows an empty list of networks.
 * **Fixed**: touch on a Raspberry Pi with SDL on the console, without a desktop.
 * The boards' firmware is now also tested in Espressif's QEMU, an emulated ESP32-P4 ([docs/reproducibility.md](docs/reproducibility.md#38-the-firmware-in-qemu)).
-* Tested headless on computers, in Android emulators and iPhone and iPad simulators, and the firmware in QEMU. Not yet on a board, on a real phone or tablet, nor by hand in a window.
+* Tested headless on computers, in Android emulators and iPhone and iPad simulators, and the firmware in QEMU. The Raspberry Pi player also ran on a Pi 3 B+ with an 800×480 touchscreen, its plug pulled included. Not yet on a board, on a real phone or tablet, nor by hand in a window.
 
 ![The demo boat: Overview, Lights, Power and Hydraulics](docs/display-x362.png)
 
@@ -128,6 +128,7 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 | [docs/architecture.md](docs/architecture.md) | How the system is built: components, deployment, firmware tasks, design decisions |
 | [docs/data-flow.md](docs/data-flow.md) | Every Signal K path and message, with sequence diagrams |
 | [docs/players.md](docs/players.md) | The display on a Raspberry Pi, a PC, a Mac, a phone or a tablet: design, two outputs, configuration, packaging |
+| [docs/raspberry-pi-image.md](docs/raspberry-pi-image.md) | A Raspberry Pi Lite player, from an empty SD card to the boat |
 | [docs/settings.md](docs/settings.md) | The Settings screen, view by view: Wi-Fi, server, display id, access, keyboard use |
 | [docs/tls.md](docs/tls.md) | `wss://` and `https://` to the Signal K server |
 | [docs/examples.md](docs/examples.md) | Worked examples: MDL source next to the rendered screens, commands, scenes, curl |

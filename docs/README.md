@@ -5,6 +5,7 @@
 | [architecture.md](architecture.md) | Problem statement, components, deployment, firmware task model, rendering, fail-safe behaviour, design decisions and limitations |
 | [data-flow.md](data-flow.md) | Signal K paths, connection life cycle, touch events and actions, commands, scenes, unit formatting, limits (with sequence diagrams) |
 | [players.md](players.md) | Players: the display on Raspberry Pi, Linux, Windows, macOS, Android, iOS and iPadOS: architecture, threads, two outputs, phones and tablets (with pictures), configuration, Wi-Fi through NetworkManager, packaging, tests |
+| [raspberry-pi-image.md](raspberry-pi-image.md) | A Raspberry Pi Lite player from an empty card: system, player, screen, a card that survives power cuts, copies for more displays |
 | [settings.md](settings.md) | The Settings screen, view by view: Wi-Fi, Signal K server, display id, access, certificate, keyboard use |
 | [tls.md](tls.md) | `wss://` and `https://` to the Signal K server: the certificate remembered on first use, what to do when it changes, cost and limits |
 | [examples.md](examples.md) | Worked examples: MDL source next to the rendered pages, the editor, the remote, and driving displays from other Signal K clients |

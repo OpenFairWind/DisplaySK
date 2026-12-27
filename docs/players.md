@@ -263,6 +263,10 @@ flowchart LR
 * **`nvs.json`** replaces the board's NVS: the server set on the Settings screen
   (`sk_server`), its TLS certificate's fingerprint (`sk_pin`), the device token (`sk_token`) and a pending access request (`sk_href`).
   It is written atomically (temporary file, then rename), so a power cut never leaves half a file.
+* **An SD card that survives power cuts** (Raspberry Pi): [`protect-sd.sh`](../players/common/protect-sd.sh) mounts the card
+  read-only under an overlay in memory (`overlayroot`). A timer compares the settings every 10 s and opens the card only to write a
+  change; `update` tries a new player on the screen before it writes it. For a whole card, see
+  [raspberry-pi-image.md](raspberry-pi-image.md).
 * **`splash.bin`**, next to it, replaces the board's 1 MB `splash` flash partition
   (`shim_partition.c`): the splash screen image the editor sent, with its header. Like flash,
   bytes never written read as 0xFF; a damaged file only brings back the built-in logo.
@@ -275,6 +279,7 @@ With `network = networkmanager` (the Pi targets), the Settings screen behaves as
 P4 + C6: Scan, a list of networks, a password typed with the keyboard, Forget. Behind it,
 `net_player.c` runs `nmcli` without a shell. A network chosen on the screen becomes the
 NetworkManager connection **DisplaySK**, with autoconnect priority 100. Forget deletes it.
+At power-up the player is often there first, so it keeps looking for NetworkManager and the Wi-Fi device: every 3 s for a minute, then every 30 s.
 Connections made by Raspberry Pi Imager are left alone and used when DisplaySK's is gone.
 
 ```mermaid
@@ -335,6 +340,7 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | Test | What it checks | Where it runs |
 |---|---|---|
 | `players/common/test/run.sh` | config parsing and id rules, Linux keys → firmware key logic, `nmcli` output parsing | CI (Linux), or `--docker` |
+| `players/common/test/protect-sd.sh` | the read-only SD card on a pretend Pi: settings saved, nothing else written, `off`, `update` and its way back | by hand (Docker, privileged container) |
 | `players/common/test/smoke.sh` | a real build, headless: page snapshot, F2 → Settings, clean exit; with a server, a layout must arrive | CI on every target (with signalk-server 2.38.0 on Linux x86_64) |
 | `players/qt/test/smoke-ios.sh`, `smoke-android.sh` | the same steps inside the app, in a simulator or emulator, and a picture of its screen; `smoke-ios-temp.sh` does it in a new iPhone and a new iPad simulator | CI (offline) |
 | `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device or an expired token asks again | CI (Linux x86_64), by hand on the others |

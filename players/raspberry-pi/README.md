@@ -12,6 +12,8 @@ Pi 4 and Pi 5 have two micro-HDMI outputs, and you can run the player in one of 
 | desktop, mirrored | `desktop-mirror.conf` | one window per monitor, the same picture (or use the desktop's own mirroring) |
 | desktop, independent | `desktop-independent.conf` | two full-screen windows, one DisplaySK each |
 
+For a console player from an empty SD card, follow [the guide](../../docs/raspberry-pi-image.md) with this folder's player.
+
 ## Install
 
 **Ready-built (64-bit Raspberry Pi OS):** download `displaysk-player-raspberry-pi-arm64.tar.gz` from the [releases](https://github.com/OpenFairWind/DisplaySK/releases), unpack it, `cd displaysk-player-raspberry-pi-arm64/raspberry-pi` and run `install.sh` as below (skip `./build.sh`). You still need `libsdl2-2.0-0` (`sudo apt install libsdl2-2.0-0`; the desktop image has it).

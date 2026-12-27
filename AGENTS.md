@@ -50,6 +50,7 @@ cd host-test && cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_spla
 host-test/qemu/run.sh build && SK=... WS_MODULE=... host-test/qemu/run.sh test /tmp/qemu   # the firmware in QEMU (ESP-IDF sourced), ~2 min
 python3 docs/schemas/validate.py                                    # compiler output vs JSON Schema
 cd players/macos-arm64 && ./build.sh                                # player, needs Qt 6 (or players/linux, --docker for Linux/Windows; players/ios, players/android)
+players/common/test/protect-sd.sh                                   # the read-only SD card of a Raspberry Pi (Docker)
 sh players/common/test/run.sh --docker                              # player config, keys, nmcli parsing (Linux, or in Docker)
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke   # headless run of a built player
 demo/run.sh                                                         # demo server on port 3400 (Ctrl-C stops it); then:
@@ -147,7 +148,8 @@ the same Pi with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`, no desktop): star
 On 2026-12-27: the firmware itself in QEMU (layouts, Settings, touch, keyboard, mouse, TLS, tokens, DHCP and a static address over Ethernet);
 TLS, mDNS and touch in the Android emulator and the iPhone simulator; TLS on Windows (Wine); signalk-server 2.31.1 and 2.38.2; a TLS reverse
 proxy; read-only guests; an expired token.
-The Raspberry Pi 3 B+ again on 2026-12-27: DRM scaled to its 800x480 screen, with scripted touches through evdev.
-**Not verified**: a static address over Wi-Fi or on a board; everything of 0.6.0 on a board; DRM on HDMI;
+The Raspberry Pi 3 B+ again on 2026-12-27: DRM scaled to its 800x480 screen, with scripted touches through evdev;
+the SD card made read-only (`players/common/protect-sd.sh`), a player updated on it and the plug pulled.
+**Not verified**: `docs/raspberry-pi-image.md` from start to end on an empty card; a static address over Wi-Fi or on a board; everything of 0.6.0 on a board; DRM on HDMI;
 fbdev on a screen and the dual-output (DRM lease) code at run time.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).
