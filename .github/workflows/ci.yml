@@ -390,6 +390,9 @@ jobs:
       - name: The page chosen stays (a late answer, a link closed by the server)
         if: matrix.server
         run: WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws" node players/common/test/page-jump.js players/linux/build/displaysk-player smoke/page-jump
+      - name: Two quick changes (the server must not swallow the second)
+        if: matrix.server
+        run: WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws" node players/common/test/quick-change.js players/linux/build/displaysk-player smoke/quick-change localhost:3000
       - name: Switches and boat drawings, on the demo
         if: matrix.server
         env:

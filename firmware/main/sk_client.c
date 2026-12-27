@@ -60,6 +60,7 @@ static uint32_t s_req_id;
 /* A page chosen here stays until the server has caught up. The plugin answers every
    announce with the page it knows, and that answer can cross a change on its way: without
    this it brought the old page back, under the user's next tap. All under g_layout_mtx. */
+#define PERIOD_MS     200          /* measured values: the newest of each period */
 #define PAGE_WAIT_MS  5000         /* no answer that long after sending: believe the server again */
 static struct {
     int to_send;                   /* -1 none; kept while there is no link */
@@ -348,12 +349,16 @@ static cJSON *put_msg(const char *path, cJSON **value_parent)
     return root;
 }
 
-static void add_sub(cJSON *arr, const char *path, int min_period)
+/* every: each change at once. Otherwise the newest value of each PERIOD_MS, nothing while none comes, so a
+   dead sensor still shows "--" after the stale time. Never "minPeriod": signalk-server throws away what
+   comes sooner, so the last change of a switch could be lost for good. "period" alone will not do for a
+   switch either: of two sources in one period it sends the newer one first. */
+static void add_sub(cJSON *arr, const char *path, bool every)
 {
     cJSON *s = cJSON_CreateObject();
     cJSON_AddStringToObject(s, "path", path);
-    cJSON_AddStringToObject(s, "policy", "instant");
-    if (min_period) cJSON_AddNumberToObject(s, "minPeriod", min_period);
+    cJSON_AddStringToObject(s, "policy", every ? "instant" : "fixed");
+    if (!every) cJSON_AddNumberToObject(s, "period", PERIOD_MS);
     cJSON_AddItemToArray(arr, s);
 }
 
@@ -370,18 +375,21 @@ static void send_subscriptions(void)
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "context", "vessels.self");
     cJSON *arr = cJSON_AddArrayToObject(root, "subscribe");
-    add_sub(arr, P("*"), 0);
-    /* "instant": no cached re-sends, so a dead sensor shows "--" after the stale time */
+    add_sub(arr, P("*"), true);
     lock();
     int n = g_layout->npaths;
-    for (int i = 0; i < n; i++) add_sub(arr, g_layout->paths[i].path, 200);
+    for (int i = 0; i < n; i++) add_sub(arr, g_layout->paths[i].path, layout_path_every(g_layout, i));
     /* positions, the attitude and notifications come as objects: subscribe to those too, once each */
     for (int i = 0; i < n; i++) {
         char obj[L_PATH], prev[L_PATH];
         if (!layout_object_path(g_layout->paths[i].path, obj, sizeof(obj))) continue;
-        bool dup = false;
-        for (int j = 0; j < i && !dup; j++) dup = layout_object_path(g_layout->paths[j].path, prev, sizeof(prev)) && !strcmp(prev, obj);
-        if (!dup) add_sub(arr, obj, 200);
+        bool dup = false, every = false;
+        for (int j = 0; j < n && !dup; j++) {
+            if (!layout_object_path(g_layout->paths[j].path, prev, sizeof(prev)) || strcmp(prev, obj)) continue;
+            dup = j < i;
+            every = every || layout_path_every(g_layout, j);
+        }
+        if (!dup) add_sub(arr, obj, every);
     }
     unlock();
     send_json(root);

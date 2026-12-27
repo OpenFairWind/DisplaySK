@@ -538,6 +538,29 @@ bool layout_object_path(const char *path, char *out, size_t n)
     return true;
 }
 
+bool layout_path_every(const layout_t *L, int path)
+{
+    for (int i = 0; i < L->nwidgets; i++) {
+        const lwidget_t *w = &L->wd[i];
+        if (w->state == path) return true;
+        switch (w->type) {
+        case WT_TEXT: case WT_BUTTON: case WT_SLIDER: case WT_LED: case WT_SELECT: case WT_ALERT:
+        case WT_AUTOPILOT: case WT_SWITCH: case WT_DIMMER: case WT_STEPPER:
+            if (w->path == path) return true;
+            for (int k = 0; k < L_MAX_EXTRA; k++) {
+                if (w->extra[k] == path && !(w->type == WT_AUTOPILOT && k == PX_HEAD)) return true;   /* the heading is measured */
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    for (int i = 0; i < L->nshapes; i++) {
+        if (L->shapes[i].state == path) return true;
+    }
+    return false;
+}
+
 static int set_scalar(layout_t *L, const char *path, const cJSON *v, int64_t now)
 {
     if (cJSON_IsNumber(v)) return layout_set_path(L, path, V_NUM, v->valuedouble, NULL, now) >= 0;

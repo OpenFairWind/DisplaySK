@@ -66,6 +66,7 @@ static void test_pilot(void)
     const lwidget_t *w = &M->wd[0];
     layout_pilot(M, w, 1000, &p);
     assert(!p.known && !p.engaged && !p.has_num && !strcmp(p.name, "--") && p.opt == -1);
+    assert(layout_path_every(M, M->wd[0].path) && layout_path_every(M, M->wd[0].extra[PX_TGT]) && !layout_path_every(M, M->wd[0].extra[PX_HEAD]));
     setj(M, "steering.autopilot.state", "\"auto\"", 1000); setj(M, "steering.autopilot.target", "1", 1000); setj(M, "steering.autopilot.target.h", "2", 1000);
     layout_pilot(M, w, 1000, &p);
     assert(p.known && p.engaged && p.fresh && p.opt == 0 && !p.wind && p.num == 2 && p.num_fresh && !strcmp(p.name, "AUTO"));
@@ -257,6 +258,9 @@ static void test_panel(void)
     assert(w[0].type == WT_SWITCH && w[1].swatch && w[2].type == WT_DIMMER && w[2].vert && w[3].step == 2 && w[4].nrows == 2);
     assert(w[4].runit[0] == U_V && w[4].runit[1] == U_W && w[4].rdec[1] == 1 && w[5].dir == DIR_UP && w[5].idle == 0.5f && w[7].cap == 200);
     assert(w[8].tabs == 1);   /* only pages that exist */
+    /* every change of a control at once, of a measured value only the newest */
+    assert(layout_path_every(M, w[0].path) && layout_path_every(M, w[2].path) && layout_path_every(M, w[2].extra[0]) && layout_path_every(M, w[3].path));
+    assert(!layout_path_every(M, w[4].path) && !layout_path_every(M, w[5].path) && !layout_path_every(M, w[6].path) && !layout_path_every(M, w[6].extra[0]));
     /* a switch is never stale; objects and text count as mdl.js switchState() says */
     assert(layout_switch(M, &w[0], w[0].path) == -1);
     setj(M, "s.state", "true", 1);

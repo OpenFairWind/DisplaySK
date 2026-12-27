@@ -345,6 +345,7 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | `players/qt/test/smoke-ios.sh`, `smoke-android.sh` | the same steps inside the app, in a simulator or emulator, and a picture of its screen; `smoke-ios-temp.sh` does it in a new iPhone and a new iPad simulator | CI (offline) |
 | `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device or an expired token asks again | CI (Linux x86_64), by hand on the others |
 | `players/common/test/page-jump.js` | the page the user chose stays when the server answers late or closes the link; needs only `ws` | CI (Linux x86_64, QEMU), by hand on the others |
+| `players/common/test/quick-change.js` | two changes 50 ms apart end on the second one, on a real signalk-server with the plugin | CI (Linux x86_64, QEMU), by hand on the others |
 | `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
 | `players/qt/test/mdns-android.sh` | the APK as installed, release build included, finds a server announced inside the emulator | by hand |
 | `players/common/test/mdns-apple.py` | the same through Bonjour, registered for this Mac only | by hand; the iPhone simulator |

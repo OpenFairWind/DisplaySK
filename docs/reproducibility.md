@@ -284,6 +284,7 @@ host-test/qemu/run.sh player --server localhost:3400 --id q --data-dir /tmp/q --
 |---|---|
 | `smoke.sh`, `x362.sh`, `instruments.sh`, `tls.js` | as on the players (§3.9): layouts, Settings, switches, the timer and the autopilot, certificates and tokens |
 | `page-jump.js` | the page the user chose stays: a late answer with the old page, to and fro faster than the server, a link closed by the server |
+| `quick-change.js` | two changes 50 ms apart: the display ends on the second one (a switch, one with two sources, a number) |
 | `board.sh` | the touchscreen unplugged and plugged in again, the mouse, a restart that keeps the server and the id |
 | `address.sh` | DHCP, a static address typed on the Settings screen (a wrong gateway refused), the restart that keeps it, back to DHCP |
 
@@ -463,6 +464,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Quick taps during a repaint (`touch_queue_t`) | 2026-12-27: `test_touch.c`; `host-test/qemu/run.sh test` on a slowed computer (on a Mac: `taskpolicy -b`), where the old firmware lost a tap | verified in QEMU; on a board **not verified** |
 | The page chosen stays; reconnect after a proper close (`sk_client.c`) | 2026-12-27: `players/common/test/page-jump.js` fails with v0.6.0 and passes now on macOS arm64 and Intel (Rosetta), Linux arm64 and the Pi build (Docker) and in QEMU | verified; on a board **not verified** |
 | Bursts of values not dropped (`CONFIG_LWIP_TCP_RECVMBOX_SIZE`) | 2026-12-27, QEMU, signalk-server 2.38.0: 8 taps on a selector shown after 0.3 to 4 s before, 0.2 to 0.35 s now; packets sent again 48 of 567 before, 0 of 695 now (by hand, no script in the repository) | verified in QEMU; on a board **not verified** |
+| The last of two quick changes stays (`add_sub()`, `layout_path_every()`) | 2026-12-27: `players/common/test/quick-change.js` fails on the code before and passes now on macOS arm64 and Intel (Rosetta), Linux arm64 and the Pi build (Docker) and in QEMU, signalk-server 2.38.0; 2.31.1 on macOS arm64 | verified; on a board **not verified** |
 | One swipe, one page (`ui.c`) | 2026-12-27: found in the iPhone simulator, simulator scenario "a long swipe on the background…" (fails without the fix), then the iPhone simulator again | verified in simulators |
 | Other server versions | 2026-12-27, signalk-server 2.31.1 and 2.38.2: `e2e.py`, `e2e_remote.py`, and on the macOS arm64 player `instruments.sh` and `tls.js` | verified; other versions **not verified** |
 | Behind a reverse proxy that adds TLS (`test-e2e/tls-proxy.js`) | 2026-12-27, security off: `e2e.py`, `e2e_remote.py`, `smoke.sh` over `wss://` on macOS arm64 | verified with that small proxy; nginx, Caddy and a path prefix **not verified** |
