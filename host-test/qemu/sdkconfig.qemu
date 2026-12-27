@@ -5,6 +5,8 @@ CONFIG_MAST_NET_ETH=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../firmware/partitions.csv"
 # QEMU's network card (OpenCores)
 CONFIG_ETH_USE_OPENETH=y
+# 4 by default: the emulated card loses part of a burst of values, too
+CONFIG_ETH_OPENETH_DMA_RX_BUFFER_NUM=32
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 # the server is the computer that runs QEMU; the "server" command names another
 CONFIG_MAST_DISPLAY_ID="qemu"

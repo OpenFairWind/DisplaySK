@@ -53,6 +53,7 @@ cd players/macos-arm64 && ./build.sh                                # player, ne
 players/common/test/protect-sd.sh                                   # the read-only SD card of a Raspberry Pi (Docker)
 sh players/common/test/run.sh --docker                              # player config, keys, nmcli parsing (Linux, or in Docker)
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke   # headless run of a built player
+WS_MODULE=... node players/common/test/page-jump.js players/macos-arm64/build/displaysk-player /tmp/pj   # the page chosen stays (a late or closing server)
 demo/run.sh                                                         # demo server on port 3400 (Ctrl-C stops it); then:
 sh players/common/test/x362.sh players/macos-arm64/build/displaysk-player /tmp/x362 localhost:3400   # switches and drawings on a player
 sh players/qt/test/screenshots-mobile.sh ios|android APP DEVICE NAME docs/players HOST:PORT   # phone and tablet pictures (docs/reproducibility.md 3.9)
@@ -86,7 +87,7 @@ Pass `SK_PORT` if port 3000 is busy.
    the stub mutex has a `sim_on_give` hook for forcing interleavings, and fails the run when it is taken twice), a `test.js` case, an e2e step,
    or a script in `host-test/qemu/` for the network, the tasks and what is saved. Check that it fails without the fix.
 7. **Generated files**: never hand-edit `firmware/main/fonts/*.c` (lv_font_conv, command in docs/reproducibility.md 3.9), `firmware/main/splash_logo.c`
-   (`splash/png2c.py` from `splash/displaysk.png`), `docs/display-*.png`, `docs/pages/`, `docs/settings/`, `docs/splash/` (`figures.sh`), `docs/screenshots/` (e2e tests) or `docs/players/` (`players/common/test/screenshots.sh`; `player-{iphone,ipad,android,tablet}-*`: `players/qt/test/screenshots-mobile.sh`).
+   (`splash/png2c.py` from `splash/displaysk.png`), `docs/display-*.png`, `docs/pages/`, `docs/settings/`, `docs/splash/` (`figures.sh`), `docs/screenshots/` (e2e tests), `docs/preview.mp4` and `.png` (`host-test/qemu/preview.sh`) or `docs/players/` (`players/common/test/screenshots.sh`; `player-{iphone,ipad,android,tablet}-*`: `players/qt/test/screenshots-mobile.sh`).
 8. **No secrets in git.** `sdkconfig` holds the Wi-Fi password and the Signal K token and is ignored;
    commit only `sdkconfig.defaults` and `profiles/*.defaults`.
 9. **Documentation follows behaviour**: README.md, MDL.md, `signalk-remote/README.md`, `docs/` and the

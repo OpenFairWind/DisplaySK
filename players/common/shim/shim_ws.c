@@ -42,6 +42,7 @@ struct shim_ws {
     shim_conn_t *conn;           /* NULL: none */
     shim_attach_t attach;        /* the certificate check, for wss:// */
     volatile bool connected;
+    bool close_reconnect;
 };
 
 static char *dup_str(const char *s) { if (!s) return NULL; size_t n = strlen(s) + 1; char *d = malloc(n); if (d) memcpy(d, s, n); return d; }
@@ -62,6 +63,7 @@ esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_clie
     w->ping_s = cfg->ping_interval_sec > 0 ? cfg->ping_interval_sec : 10;
     w->pong_s = cfg->pingpong_timeout_sec > 0 ? cfg->pingpong_timeout_sec : 120;
     w->attach = cfg->crt_bundle_attach;
+    w->close_reconnect = cfg->enable_close_reconnect;
     return w;
 }
 
@@ -348,7 +350,7 @@ static void client_thread(void *arg)
         plat_mutex_unlock(&w->m);
         if (!ok) ESP_LOGE(TAG, "bad URI %s", w->uri ? w->uri : "");
         else session(w, host, port, tls, path);
-        if (w->stop_req) break;
+        if (w->stop_req || (w->err.error_type == WEBSOCKET_ERROR_TYPE_SERVER_CLOSE && !w->close_reconnect)) break;
         nap(w, w->reconnect_ms);
     }
 }

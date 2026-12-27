@@ -314,6 +314,7 @@ jobs:
           path: |
             ${{ runner.temp }}/qemu/*.txt
             ${{ runner.temp }}/qemu/*/*.ppm
+            ${{ runner.temp }}/qemu/*/player.log
 
   # Players (players/): the firmware's UI on computers, phones and tablets. One Qt C++ application
   # (players/qt) for Linux, Windows, macOS, Android, iOS and iPadOS; C with DRM, fbdev and SDL for the
@@ -386,6 +387,9 @@ jobs:
       - name: TLS (its own signalk-server with SSL and security on)
         if: matrix.server
         run: node players/common/test/tls.js players/linux/build/displaysk-player "$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" smoke/tls
+      - name: The page chosen stays (a late answer, a link closed by the server)
+        if: matrix.server
+        run: WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws" node players/common/test/page-jump.js players/linux/build/displaysk-player smoke/page-jump
       - name: Switches and boat drawings, on the demo
         if: matrix.server
         env:

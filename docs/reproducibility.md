@@ -283,6 +283,7 @@ host-test/qemu/run.sh player --server localhost:3400 --id q --data-dir /tmp/q --
 | Test | What the firmware does there |
 |---|---|
 | `smoke.sh`, `x362.sh`, `instruments.sh`, `tls.js` | as on the players (§3.9): layouts, Settings, switches, the timer and the autopilot, certificates and tokens |
+| `page-jump.js` | the page the user chose stays: a late answer with the old page, to and fro faster than the server, a link closed by the server |
 | `board.sh` | the touchscreen unplugged and plugged in again, the mouse, a restart that keeps the server and the id |
 | `address.sh` | DHCP, a static address typed on the Settings screen (a wrong gateway refused), the restart that keeps it, back to DHCP |
 
@@ -291,6 +292,20 @@ A crash, a restart nobody asked for or a damaged heap fails the test. `memory.tx
 | Emulated | Replaced by a stand-in (`host-test/qemu/components/`) | Not there |
 |---|---|---|
 | both cores, FreeRTOS, PSRAM, flash and NVS, timers, AES/SHA/RSA, lwIP over an Ethernet controller | the panel (a frame buffer in PSRAM, same LVGL port and rotation), USB touchscreen, keyboard and mouse (same reports, `touch.c` unchanged), the PSRAM's size check | HDMI, the IP101 PHY, real USB, Wi-Fi and the C6, v1 silicon, real speed: say nothing about frame rates from it |
+
+#### The preview film
+
+`docs/preview.mp4` (90 s, 1600×900, no sound) and the picture that links to it, `docs/preview.png`, are recordings of the emulated board:
+
+```sh
+SK=/path/to/signalk-server WS_MODULE=/path/to/node_modules/ws host-test/qemu/preview.sh /tmp/preview     # about 4 min
+host-test/qemu/preview.sh cut /tmp/preview     # the captions again, without recording
+```
+
+It starts the demo ([demo/](../demo/README.md)) and a second server with `boat.js` and the pretend autopilot, drives two emulated boards
+by touch and keyboard (`preview.py` has the scenes), copies the panel's memory 30 times a second and adds the frame, the captions and the
+finger marks. It needs ffmpeg with x264, Pillow and `host-test/sim` built once (the captions' font). Look at the film before you commit it:
+the script does not check what the pages show.
 
 ### 3.9 Players
 
@@ -311,6 +326,9 @@ API_SERVER=localhost:3400 sh players/common/test/x362.sh players/android/build/d
 security on and checks the whole of [tls.md](tls.md): first use, access request over https, layout over wss, restart,
 a changed certificate refused and then trusted by keyboard, a deleted device (401: the token is dropped and access asked for again), and the hint for a `ws://` address. `players/common/test/mdns.py`
 (about 30 s, in a container only) checks which announced server a Linux player chooses.
+
+`WS_MODULE=/path/to/node_modules/ws node players/common/test/page-jump.js BIN OUT` (about 20 s) is a pretend server that answers
+late and closes the link: the page chosen on the display must stay.
 
 `players/common/test/instruments.sh BIN OUT HOST:PORT` shows the drawn widgets on a built
 player, taps the charger selector, the timer and the autopilot, and checks on the server that the
@@ -443,6 +461,8 @@ Readers should weigh results by how they were obtained. As of this revision:
 | DHCP or a static address on the Settings screen (`net_ip.c`, `net.c`, `settings_ui.c`) | 2026-12-27: `test_net_ip.c`, simulator scenario, `host-test/qemu/address.sh` (Ethernet), three firmware profiles built | verified in QEMU over Ethernet; Wi-Fi, two interfaces at once and a real board **not verified** |
 | The firmware in QEMU (§3.8) | 2026-12-27, ESP-IDF v5.5.6, QEMU esp-develop-9.2.2-20261109, signalk-server 2.38.0: all six tests | verified; what the emulator lacks is listed in §3.8 |
 | Quick taps during a repaint (`touch_queue_t`) | 2026-12-27: `test_touch.c`; `host-test/qemu/run.sh test` on a slowed computer (on a Mac: `taskpolicy -b`), where the old firmware lost a tap | verified in QEMU; on a board **not verified** |
+| The page chosen stays; reconnect after a proper close (`sk_client.c`) | 2026-12-27: `players/common/test/page-jump.js` fails with v0.6.0 and passes now on macOS arm64 and Intel (Rosetta), Linux arm64 and the Pi build (Docker) and in QEMU | verified; on a board **not verified** |
+| Bursts of values not dropped (`CONFIG_LWIP_TCP_RECVMBOX_SIZE`) | 2026-12-27, QEMU, signalk-server 2.38.0: 8 taps on a selector shown after 0.3 to 4 s before, 0.2 to 0.35 s now; packets sent again 48 of 567 before, 0 of 695 now (by hand, no script in the repository) | verified in QEMU; on a board **not verified** |
 | One swipe, one page (`ui.c`) | 2026-12-27: found in the iPhone simulator, simulator scenario "a long swipe on the background…" (fails without the fix), then the iPhone simulator again | verified in simulators |
 | Other server versions | 2026-12-27, signalk-server 2.31.1 and 2.38.2: `e2e.py`, `e2e_remote.py`, and on the macOS arm64 player `instruments.sh` and `tls.js` | verified; other versions **not verified** |
 | Behind a reverse proxy that adds TLS (`test-e2e/tls-proxy.js`) | 2026-12-27, security off: `e2e.py`, `e2e_remote.py`, `smoke.sh` over `wss://` on macOS arm64 | verified with that small proxy; nginx, Caddy and a path prefix **not verified** |
