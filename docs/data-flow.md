@@ -85,7 +85,7 @@ sequenceDiagram
   participant P as Plugin (index.js)
   D->>S: mDNS query _signalk-wss._tcp and _signalk-ws._tcp (unless a server is set on the screen or in menuconfig)
   D->>S: WebSocket /signalk/v1/stream?subscribe=none [Bearer token]
-  D->>S: unsubscribe all, then subscribe displays.ID.* and every layout path (policy instant, minPeriod 200 ms)
+  D->>S: unsubscribe all, then subscribe displays.ID.* and every layout path (controls and states: instant. Measured values: fixed, period 200 ms)
   D->>S: PUT displays.announce {id, fw, w, h, touch, board, net, rssi}
   S->>P: announce handler
   P->>P: seen(id), register PUT handlers for displays.ID.*

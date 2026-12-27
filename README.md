@@ -35,6 +35,7 @@ On `main`, not in a release yet:
 * **Fixed**: a display could jump back to the previous page by itself when the page was changed just as the server answered an older message, so the next tap could land on the wrong page. A page changed while the connection is down is now kept too.
 * **Fixed**: a board stayed on NO SIGNAL K when the server, or a proxy in front of it, closed the connection properly. A normal signalk-server restart was not affected.
 * **Fixed**: with many values on a page, the boards' firmware could show an answer from the server up to 3 seconds late: part of every burst of values was dropped and had to be sent again. In the emulator, a tap on a selector now shows within 0.35 s. Measured there only, not on a board.
+* **Fixed**: when a value changed twice within 200 ms, signalk-server kept the second change from the display. A switch, lamp or alarm that is reported only when it changes could then stay wrong. Controls and states now get every change at once; measured numbers get the newest value every 200 ms.
 
 ## What's new in v0.6.0
 

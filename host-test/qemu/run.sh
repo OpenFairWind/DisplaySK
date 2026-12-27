@@ -59,6 +59,7 @@ tests() {
   one address sh "$HERE/address.sh" "$B" "$OUT/address" "localhost:$P0" & a=$!
   one tls env HTTP_PORT=$((P0 + 2)) SSL_PORT=$((P0 + 3)) node "$T/tls.js" "$B" "$SK" "$OUT/tls" & wait $a $!
   one page_jump env PORT=$((P0 + 2)) SETTLE=2000 node "$T/page-jump.js" "$B" "$OUT/page_jump"
+  one quick_change node "$T/quick-change.js" "$B" "$OUT/quick_change" "localhost:$((P0 + 1))"      # last: it restarts the plugin
   grep -h "heap internal\|stack sk_tx\|stack taskLVGL\|stack websocket" "$OUT"/*/player.log | sed 's/.*qemu: //' | sort | uniq | head -40 > "$OUT/memory.txt"
   [ ! -f "$OUT/failed" ] || exit 1
   echo "QEMU tests passed"

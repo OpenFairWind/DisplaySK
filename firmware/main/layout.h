@@ -209,6 +209,10 @@ int layout_set_path(layout_t *L, const char *path, vkind_t kind, double num, con
    (navigation.position.latitude). The path of the object, to subscribe to, into out: true;
    false when path is not a member of one. Same rule as mdl.js objectOf(). */
 bool layout_object_path(const char *path, char *out, size_t n);
+/* Must every change of paths[path] reach the display at once? True for the controls and the states
+   (switch, button, lamp, alert, autopilot...), false for what is only measured: the server may
+   thin that out, as long as the last value comes. */
+bool layout_path_every(const layout_t *L, int path);
 /* A JSON value from Signal K: a scalar, an object (each member) or null (clears an object's
    members: a notification that went away). Returns how many paths of the layout it set. */
 int layout_set_json(layout_t *L, const char *path, const cJSON *val, int64_t now_ms);
