@@ -57,6 +57,9 @@ CONFIG_LV_FS_MEMFS_LETTER=77
 
 # Signal K / websocket
 CONFIG_LWIP_MAX_SOCKETS=16
+# signalk-server sends each value as a small packet of its own: with the default 6, lwIP dropped
+# part of every burst, and it came again 0.3 to 2.5 s later. The window (5760 bytes) still bounds the memory.
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 
 # Fixed addresses (Settings > Address): the DNS server of the interface in use, Ethernet or Wi-Fi
 CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF=y

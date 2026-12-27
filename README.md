@@ -22,12 +22,19 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
+## Preview
+
+[![A frame of the preview: the demo boat's Overview page. Click to play.](docs/preview.png)](docs/preview.mp4)
+
+[**preview.mp4**](docs/preview.mp4): every widget and the main features in 90 seconds, no sound. It is the boards' firmware on an emulated ESP32-P4, with simulated boat data; a real board draws at its own speed. How it is made: [docs/reproducibility.md](docs/reproducibility.md#the-preview-film).
+
 ## What's new since v0.6.0
 
 On `main`, not in a release yet:
 
 * **Fixed**: a display could jump back to the previous page by itself when the page was changed just as the server answered an older message, so the next tap could land on the wrong page. A page changed while the connection is down is now kept too.
 * **Fixed**: a board stayed on NO SIGNAL K when the server, or a proxy in front of it, closed the connection properly. A normal signalk-server restart was not affected.
+* **Fixed**: with many values on a page, the boards' firmware could show an answer from the server up to 3 seconds late: part of every burst of values was dropped and had to be sent again. In the emulator, a tap on a selector now shows within 0.35 s. Measured there only, not on a board.
 
 ## What's new in v0.6.0
 

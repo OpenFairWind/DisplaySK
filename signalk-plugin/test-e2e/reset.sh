@@ -7,6 +7,7 @@
 # SECURITY=1: security on, with test users and device tokens (secure.js). TLS=1: https and wss on
 # SK_PORT, the redirect on SK_PORT + 1. Both: a CONF of their own, and the same values for the e2e scripts.
 # READONLY=1 (with SECURITY=1): "Allow Readonly Access", nobody needs a login to read.
+# SAMPLE=0: without the sample NMEA data (for boat.js alone).
 # Pass the same SK_PORT and CONF to the e2e scripts. It stops only the server and the fake displays
 # that use this CONF, then starts fresh ones.
 SK=${SK:-signalk-server}
@@ -15,6 +16,7 @@ SK_PORT=${SK_PORT:-3000}
 SECURITY=${SECURITY:-0}
 TLS=${TLS:-0}
 READONLY=${READONLY:-0}
+SAMPLE_ARGS="--sample-nmea0183-data --override-timestamps"; [ "${SAMPLE:-1}" = 0 ] && SAMPLE_ARGS=
 export SK_PORT CONF SECURITY TLS READONLY
 HERE=$(cd "$(dirname "$0")" && pwd)
 pkill -f "node fake_display.js [a-z]* $CONF\$"; pkill -f "signalk-server -c $CONF"; sleep 1
@@ -33,7 +35,7 @@ if [ "$SECURITY$TLS" != 00 ]; then
   node "$HERE/secure.js" "$(command -v "$SK")" "$CONF" "$SECURITY" "$TLS" || exit 1
 fi
 if [ "$TLS" = 1 ]; then URL="https://localhost:$SK_PORT"; HTTP_PORT=$((SK_PORT + 1)); export SSLPORT=$SK_PORT; fi
-(cd "$CONF" && PORT=$HTTP_PORT nohup "$SK" -c "$CONF" --sample-nmea0183-data --override-timestamps > "$CONF/sk.log" 2>&1 &)
+(cd "$CONF" && PORT=$HTTP_PORT nohup "$SK" -c "$CONF" $SAMPLE_ARGS > "$CONF/sk.log" 2>&1 &)
 # wait until the server answers (up to 60 s), instead of a fixed sleep
 i=0
 until curl -sfk "$URL/signalk" > /dev/null; do
