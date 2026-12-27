@@ -40,11 +40,12 @@ On `main`, not in a release yet:
 
 * **Fixed**: a display could jump back to the previous page by itself when the page was changed just as the server answered an older message, so the next tap could land on the wrong page. A page changed while the connection is down is now kept too.
 * **Fixed**: a board stayed on NO SIGNAL K when the server, or a proxy in front of it, closed the connection properly. A normal signalk-server restart was not affected.
-* **Fixed**: with many values on a page, the boards' firmware could show an answer from the server up to 3 seconds late: part of every burst of values was dropped and had to be sent again. In the emulator, a tap on a selector now shows within 0.35 s. Measured there only, not on a board.
+* **Fixed**: with many values on a page, the boards' firmware could show an answer from the server up to 3 seconds late: part of every burst of values was dropped and had to be sent again. On the Olimex board over Wi-Fi, a tap on a selector now shows within 0.23 s; it took up to 1.2 s.
 * **Fixed**: when a value changed twice within 200 ms, signalk-server kept the second change from the display. A switch, lamp or alarm that is reported only when it changes could then stay wrong. Controls and states now get every change at once; measured numbers get the newest value every 200 ms.
 * **New**: a [90-second film](docs/preview.mp4) of every widget and the main features.
 * Versions: firmware and players 0.6.1; `displaysk-editor` is still 0.6.0 and the remote 0.2.0. From v0.4.4 or later, flashing the app alone is enough.
-* Tested on computers and with the firmware in QEMU, not yet on a board.
+* Tested on computers, with the firmware in QEMU, and on the Olimex + ESP32-C6 board over Wi-Fi.
+* **Known problem**: on the Olimex board with the ESP32-C6, the ready-built firmware of v0.6.0 and v0.6.1 loses some packets on the link to the C6. The display stays connected or reconnects by itself. Firmware built with ESP-IDF v5.5.6 does not do this.
 
 ## What's new in v0.6.0
 

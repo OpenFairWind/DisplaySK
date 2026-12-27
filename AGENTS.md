@@ -152,6 +152,6 @@ TLS, mDNS and touch in the Android emulator and the iPhone simulator; TLS on Win
 proxy; read-only guests; an expired token.
 The Raspberry Pi 3 B+ again on 2026-12-27: DRM scaled to its 800x480 screen, with scripted touches through evdev;
 the SD card made read-only (`players/common/protect-sd.sh`), a player updated on it and the plug pulled.
-**Not verified**: `docs/raspberry-pi-image.md` from start to end on an empty card; a static address over Wi-Fi or on a board; everything of 0.6.0 on a board; DRM on HDMI;
+**Not verified**: `docs/raspberry-pi-image.md` from start to end on an empty card; a static address over Wi-Fi or on a board; 0.6.x on the Waveshare kit; DRM on HDMI;
 fbdev on a screen and the dual-output (DRM lease) code at run time.
 Details: [docs/reproducibility.md §5](docs/reproducibility.md#5-verification-status).
