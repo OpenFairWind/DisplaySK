@@ -23,6 +23,7 @@ struct shim_http {
     char headers[1024];
     bool tls;
     shim_attach_t attach;
+    bool no_name;
     shim_conn_t *s;
     int status;
     char *body;
@@ -39,6 +40,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cf
         return NULL;
     }
     c->attach = cfg->crt_bundle_attach;
+    c->no_name = cfg->skip_cert_common_name_check;
     c->timeout_ms = cfg->timeout_ms > 0 ? cfg->timeout_ms : 5000;
     return c;
 }
@@ -55,7 +57,7 @@ esp_err_t esp_http_client_set_header(esp_http_client_handle_t c, const char *key
 esp_err_t esp_http_client_open(esp_http_client_handle_t c, int write_len)
 {
     c->s = conn_open(c->host, c->port, c->timeout_ms);
-    if (!c->s || (c->tls && !conn_start_tls(c->s, c->attach, c->timeout_ms, NULL))) return ESP_FAIL;
+    if (!c->s || (c->tls && !conn_start_tls(c->s, c->attach, c->no_name ? NULL : c->host, c->timeout_ms, NULL))) return ESP_FAIL;
     char req[2048];
     int n = snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s:%d\r\nConnection: close\r\nUser-Agent: DisplaySK-player\r\n%s",
                      c->method == HTTP_METHOD_POST ? "POST" : "GET", c->path, c->host, c->port, c->headers);

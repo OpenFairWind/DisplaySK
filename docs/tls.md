@@ -28,6 +28,37 @@ When the server shows **another certificate**, the display does not connect. The
 Turning SSL **off** on the server: a display that found it by mDNS does not go back to plain `ws://` by itself.
 Settings says "Only a server without TLS answers": **Server**, then **Automatic**.
 
+## Behind a reverse proxy
+
+nginx or Caddy can add TLS in front of a signalk-server without SSL. The certificate remembered is then the proxy's, so
+give the proxy a **certificate file that stays the same**. Caddy's own ones (`tls internal`) last 12 hours, and those of
+Let's Encrypt are renewed every few weeks: each new one stops every display until **Trust new certificate**.
+
+```
+# Caddyfile: the display's server is wss://boat.lan
+boat.lan {
+	tls /etc/caddy/boat-cert.pem /etc/caddy/boat-key.pem
+	reverse_proxy localhost:3000
+}
+```
+
+A server set by its IP address: write the address in place of the name, and `{ default_sni 192.168.1.10 }` at the top
+of the file, because an address is not sent in the handshake. nginx needs its usual lines for WebSocket:
+
+```
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }     # outside "server"
+
+location / {
+  proxy_pass http://localhost:3000;
+  proxy_http_version 1.1;
+  proxy_set_header Host $http_host;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection $connection_upgrade;
+}
+```
+
+Up to v0.6.2 the display did not send the name (SNI), and Caddy refused the connection (`TLS handshake failed … fatal alert`).
+
 ## Why a pin
 
 signalk-server makes its own certificate once, self-signed, for `CN=localhost`, valid 10 years. No authority can
@@ -45,6 +76,7 @@ certificates from public authorities without a pin (needs a public domain name a
 * The check runs **during the handshake**, for the WebSocket, the access request and the splash image. A refused server
   never receives the token.
 * A certificate becomes the pin only when a connection completes, that is when the server has proved it owns the key.
+* The server's name, when it is not an address, is sent in the handshake (SNI). The certificate's own name is not checked.
 * There is one pin per display, not one per address: mDNS and DHCP change addresses. Setting another server, or
   **Automatic**, forgets it.
 * **Trust new certificate** trusts the fingerprint that was on the screen, not one that arrived since.
@@ -62,8 +94,7 @@ certificates from public authorities without a pin (needs a public domain name a
 
 `players/common/test/tls.js` checks all of this end to end, a deleted device and an expired token included: on the players,
 on phones in an emulator or a simulator, and on the firmware in QEMU ([reproducibility.md §3.8](reproducibility.md#38-the-firmware-in-qemu)).
-A server behind a reverse proxy that adds TLS works too; the certificate remembered is then the proxy's
-(`signalk-plugin/test-e2e/tls-proxy.js` is a small one for tests).
+Its last step is a proxy that refuses a connection without a name. `signalk-plugin/test-e2e/tls-proxy.js` is a small reverse proxy for tests.
 
 Tested on one board, the Olimex + C6 over Wi-Fi. Details: CLAUDE.md section 2.
 

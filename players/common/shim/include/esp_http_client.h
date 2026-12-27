@@ -9,7 +9,7 @@ typedef struct {
     int timeout_ms;
     bool disable_auto_redirect;
     esp_err_t (*crt_bundle_attach)(void *conf);   /* https://: sets the certificate check */
-    bool skip_cert_common_name_check;             /* always so here */
+    bool skip_cert_common_name_check;             /* no name check and no SNI, as esp-tls */
 } esp_http_client_config_t;
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cfg);
 esp_err_t esp_http_client_set_method(esp_http_client_handle_t c, esp_http_client_method_t m);

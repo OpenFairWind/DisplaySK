@@ -17,7 +17,7 @@ typedef struct {
     int pingpong_timeout_sec;
     bool enable_close_reconnect;                  /* false: a close frame from the server ends the client, as the component does */
     esp_err_t (*crt_bundle_attach)(void *conf);   /* wss://: sets the certificate check */
-    bool skip_cert_common_name_check;             /* always so here */
+    bool skip_cert_common_name_check;             /* no name check and no SNI, as esp-tls */
 } esp_websocket_client_config_t;
 
 typedef enum {

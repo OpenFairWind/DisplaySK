@@ -13,7 +13,8 @@ OUT=$(cd "$OUT" && pwd)
 command -v cygpath >/dev/null 2>&1 && OUT=$(cygpath -m "$OUT")
 LOG="$OUT/player.log"
 API="http://${API_SERVER:-$SERVER}/signalk/v1/api/vessels/self"   # API_SERVER: the server as this shell sees it (containers)
-curl -s -X PUT -H 'Content-Type: application/json' -d '{"value":0}' "$API/displays/inst/page" >/dev/null   # the plugin remembers the page
+AUTH="Authorization: Bearer ${API_TOKEN:-}"      # API_TOKEN: of a user who may write, on a server with security on
+curl -s -H "$AUTH" -X PUT -H 'Content-Type: application/json' -d '{"value":0}' "$API/displays/inst/page" >/dev/null   # the plugin remembers the page
 cat > "$OUT/script" <<EOF
 wait 9000
 snap $OUT/wind.ppm
@@ -72,10 +73,10 @@ grep -q 'new layout: 6 pages, 21 widgets' "$LOG" || fail "the instruments layout
 [ "$(grep -c 'PUT refused' "$LOG")" = 1 ] && grep -q 'PUT refused.*wind mode only' "$LOG" || fail "the tack in auto mode, and only that, must be refused"
 grep -qiE 'assert|Sanitizer' "$LOG" && fail "errors in the log"
 for p in wind nav trim power power_eco start pilot_confirm pilot_auto pilot_plus10 pilot_refused; do [ -s "$OUT/$p.ppm" ] || fail "no snapshot $p"; done
-MODE=$(curl -s "$API/electrical/chargers/main/mode/value")
+MODE=$(curl -s -H "$AUTH" "$API/electrical/chargers/main/mode/value")
 [ "$MODE" = '"eco"' ] || fail "the tap on CHARGER did not set eco: $MODE"
 cmp -s "$OUT/power.ppm" "$OUT/power_eco.ppm" && fail "the select did not change"
-STATE=$(curl -s "$API/steering/autopilot/state/value")
+STATE=$(curl -s -H "$AUTH" "$API/steering/autopilot/state/value")
 [ "$STATE" = '"auto"' ] || fail "two taps on Auto did not engage the autopilot: $STATE"
 cmp -s "$OUT/pilot_auto.ppm" "$OUT/pilot_plus10.ppm" && fail "+10 did not change the target"
 grep 'new layout' "$LOG"

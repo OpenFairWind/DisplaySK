@@ -29,6 +29,8 @@ typedef enum {
 sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port, bool *tls);
 /* The short form sk_url_parse() reads back: "host:port", or "wss://host:port" with TLS. */
 void sk_url_format(char *out, size_t n, const char *host, int port, bool tls);
+/* A name, not an IPv4 address: TLS sends the server its name (SNI), which may not be an address. */
+bool sk_url_is_name(const char *host);
 
 /* One short line for the Settings screen. */
 const char *sk_url_error_text(sku_err_t e);

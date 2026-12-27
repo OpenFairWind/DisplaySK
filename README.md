@@ -30,6 +30,8 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 ## Not released yet
 
+* **Fixed**: a board or a player could not connect through a reverse proxy that picks its certificate by name, such as Caddy. How to set up nginx or Caddy: [docs/tls.md](docs/tls.md#behind-a-reverse-proxy).
+* **Fixed** on a Raspberry Pi with a protected card: a file that could not be read for a moment stopped `displaysk-protect-sd update` before the new player was on the card. It tries again now.
 * **Import a boat drawing** in the editor: a side or top view from a picture, such as the drawings on Drawing Database, The-Blueprints or SailboatData, becomes a drawing you can edit and light up. See [Boat drawings](#import-a-drawing-from-a-picture).
 * **The demo's X-362 Sport has its real shape**: open transom, bulb keel, fractional rig, coachroof and bulkheads where they are on the boat ([what is measured and what is not](demo/README.md#how-true-to-the-boat-it-is)).
 * Only the editor plugin changes; displays with firmware or player 0.6.0 or later show the new drawings.

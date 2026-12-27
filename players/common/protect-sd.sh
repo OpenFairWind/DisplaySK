@@ -28,7 +28,8 @@ closed() {   # card read-only again
   die "the card is still writable: restart the Pi"
 }
 # contents, owner and mode; not times: the player rewrites its file at every start
-copy() { rsync -rlpgoRc --delete "$@" "$RO/"; }
+# twice: after "forgotten" above, the overlay now and then refuses once to open a file (ELOOP)
+copy() { rsync -rlpgoRc --delete "$@" "$RO/" 2>/dev/null || { sleep 1; rsync -rlpgoRc --delete "$@" "$RO/"; }; }
 
 put() { mkdir -p "${2%/*}" && install -m 755 "$1" "$2.new" && sync "$2.new" && mv "$2.new" "$2"; }   # old or new, never half
 
