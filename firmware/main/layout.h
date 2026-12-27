@@ -23,17 +23,25 @@
 #define L_MAX_SELECT   16   /* select and autopilot widgets (more are skipped) */
 #define L_MAX_HIST     16   /* graphs: graph widgets, and values with "mins" */
 #define L_HIST_N       120  /* points per graph */
+#define L_MAX_TABS     8    /* pages in a tab bar */
+#define L_MAX_ROWS     4    /* values of a card */
+#define L_MAX_PLANS    4    /* drawings of the boat, all together: */
+#define L_MAX_SHAPES   160
+#define L_MAX_POINTS   2000
+#define L_SHAPE_POINTS 64
 
 typedef enum {
     U_RAW, U_KN, U_MS, U_KMH, U_DEG, U_ANGLE, U_BEARING,
-    U_M, U_FT, U_NM, U_C, U_V, U_A, U_PCT
+    U_M, U_FT, U_NM, U_C, U_V, U_A, U_PCT,
+    U_W, U_HZ, U_L
 } unit_t;
 
 typedef enum {
     WT_VALUE, WT_TEXT, WT_BUTTON, WT_BAR, WT_DIAL, WT_SLIDER, WT_LED,
     /* drawn by widgets.c */
     WT_POSITION, WT_CLOCK, WT_COMPASS, WT_WIND, WT_HEEL, WT_HORIZON, WT_GRAPH, WT_SELECT, WT_TIMER, WT_BATTERY, WT_ALERT,
-    WT_AUTOPILOT
+    WT_AUTOPILOT,
+    WT_TABS, WT_SWITCH, WT_DIMMER, WT_STEPPER, WT_CARD, WT_FLOW, WT_TANK, WT_BOAT
 } wtype_t;
 
 /* What the entries of lwidget_t.extra[] are, by type (mdl.js expandPaths) */
@@ -44,6 +52,10 @@ enum { PX_PITCH = 0 };                                /* horizon: path is the ro
 enum { PX_VOLT = 0, PX_AMP, PX_TEMP, PX_LEFT };       /* battery: path is the state of charge */
 enum { PX_MSG = 0 };                                  /* alert: path is the state */
 enum { PX_TGT = 0, PX_TGT_HDG, PX_TGT_AWA, PX_MODE, PX_ENGAGED, PX_HEAD };   /* autopilot: path is the state */
+enum { PX_SWITCH = 0 };                               /* dimmer: path is the level */
+enum { PX_CAP = 0 };                                  /* tank: path is the level (0..1) */
+
+typedef enum { DIR_RIGHT, DIR_LEFT, DIR_UP, DIR_DOWN } dir_t;
 
 typedef enum { Z_NONE, Z_NOMINAL, Z_WARN, Z_ALARM } zstate_t;
 typedef struct { float lo, hi; uint8_t state; } lzone_t;   /* display units; -INFINITY / INFINITY = open */
@@ -97,6 +109,14 @@ typedef struct {
     int16_t tz;                   /* minutes added to UTC */
     int16_t tack;                 /* degrees, 0 = no bands */
     float mins;                   /* graph length, timer start; 0 = none */
+    float step;                   /* stepper, display units */
+    float idle;                   /* flow: SI, no arrows below it */
+    float cap;                    /* tank: litres, 0 = from its path */
+    uint8_t dir;                  /* flow: dir_t */
+    bool since, swatch;           /* tank and battery: change since start; switch: two colors */
+    uint8_t runit[L_MAX_ROWS], rdec[L_MAX_ROWS], nrows;   /* card */
+    uint16_t tabs;                /* tab bar: bit n = page n */
+    int8_t plan;                  /* boat: index in plans[] or -1 */
     int8_t hist, sel;             /* index in hist[] / sel[] or -1 */
     char label[L_LABEL];
     char text[L_TEXT];
@@ -107,6 +127,9 @@ typedef struct {
     /* recorded extremes (minmax), display units */
     bool has_mm;
     float vmin, vmax;
+    /* the first value since start or reset (since), SI */
+    bool has_start;
+    float start;
     /* race timer: running = counts to tm_zero (ms clock); stopped = tm_left ms to go */
     bool tm_run;
     int64_t tm_zero;
@@ -128,6 +151,17 @@ typedef struct { uint8_t n; char opt[L_MAX_OPTS][L_LABEL]; char val[L_MAX_OPTS][
 
 typedef struct { char id[L_ID]; char title[L_TITLE]; uint16_t first, count; } lpage_t;
 
+/* A drawing of the boat: shapes in plan units, painted in order. */
+typedef enum { SH_POLY, SH_LINE, SH_TEXT } shkind_t;
+typedef struct {
+    uint8_t kind, font, align, sw;   /* sw: outline width, plan units */
+    lcolor_t fill, stroke, on;       /* on: replaces fill (of a line: stroke) while state is on */
+    int16_t state;                   /* index in paths[] or -1 */
+    uint16_t first, n;               /* points: pts[2 * first] ... */
+    char text[L_TITLE];
+} lshape_t;
+typedef struct { char id[L_ID]; int16_t w, h; uint16_t first, count; } lplan_t;
+
 typedef struct {
     int w, h;             /* logical size: h > w = portrait, w > h = landscape */
     int screen_rot;       /* 0/90/180/270: rotation the display applies (plugin: orientation + mounting) */
@@ -146,6 +180,11 @@ typedef struct {
     lhist_t hist[L_MAX_HIST];
     int nsel;
     lselect_t sel[L_MAX_SELECT];
+    int nplans, nshapes, npoints;
+    lplan_t plans[L_MAX_PLANS];
+    lshape_t shapes[L_MAX_SHAPES];
+    int16_t pts[2 * L_MAX_POINTS];
+    uint8_t smooth[L_MAX_POINTS];
     /* state */
     int current;
     bool night_mode;
@@ -206,6 +245,15 @@ zstate_t layout_zone(const lwidget_t *w, double disp);
 int layout_alert_level(const layout_t *L, int path);
 /* Option a select widget's path selects, or -1 */
 int layout_select_index(const layout_t *L, const lwidget_t *w);
+/* Is the switch at this path on? 1, 0, or -1 when nothing was heard. Never stale. With the two
+   options of a switch widget (w->sel) their values decide; w may be NULL. */
+int layout_switch(const layout_t *L, const lwidget_t *w, int path);
+/* Change since the first value, SI; false when there is none yet */
+bool layout_since(const layout_t *L, const lwidget_t *w, int64_t now, double *si);
+/* Size of a tank in litres, 0 = not known */
+double layout_tank_litres(const layout_t *L, const lwidget_t *w);
+/* The value after d presses of + (or -, d < 0) from si: on the grid of steps, inside min..max */
+double layout_step(const lwidget_t *w, double si, int d);
 
 /* What an autopilot widget shows. Its state is the last one heard: when it is older than the
    stale time it is kept but no longer fresh (drawn dim), because some pilots send it only

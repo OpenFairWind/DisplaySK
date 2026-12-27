@@ -26,10 +26,18 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 On `main`, not in a release yet:
 
+* **Switch panel pages**: tabs, switches, dimmers, − / + steppers, value cards, tanks, and arrows that show where the power flows ([MDL.md](MDL.md#widgets)). They need firmware or player 0.6.0.
+* **Boat drawings**: a side and a top view of your boat on the display, with its lights and cabins lighting up. The editor draws them ([Boat drawings](#boat-drawings)).
+* **A demo**: a pretend X-Yachts X-362 Sport with its own server, in one command ([demo/](demo/README.md)).
 * **DisplaySK on phones and tablets**: an app for Android and one for iPhone and iPad. See [Players](#players-displaysk-on-a-computer-a-phone-or-a-tablet-players).
 * The players for macOS, Windows, Linux, Android, iOS and iPadOS are now one Qt application ([players/qt](players/qt/README.md)). The Raspberry Pi players are as before.
+* **Fixed**: the number on a slider now follows your finger; it used to wait for Signal K's answer.
 * **Fixed**: touch on a Raspberry Pi with SDL on the console, without a desktop.
 * Tested headless on computers, and in Android emulators and iPhone and iPad simulators. Not yet on a real phone or tablet, nor by hand in a window.
+
+![The demo boat: Overview, Lights, Power and Hydraulics](docs/display-x362.png)
+
+*The demo boat's pages, drawn by the firmware's code.*
 
 <p>
 <img src="docs/players/player-iphone-sail.png" width="130" alt="The Sail page on an iPhone">
@@ -84,6 +92,12 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 
 ![Landscape display, night palette](docs/display-landscape-night.png)
 
+**A switch panel** (`examples/x362.mdl`, the [demo](demo/README.md)): Overview, Lights, Power and Hydraulics of an X-Yachts X-362 Sport.
+
+![The demo boat, day palette](docs/display-x362.png)
+
+![The demo boat, night palette](docs/display-x362-night.png)
+
 **A real boat's data** (`examples/boat-data.mdl`): 16 pages made with the editor's **⚡ From Signal K** from a boat's own server, then edited by hand ([examples §8](docs/examples.md#8-a-real-boats-data-made-with-from-signal-k)).
 
 ![A real boat's layout, 16 pages](docs/display-boat.png)
@@ -112,6 +126,7 @@ The images below come from the real firmware UI code (`ui.c`, `layout.c`, LVGL 9
 | [docs/reproducibility.md](docs/reproducibility.md) | How to reproduce every test, figure and screenshot, and what is verified |
 | [MDL.md](MDL.md) | The layout language |
 | [docs/schemas/](docs/schemas/) | JSON Schemas of the layout document, the `displays.*` values, the plugin's and the players' configuration, and the KIP / SKip import ([list](docs/README.md#schemas)) |
+| [demo/README.md](demo/README.md) | A pretend boat with its server, to try or show DisplaySK |
 | [CHANGELOG.md](CHANGELOG.md) | Older releases |
 
 ## 1. Signal K plugin and visual editor (`signalk-plugin/`)
@@ -130,6 +145,10 @@ Enable **DisplaySK Editor** in Admin → Plugin Config. Then open **Webapps → 
 > **Upgrading from `signalk-mast-display`**: the packages were renamed `displaysk-editor` and `displaysk-remote`, which changes the web app paths and the plugin id. Uninstall the old packages (`npm uninstall signalk-mast-display signalk-mast-display-remote` in `~/.signalk`), install the new ones, and keep your layouts and scenes by renaming `~/.signalk/plugin-config-data/signalk-mast-display.json` to `displaysk-editor.json` before restarting.
 
 ![DisplaySK Editor: a stack page with live values](docs/screenshots/editor-stack-page.png)
+
+### No boat at hand?
+
+`demo/run.sh` starts a server with a pretend X-Yachts X-362 Sport, whose lights, inverter and hydraulics answer your taps ([demo/](demo/README.md)). Or add live data to your own server:
 
 ### Demo data: the public Signal K demo server
 
@@ -224,6 +243,22 @@ The editor has three tabs.
 ![A KIP dashboard imported, with live values](docs/screenshots/editor-imported-layout.png)
 
 ![A landscape layout in the editor](docs/screenshots/editor-landscape-layout.png)
+
+#### Boat drawings
+
+**Boat drawings**, in the list on the left, holds the drawings of the current layout. **+ Side** and **+ Top** start from a simple yacht, and ✎ opens the editor:
+
+![The editor of the boat's drawings](docs/screenshots/editor-boat-plan.png)
+
+* **Start from** the X-362 of the demo, another sloop, or an empty sheet (**+ Drawing…**). To follow your own boat's plan, choose a picture under **Trace** and draw over it. The picture stays in your browser and is not saved.
+* **Draw** with Area, Line, Box, Circle and Text. A click adds a point; a double click or Enter ends the shape, Esc drops it.
+* **Change** a shape with Select: drag it or its points, drag a small dot to add a point, double-click a point to make it round or sharp. Alt leaves the grid, the arrow keys nudge.
+* **Lights up**: give a shape a Signal K path and a color, and it takes that color while the path is on. **All lit** shows them all.
+* **Done** keeps every change as one undo step in the layout; **Cancel** drops them.
+
+Put a drawing on a page with the **boat** widget. In text: [MDL.md](MDL.md#boat-drawings).
+
+![The demo's Lights page in the editor](docs/screenshots/editor-x362-lights.png)
 
 **Displays** lists every display:
 
@@ -344,6 +379,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
   * the drawn widgets (`examples/instruments.mdl`): live values, zones, notification text escaped, every new type added from the palette, zones taken from the server's metadata, and the notice for a display with older firmware
   * the splash screen: a BMP uploaded and downloaded by a fake display, a large JPEG converted to PNG, a non-image refused, timeout and background saved, back to the logo
+  * `e2e_plan.py`, against the [demo](demo/README.md): the switch panel widgets' events carried out by the demo boat, their live previews, and the editor of the boat's drawings (every tool, points, curves, undo, lights, renaming, saving, what the display receives)
 
 ## 2. Firmware (`firmware/`)
 

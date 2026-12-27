@@ -98,6 +98,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main test_pin.c ../firmware/main/sk_pin.c -o test_pin
           ./test_pin
+      - name: Drawings of the boat
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_plan.c ../firmware/main/plan.c -lm -o test_plan
+          ./test_plan
       - name: Splash screen (config, header, image checks)
         working-directory: host-test
         run: |
@@ -153,6 +158,15 @@ jobs:
           export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"
           sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
           python e2e_remote.py
+      - name: Boat drawings, and the demo
+        working-directory: signalk-plugin/test-e2e
+        run: |
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server"
+          export SK_PORT=3400 CONF="$RUNNER_TEMP/democonf"
+          nohup ../../demo/run.sh < /dev/null > demo.log 2>&1 &
+          for i in $(seq 90); do curl -sf http://localhost:3400/signalk > /dev/null && break; sleep 1; done
+          sleep 5
+          python e2e_plan.py || { cat demo.log "$CONF/sk.log"; exit 1; }
       - name: Server and display logs
         if: always()
         working-directory: signalk-plugin/test-e2e
@@ -323,6 +337,17 @@ jobs:
       - name: TLS (its own signalk-server with SSL and security on)
         if: matrix.server
         run: node players/common/test/tls.js players/linux/build/displaysk-player "$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" smoke/tls
+      - name: Switches and boat drawings, on the demo
+        if: matrix.server
+        env:
+          CONF: ${{ runner.temp }}/democonf
+          SK_PORT: '3400'
+        run: |
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server"
+          nohup demo/run.sh < /dev/null > demo.log 2>&1 &
+          i=0; until curl -sf http://localhost:3400/signalk > /dev/null || [ $i -gt 90 ]; do i=$((i + 1)); sleep 1; done
+          sleep 5
+          sh players/common/test/x362.sh players/linux/build/displaysk-player smoke/x362 localhost:3400 || { cat demo.log "$CONF/sk.log"; exit 1; }
       - name: Release packages
         run: |
           sh players/common/package.sh linux ${{ matrix.arch }} dist

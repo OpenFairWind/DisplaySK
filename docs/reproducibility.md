@@ -90,12 +90,13 @@ cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_layout.c ../firmware
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_access.c ../firmware/main/sk_access.c sim/.build/cJSON/cJSON.c -o test_access && ./test_access
 cc -Wall -Wextra -I../firmware/main test_url.c ../firmware/main/sk_url.c -o test_url && ./test_url
 cc -Wall -Wextra -I../firmware/main test_pin.c ../firmware/main/sk_pin.c -o test_pin && ./test_pin
+cc -Wall -Wextra -I../firmware/main test_plan.c ../firmware/main/plan.c -lm -o test_plan && ./test_plan
 cc -Wall -Wextra -I../firmware/main test_keynav.c ../firmware/main/keynav.c -o test_keynav && ./test_keynav
 cc -Wall -Wextra -I../firmware/main -Isim/.build/cJSON test_splash.c ../firmware/main/splash_img.c ../firmware/main/splash_logo.c sim/.build/cJSON/cJSON.c -o test_splash && ./test_splash
 ```
 
 Expected output: `touch descriptor + gesture tests passed`, `UI simulation passed`,
-`layout tests passed`, `access request tests passed`, `sk_url tests passed`, `sk_pin tests passed` and
+`layout tests passed`, `access request tests passed`, `sk_url tests passed`, `sk_pin tests passed`, `plan tests passed` and
 `test_keynav: all passed`, `test_splash: all passed`, with no
 compiler warnings.
 
@@ -124,6 +125,8 @@ stops the run instead of being silently ignored. The scenarios are:
 | 16 | Drawn widgets (`examples/instruments.mdl`): every page, values, zones, a select tapped and by keys, the timer's buttons, graphs, a new layout that keeps them, night | the right event with the option's index; the timer runs while another page shows; pixels in the zone's colour |
 | 17 | Autopilot (`examples/instruments.mdl`, page 6): nothing known, standby, engaged; every button by touch and by keys; a swipe that starts on a button; a refusal | STANDBY at the first tap; modes and tacks only at the second one, on the same button, within 4 s; corrections and tacks only while engaged |
 | 18 | TLS: a trusted certificate, a changed one, only a plain server found, a plain address of a server with SSL on | the banner names the change instead of NO SIGNAL K; both fingerprints in Settings; Trust accepts only the certificate that was on the screen; a hint for the other two |
+| 19 | Switch panel and drawings (`examples/x362.mdl`): tabs, switches, a dimmer dragged and by keys, quick taps on a stepper, arrows, a light in a drawing, night, absurd values and sizes | a tab opens its page; a switch moves only when Signal K says so; the drag never turns the page and sends once; steps add up and go back without an answer; the lit cabin is painted, and nothing is white at night |
+| 20 | A slider dragged | its number follows the finger |
 
 The stub mutex stops the run when it is taken twice: on the device that is a deadlock.
 
@@ -151,7 +154,8 @@ cd host-test/sim && ./figures.sh
 
 This regenerates `docs/display-portrait.png`, `docs/display-portrait-night.png`,
 `docs/display-landscape.png`, `docs/display-landscape-night.png`, `docs/display-instruments.png`,
-`docs/display-instruments-night.png`, `docs/display-boat.png` and every page
+`docs/display-instruments-night.png`, `docs/display-boat.png`, `docs/display-x362.png`,
+`docs/display-x362-night.png` and every page
 in `docs/pages/` (`docs/pages/kip/`: the sample KIP configuration imported as the editor
 does it); from the scripted simulator run, the Settings screens in
 `docs/settings/` and the splash screens in `docs/splash/`. The values are demo values (middle of each range, switches on), so
@@ -172,6 +176,10 @@ export SK=/tmp/sk/node_modules/.bin/signalk-server CONF=/tmp/skconf \
 rm -rf $CONF && sh reset.sh && python3 e2e.py          # editor: prints E2E PASSED
 sh reset.sh && python3 e2e_remote.py                   # remote (needs a fresh reset): REMOTE E2E PASSED
 pkill -f "signalk-server -c $CONF"; pkill -f 'node fake_display.js'
+# the boat drawings and the demo: a server of its own, started afresh
+rm -rf /tmp/democonf; CONF=/tmp/democonf SK_PORT=3400 ../../demo/run.sh & sleep 20
+SK_PORT=3400 python3 e2e_plan.py                       # PLAN E2E PASSED
+pkill -f "signalk-server -c /tmp/democonf"
 ```
 
 With security on and over https/wss (`secure.js` makes test users and device tokens with
@@ -204,6 +212,9 @@ The tests write screenshots into `test-e2e/`; the documentation uses:
 | `e2e.py` | `14_instruments_wind.png` | `screenshots/editor-instruments.png` |
 | `e2e.py` | `15_instruments_power.png` | `screenshots/editor-instruments-power.png` |
 | `e2e.py` | `16_autopilot.png` | `screenshots/editor-autopilot.png` |
+| `e2e_plan.py` | `21_demo_lights.png` | `screenshots/editor-x362-lights.png` |
+| `e2e_plan.py` | `22_demo_power.png` | `screenshots/editor-x362-power.png` |
+| `e2e_plan.py` | `25_plan_editor.png` | `screenshots/editor-boat-plan.png` |
 | `e2e_remote.py` | `r1_start.png` | `screenshots/remote-displays.png` |
 | `e2e_remote.py` | `r2_edit_Anchoring.png` | `screenshots/remote-edit-scene.png` |
 | `e2e_remote.py` | `r3_anchoring.png` | `screenshots/remote-scene-applied.png` |
@@ -308,6 +319,7 @@ docker run --rm -v "$PWD:/src" displaysk-build:arm64 sh -c "apt-get update -q &&
 |---|---|
 | `desktop` | `player-page1.png`, `player-page2.png`, `player-page3.png` (a swipe, then →), `player-settings-system.png` |
 | `instruments` | `player-instruments.png`, `player-instruments-power.png`, `player-autopilot.png` (needs `boat.js`, below) |
+| `x362` | `player-x362.png`, `player-x362-lights.png`, `player-x362-power.png` (needs `demo/run.sh`, at the quay) |
 | `nm` | `player-settings-wifi.png`, `player-wifi-wrong.png`, `player-wifi-joined.png` |
 
 **Phones and tablets.** The pictures are copies of a simulator's or emulator's own screen, made while a script in
@@ -391,6 +403,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Splash screen: built-in logo, closed by the first Signal K value or the 15 s timeout; a PNG and a BMP downloaded from the plugin with the device token (security on) and shown at the next start; back to the logo | Waveshare kit, plugin from this branch in a signalk-server 2.31.1 in Docker, serial logs, 2026-12-20; simulator scenario 15; `test_splash.c`; e2e (§3.5) | **verified on one kit** (the image on the panel was not looked at, only logged) |
 | The Qt application (`players/qt`): macOS, Linux, Windows, Android, iOS, iPadOS | 2026-12-23, signalk-server 2.38.0: `smoke.sh` and `instruments.sh` headless on macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64 (Docker), Windows (Wine); `tls.js` on all but Windows; Android emulator with touch; iPhone and iPad simulators; smoke test of each in CI | verified headless and in emulators; real windows, phones and tablets **not verified** |
 | The Qt application on phones and tablets: pages, Settings, drawn widgets in landscape | 2026-12-26, signalk-server 2.38.0, security off: `screenshots-mobile.sh` in iPhone 16 Pro and iPad Pro 11" simulators (iOS 18.4) and Pixel 9a and Pixel Tablet emulators (Android 15), layouts received, every picture looked at | verified in simulators, pages changed by scripted keys; real devices **not verified** |
+| Switch panel widgets, boat drawings and their editor, the demo (0.6.0) | 2026-12-27, signalk-server 2.38.0, security off: `test.js`, `test_layout.c`, `test_plan.c`, simulator scenarios 19 and 20, `e2e_plan.py`; `players/common/test/x362.sh` on macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64 and the Pi build (Docker) and Windows (Wine); `smoke-ios.sh` with the demo in iPhone and iPad simulators; three firmware profiles built | verified on computers; on a board, on a real screen by touch, and on Android **not verified** |
 | The players before Qt, and the Raspberry Pi ones: build, protocol, UI and Settings (§3.8) | macOS arm64 against signalk-server 2.38.2; macOS Intel under Rosetta; Windows under Wine 8; Linux arm64 in Docker with a fake `nmcli`; in CI on every push: Linux x86_64 (with signalk-server 2.38.0) and arm64, Windows (real runner), macOS arm64 and Intel (real runners), smoke test each; armhf cross build started under `qemu-arm`; every target rebuilt and rerun by hand on 2026-12-23 | verified, headless |
 | Player on a Raspberry Pi 3 B+ (Raspberry Pi OS trixie desktop, SDL, 800×480 DSI display) | by hand, 2026-12-23, 0.5.0 and 0.5.1, signalk-server 2.31.1 with security on | verified: access approved, layout and live values, Settings shown with the Wi-Fi list, start after a reboot (0.5.0). Then SDL on the console, no desktop (`SDL_VIDEODRIVER=kmsdrm`): start at boot, live values, and touch with the fix made after 0.5.1 |
 | Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, joining Wi-Fi through NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |

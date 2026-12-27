@@ -29,6 +29,7 @@ static const struct { const char *name; unit_t u; const char *label; } k_units[]
     {"deg", U_DEG, ""},   {"angle", U_ANGLE, ""}, {"bearing", U_BEARING, ""},
     {"m", U_M, "m"},      {"ft", U_FT, "ft"},  {"nm", U_NM, "nm"},
     {"C", U_C, DEG "C"},  {"V", U_V, "V"},     {"A", U_A, "A"},     {"%", U_PCT, "%"},
+    {"W", U_W, "W"},      {"Hz", U_HZ, "Hz"},  {"l", U_L, "l"},
 };
 #define N_UNITS (sizeof(k_units) / sizeof(k_units[0]))
 
@@ -63,6 +64,7 @@ double unit_to_display(unit_t u, double v)
     case U_NM:  return v / 1852.0;
     case U_C:   return v - 273.15;
     case U_PCT: return v * 100.0;
+    case U_L:   return v * 1000.0;
     default:    return v;
     }
 }
@@ -77,6 +79,7 @@ double unit_to_si(unit_t u, double v)
     case U_NM:  return v * 1852.0;
     case U_C:   return v + 273.15;
     case U_PCT: return v / 100.0;
+    case U_L:   return v / 1000.0;
     default:    return v;
     }
 }
@@ -207,6 +210,8 @@ static const struct { const char *n; uint8_t t; } k_types[] = {
     {"position", WT_POSITION}, {"clock", WT_CLOCK}, {"compass", WT_COMPASS}, {"wind", WT_WIND},
     {"heel", WT_HEEL}, {"horizon", WT_HORIZON}, {"graph", WT_GRAPH}, {"select", WT_SELECT},
     {"timer", WT_TIMER}, {"battery", WT_BATTERY}, {"alert", WT_ALERT}, {"autopilot", WT_AUTOPILOT},
+    {"tabs", WT_TABS}, {"switch", WT_SWITCH}, {"dimmer", WT_DIMMER}, {"stepper", WT_STEPPER},
+    {"card", WT_CARD}, {"flow", WT_FLOW}, {"tank", WT_TANK}, {"boat", WT_BOAT},
 };
 
 static float finite_or(const cJSON *j, float def)
@@ -256,7 +261,40 @@ static bool parse_more(layout_t *L, lwidget_t *w, const cJSON *wj)
             w->hist = L->nhist++;
         }
     }
-    if (w->type == WT_SELECT || w->type == WT_AUTOPILOT) {
+    w->since = jbool(wj, "since", false);
+    w->swatch = jbool(wj, "swatch", false);
+    double v = jnum(wj, "step", 1);
+    w->step = v >= 0.001 && v <= 1e6 ? (float)v : 1;
+    v = jnum(wj, "idle", 0.1);
+    w->idle = v >= 0 && v <= 1e9 ? (float)v : 0.1f;
+    v = jnum(wj, "cap", 0);
+    w->cap = v > 0 && v <= 1e6 ? (float)v : 0;
+    const char *dir = jstr(wj, "dir");
+    w->dir = !dir ? DIR_RIGHT : !strcmp(dir, "left") ? DIR_LEFT : !strcmp(dir, "up") ? DIR_UP : !strcmp(dir, "down") ? DIR_DOWN : DIR_RIGHT;
+    if (w->type == WT_CARD) {
+        const cJSON *units = cJSON_GetObjectItem(wj, "units"), *decs = cJSON_GetObjectItem(wj, "decs");
+        w->nrows = 1 + n > L_MAX_ROWS ? L_MAX_ROWS : 1 + n;
+        for (int k = 0; k < w->nrows; k++) {
+            const cJSON *u = cJSON_GetArrayItem(units, k), *d = cJSON_GetArrayItem(decs, k);
+            w->runit[k] = unit_parse(cJSON_IsString(u) ? u->valuestring : NULL);
+            w->rdec[k] = cJSON_IsNumber(d) && d->valuedouble >= 0 && d->valuedouble <= 3 ? (uint8_t)d->valuedouble : 1;
+        }
+    }
+    if (w->type == WT_TABS) {
+        cJSON_ArrayForEach(e, cJSON_GetObjectItem(wj, "pages")) {
+            if (cJSON_IsNumber(e) && e->valuedouble >= 0 && e->valuedouble < L->npages) w->tabs |= 1u << (int)e->valuedouble;
+        }
+        int k = 0;   /* the first L_MAX_TABS of them */
+        for (int i = 0; i < 16; i++) if ((w->tabs >> i & 1) && ++k > L_MAX_TABS) w->tabs &= ~(1u << i);
+        if (!w->tabs) return false;
+    }
+    w->plan = -1;
+    if (w->type == WT_BOAT) {
+        const char *id = jstr(wj, "plan");
+        for (int i = 0; id && i < L->nplans; i++) if (!strcmp(L->plans[i].id, id)) w->plan = i;
+        if (w->plan < 0) return false;
+    }
+    if (w->type == WT_SELECT || w->type == WT_AUTOPILOT || (w->type == WT_SWITCH && cJSON_GetObjectItem(wj, "opts"))) {
         if (L->nsel >= L_MAX_SELECT) return false;
         lselect_t *s = &L->sel[L->nsel];
         memset(s, 0, sizeof(*s));
@@ -268,7 +306,7 @@ static bool parse_more(layout_t *L, lwidget_t *w, const cJSON *wj)
             scopy(s->val[k], v->valuestring, L_LABEL);
             s->n++;
         }
-        if (s->n == 0) return false;
+        if (s->n == 0 || (w->type == WT_SWITCH && s->n != 2)) return false;
         w->sel = L->nsel++;
     }
     if (w->type == WT_HEEL && !(w->max >= 5 && w->max <= 90)) w->max = 40;
@@ -277,6 +315,58 @@ static bool parse_more(layout_t *L, lwidget_t *w, const cJSON *wj)
         w->min = w->max = 0;
     }
     return true;
+}
+
+static int16_t coord16(double v) { return !isfinite(v) ? 0 : v < -32000 ? -32000 : v > 32000 ? 32000 : (int16_t)lround(v); }
+
+/* The drawings. What does not fit or makes no sense is left out; the rest is drawn. */
+static void plans_parse(layout_t *L, const cJSON *plans)
+{
+    const cJSON *pj, *sj, *e;
+    cJSON_ArrayForEach(pj, plans) {
+        if (L->nplans >= L_MAX_PLANS) return;
+        lplan_t *P = &L->plans[L->nplans];
+        double w = jnum(pj, "w", 0), h = jnum(pj, "h", 0);
+        if (!(w >= 1 && w <= 8192 && h >= 1 && h <= 8192)) continue;
+        scopy(P->id, jstr(pj, "id"), sizeof(P->id));
+        P->w = (int16_t)w;
+        P->h = (int16_t)h;
+        P->first = L->nshapes;
+        L->nplans++;
+        cJSON_ArrayForEach(sj, cJSON_GetObjectItem(pj, "shapes")) {
+            if (L->nshapes >= L_MAX_SHAPES) break;
+            const char *k = jstr(sj, "k"), *s = jstr(sj, "s");
+            int kind = !k ? -1 : !strcmp(k, "poly") ? SH_POLY : !strcmp(k, "line") ? SH_LINE : !strcmp(k, "text") ? SH_TEXT : -1;
+            const cJSON *pts = cJSON_GetObjectItem(sj, "pts");
+            int n = cJSON_GetArraySize(pts) / 2;
+            if (kind < 0 || n < (kind == SH_POLY ? 3 : kind == SH_LINE ? 2 : 1) || n > L_SHAPE_POINTS || L->npoints + n > L_MAX_POINTS) continue;
+            lshape_t *S = &L->shapes[L->nshapes++];
+            memset(S, 0, sizeof(*S));
+            S->kind = kind;
+            S->first = L->npoints;
+            S->n = n;
+            int i = 0;
+            size_t ns = s ? strlen(s) : 0;
+            cJSON_ArrayForEach(e, pts) {
+                if (i >= 2 * n) break;
+                L->pts[2 * L->npoints + i] = coord16(cJSON_IsNumber(e) ? e->valuedouble : 0);
+                i++;
+            }
+            for (i = 0; i < n; i++) L->smooth[L->npoints + i] = (size_t)i < ns && s[i] == '1';
+            L->npoints += n;
+            S->fill = color_parse(cJSON_GetObjectItem(sj, "fill"));
+            S->stroke = color_parse(cJSON_GetObjectItem(sj, "stroke"));
+            S->on = color_parse(cJSON_GetObjectItem(sj, "on"));
+            double sw = jnum(sj, "sw", 3), font = jnum(sj, "font", 20);
+            S->sw = sw >= 1 && sw <= 100 ? (uint8_t)sw : 3;
+            S->font = font >= 20 && font <= 48 ? (uint8_t)font : 20;
+            const char *al = jstr(sj, "align");
+            S->align = !al ? 1 : !strcmp(al, "left") ? 0 : !strcmp(al, "right") ? 2 : 1;
+            S->state = path_index(L, jstr(sj, "state"));
+            scopy(S->text, jstr(sj, "text"), sizeof(S->text));
+        }
+        P->count = L->nshapes - P->first;
+    }
 }
 
 uint32_t layout_hash(const char *s)
@@ -324,6 +414,8 @@ bool layout_parse(layout_t *L, const cJSON *root, char *err, size_t errlen)
         P->first = L->nwidgets;
         L->npages++;
     }
+
+    plans_parse(L, cJSON_GetObjectItem(root, "plans"));
 
     /* second pass for widgets (goto needs every page id) */
     int pi = 0;
@@ -493,7 +585,7 @@ bool layout_command(layout_t *L, const char *id, const char *prop, const cJSON *
     else if (!strcmp(prop, "visible")) w->hidden = !cJSON_IsTrue(v);
     else if (!strcmp(prop, "value") && cJSON_IsNumber(v)) { w->has_local = true; w->local = v->valuedouble; }
     else if (!strcmp(prop, "reset")) {   /* start the extremes, the graph and the timer again */
-        w->has_mm = false;
+        w->has_mm = w->has_start = false;
         if (w->hist >= 0) { lhist_t *h = &L->hist[w->hist]; h->n = h->head = 0; h->cnt = 0; h->acc = 0; h->next = 0; }
         if (w->type == WT_TIMER) layout_timer_press(w, TM_RESET, 0);
     }
@@ -562,8 +654,9 @@ void layout_tick(layout_t *L, int64_t now)
     double si;
     for (int i = 0; i < L->nwidgets; i++) {
         lwidget_t *w = &L->wd[i];
-        if (!w->minmax && w->hist < 0) continue;
+        if (!w->minmax && w->hist < 0 && !w->since) continue;
         bool ok = layout_widget_num(L, w, now, &si);
+        if (ok && w->since && !w->has_start) { w->start = (float)si; w->has_start = true; }
         float v = ok ? (float)unit_to_display(w->unit, si) : NAN;
         if (!isfinite(v)) ok = false;
         if (ok && w->minmax) {
@@ -600,7 +693,7 @@ void layout_carry(layout_t *dst, const layout_t *src)
 {
     for (int i = 0; i < dst->nwidgets; i++) {
         lwidget_t *d = &dst->wd[i];
-        if (!d->minmax && d->hist < 0 && d->type != WT_TIMER) continue;
+        if (!d->minmax && d->hist < 0 && !d->since && d->type != WT_TIMER) continue;
         int k = layout_find_widget(src, d->id);
         if (k < 0) continue;
         const lwidget_t *s = &src->wd[k];
@@ -610,6 +703,7 @@ void layout_carry(layout_t *dst, const layout_t *src)
             continue;
         }
         if (s->unit != d->unit || s->path < 0 || d->path < 0 || strcmp(src->paths[s->path].path, dst->paths[d->path].path)) continue;
+        if (d->since && s->since) { d->has_start = s->has_start; d->start = s->start; }
         if (d->minmax && s->minmax) { d->has_mm = s->has_mm; d->vmin = s->vmin; d->vmax = s->vmax; }
         if (d->hist >= 0 && s->hist >= 0 && s->mins == d->mins) {
             dst->hist[d->hist] = src->hist[s->hist];
@@ -660,6 +754,51 @@ int layout_select_index(const layout_t *L, const lwidget_t *w)
         }
     }
     return -1;
+}
+
+int layout_switch(const layout_t *L, const lwidget_t *w, int path)
+{
+    static const char *const off[] = { "", "0", "off", "false", "standby", "disabled" };
+    if (path < 0) return -1;
+    const lpath_t *p = &L->paths[path];
+    if (p->ts == 0 || p->kind == V_NONE) return -1;
+    if (w && w->sel >= 0) return layout_select_index(L, w);
+    if (p->kind != V_STR) return p->num != 0 && !isnan(p->num);
+    for (size_t i = 0; i < sizeof(off) / sizeof(off[0]); i++) {
+        const char *a = off[i], *b = p->str;
+        while (*a && (*b == *a || (*b >= 'A' && *b <= 'Z' && *b + 32 == *a))) a++, b++;
+        if (!*a && !*b) return 0;
+    }
+    return 1;
+}
+
+bool layout_since(const layout_t *L, const lwidget_t *w, int64_t now, double *si)
+{
+    double v;
+    if (!w->since || !w->has_start || !layout_widget_num(L, w, now, &v)) return false;
+    *si = v - w->start;
+    return true;
+}
+
+double layout_tank_litres(const layout_t *L, const lwidget_t *w)
+{
+    if (w->cap > 0) return w->cap;
+    int i = w->extra[PX_CAP];
+    if (i < 0 || !L->paths[i].ts || L->paths[i].kind != V_NUM) return 0;   /* sent once: never stale */
+    double l = L->paths[i].num * 1000;
+    return l > 0 && l <= 1e6 ? l : 0;
+}
+
+double layout_step(const lwidget_t *w, double si, int d)
+{
+    double step = w->step, v = unit_to_display((unit_t)w->unit, si);
+    /* 9.7 with a step of 1: + gives 10, - gives 9 */
+    double k = v / step, at = round(k);
+    if (fabs(k - at) > 1e-3) at = d > 0 ? floor(k) : ceil(k);
+    v = (at + d) * step;
+    if (v < w->min) v = w->min;
+    if (v > w->max) v = w->max;
+    return unit_to_si((unit_t)w->unit, v);
 }
 
 /* --------------------------------------------------------- autopilot -- */

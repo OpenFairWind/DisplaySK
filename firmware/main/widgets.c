@@ -10,6 +10,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "plan.h"
+#include "src/lvgl_private.h"   /* lv_image_cache_drop(): not in lvgl.h in 9.6 */
+
 LV_FONT_DECLARE(font_value_220);
 LV_FONT_DECLARE(font_value_160);
 LV_FONT_DECLARE(font_value_120);
@@ -35,6 +38,7 @@ typedef struct {
     uint32_t seq;                 /* graph: changes with every point */
     float lo, hi;
     uint32_t fg, dim, line, accent, port, stbd, warn, bg, panel, sky, land, on;   /* on: text on the accent color */
+    uint32_t c0, c1;              /* switch: its colors when off and on */
 } snap_t;
 
 struct wgt {
@@ -48,7 +52,20 @@ struct wgt {
     int64_t armed_at;
     uint16_t npts;
     float *pts;                   /* graph points, oldest first */
+    /* what was asked for with a stepper or a dimmer, shown until Signal K says it or WANT_MS pass */
+    bool has_want, dragging;
+    double want, was;             /* SI; was: the value before, for the keyboard's Esc */
+    int64_t want_at;
+    int ntabs;
+    char (*tab)[L_TITLE];
+    /* the drawing of a boat, painted when a light changes */
+    lv_image_dsc_t img;
+    uint8_t *pic;
+    bool no_pic;                  /* no memory for it */
+    int nwords;
+    struct word { int16_t x, y; uint8_t font, align; uint32_t rgb; char t[L_TITLE]; } *words;
 };
+#define WANT_MS 2000
 
 typedef struct { lv_layer_t *layer; int x, y, w, h; } box_t;
 
@@ -496,6 +513,37 @@ static void button_box(const wgt_t *g, const box_t *b, int i, float *x, float *y
         *y = b->y + b->h - rh * (rows - row) - gap * (rows - row - 1);
         return;
     }
+    if (g->w.type == WT_TABS) {
+        *w = b->w / (float)n;
+        *h = b->h;
+        *x = b->x + i * *w;
+        *y = b->y;
+        return;
+    }
+    if (g->w.type == WT_STEPPER || g->w.type == WT_DIMMER) {
+        int lh = g->d.label[0] ? lv_font_get_line_height(label_font(g->w.h)) + 4 : 0;
+        top += lh;
+        hh -= lh;
+        if (g->w.type == WT_DIMMER && g->w.vert) {   /* the track, and under it the button */
+            float bh = hh * 0.2f < 44 ? 44 : hh * 0.2f > 72 ? 72 : hh * 0.2f, tw = b->w > 160 ? 160 : b->w;
+            *w = tw;
+            *x = b->x + (b->w - tw) / 2;
+            *h = i == 0 ? bh : hh - bh - gap;
+            *y = i == 0 ? top + hh - bh : top;
+            return;
+        }
+        *h = hh > 110 ? 110 : hh;
+        *y = top + (hh - *h) / 2;
+        if (g->w.type == WT_STEPPER) {
+            *w = *h * 1.2f > b->w * 0.28f ? b->w * 0.28f : *h * 1.2f;
+            *x = i == 0 ? b->x : b->x + b->w - *w;
+        } else {
+            float bw = b->w * 0.28f > 130 ? 130 : b->w * 0.28f;
+            *w = i == 0 ? bw : b->w - bw - gap;
+            *x = i == 0 ? b->x : b->x + bw + gap;
+        }
+        return;
+    }
     if (g->w.type == WT_TIMER) {
         hh = b->h * 0.3f;
         if (hh < 48) hh = 48;
@@ -600,12 +648,21 @@ static void draw_pilot(const wgt_t *g, const box_t *b)
     }
 }
 
+static void draw_bolt(const box_t *b, float x, float m, float u, uint32_t c)
+{
+    tri(b, x + u * 0.15f, m - u, x - u * 0.45f, m + u * 0.18f, x + u * 0.1f, m + u * 0.18f, c);
+    tri(b, x - u * 0.15f, m + u, x + u * 0.45f, m - u * 0.18f, x - u * 0.1f, m - u * 0.18f, c);
+}
+
 static void draw_battery(const wgt_t *g, const box_t *b)
 {
     const snap_t *d = &g->d;
     int hh = head(g, b), cells = 0;
     for (int i = 1; i < NVAL; i++) cells += d->ok[i];
-    float h = b->h - hh - 6, y = b->y + hh + 6;
+    int sh = d->msg[0] ? lv_font_get_line_height(k_text[3]) + 4 : 0;   /* "since start" */
+    if (b->h - hh - 6 - sh < 60) sh = 0;
+    if (sh) text(b, d->msg, k_text[3], d->dim, b->x + b->w / 2.0f, b->y + b->h - sh / 2.0f, 1);
+    float h = b->h - hh - 6 - sh, y = b->y + hh + 6;
     int fh = h >= 200 ? 52 : h >= 90 ? 36 : 0;
     int rows = cells > 2 && b->w < 520 ? 2 : 1;
     if (!cells || h - fh * rows < 40) rows = h - fh < 40 ? 0 : (cells > 0);
@@ -622,11 +679,19 @@ static void draw_battery(const wgt_t *g, const box_t *b)
     int edge = lroundf(b->x + 9 + (bw - 18) * f);
     if (part.x1 < edge) part.x1 = edge;
     b->layer->_clip_area = part;
-    if (part.x1 <= part.x2) text(b, d->s[0], fp, d->ok[0] ? d->fg : d->line, b->x + bw / 2, y + bh / 2, 1);
+    bool bolt = d->run && bh >= 40;   /* charging: at the right end, two colors like the text */
+    float u = bh * 0.3f > 34 ? 34 : bh * 0.3f, bx = b->x + bw - 16 - u * 0.5f;
+    if (part.x1 <= part.x2) {
+        text(b, d->s[0], fp, d->ok[0] ? d->fg : d->line, b->x + bw / 2, y + bh / 2, 1);
+        if (bolt) draw_bolt(b, bx, y + bh / 2, u, d->warn);
+    }
     part = clip;
     if (part.x2 >= edge) part.x2 = edge - 1;
     b->layer->_clip_area = part;
-    if (part.x1 <= part.x2) text(b, d->s[0], fp, d->bg, b->x + bw / 2, y + bh / 2, 1);
+    if (part.x1 <= part.x2) {
+        text(b, d->s[0], fp, d->bg, b->x + bw / 2, y + bh / 2, 1);
+        if (bolt) draw_bolt(b, bx, y + bh / 2, u, d->bg);
+    }
     b->layer->_clip_area = clip;
     if (!rows || !cells) return;
     int per = (cells + rows - 1) / rows, k = 0;
@@ -675,6 +740,194 @@ static void draw_alert(const wgt_t *g, const box_t *b)
     lv_draw_label(b->layer, &l, &a);
 }
 
+static void draw_tabs(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    int n = wgt_buttons(g);
+    float x, y, w, h;
+    const lv_font_t *f = k_text[1];
+    button_box(g, b, 0, &x, &y, &w, &h);
+    for (int i = 0; i < n; i++) {
+        const lv_font_t *k = fit_text(g->tab[i], (int)w - 12, (int)h - 8);
+        if (lv_font_get_line_height(k) < lv_font_get_line_height(f)) f = k;
+    }
+    line(b, b->x, b->y + b->h - 2, b->x + b->w, b->y + b->h - 2, d->line, 2, LV_OPA_COVER);
+    for (int i = 0; i < n; i++) {
+        bool on = i == d->cur;
+        button_box(g, b, i, &x, &y, &w, &h);
+        if (on) rect(b, x + 4, y + h - 6, w - 8, 6, d->accent, LV_OPA_COVER, 3, 0, 0);
+        if (i == g->hot) rect(b, x + 2, y, w - 4, h - 8, d->panel, LV_OPA_COVER, 10, 6, d->stbd);
+        text(b, g->tab[i], f, on ? d->fg : d->dim, x + w / 2, y + (h - 6) / 2, 1);
+    }
+}
+
+static void draw_switch(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    bool beside = b->h < 90, on = d->cur == 1;
+    float ph, pw, px, py;
+    const char *t = d->cur < 0 ? "--" : g->sel.n == 2 ? g->sel.opt[d->cur] : on ? "ON" : "OFF";
+    if (beside) {
+        ph = b->h > 64 ? 64 : b->h;
+        pw = ph * 2.4f > b->w * 0.5f ? b->w * 0.5f : ph * 2.4f;
+        if (!d->label[0]) { px = b->x + (b->w - pw) / 2; } else { px = b->x + b->w - pw; }
+        py = b->y + (b->h - ph) / 2;
+        text(b, d->label, fit_text(d->label, (int)(b->w - pw) - 12, b->h > 34 ? 34 : b->h), d->fg, b->x, b->y + b->h / 2.0f, 0);
+    } else {
+        int lh = d->label[0] ? (b->h >= 160 ? 40 : 28) : 0;
+        text(b, d->label, fit_text(d->label, b->w, lh), d->fg, b->x + b->w / 2.0f, b->y + lh / 2.0f, 1);
+        float room = b->h - lh - (lh ? 8 : 0);
+        ph = room > 90 ? 90 : room;
+        pw = ph * 2.4f > b->w ? b->w : ph * 2.4f;
+        px = b->x + (b->w - pw) / 2;
+        py = b->y + b->h - room + (room - ph) / 2;
+    }
+    if (g->w.swatch) {   /* two dots, the chosen one in a ring */
+        float r = ph / 2 > pw / 4 - 4 ? pw / 4 - 4 : ph / 2;
+        for (int i = 0; i < 2; i++) {
+            float cx = px + pw * (i ? 0.75f : 0.25f), cy = py + ph / 2, q = r - 9;
+            if (i == d->cur) rect(b, cx - r, cy - r, 2 * r, 2 * r, d->bg, LV_OPA_TRANSP, LV_RADIUS_CIRCLE, 4, d->fg);
+            rect(b, cx - q, cy - q, 2 * q, 2 * q, i ? d->c1 : d->c0, LV_OPA_COVER, LV_RADIUS_CIRCLE, 2, d->line);
+        }
+        return;
+    }
+    rect(b, px, py, pw, ph, on ? d->c1 : d->c0, LV_OPA_COVER, LV_RADIUS_CIRCLE, 3, on ? d->c1 : d->line);
+    float k = ph - 14;
+    if (d->cur < 0) { text(b, t, fit_text(t, (int)pw, (int)ph), d->line, px + pw / 2, py + ph / 2, 1); return; }
+    rect(b, on ? px + pw - 7 - k : px + 7, py + 7, k, k, on ? d->on : d->dim, LV_OPA_COVER, LV_RADIUS_CIRCLE, 0, 0);
+    text(b, t, fit_text(t, (int)(pw - k) - 34, (int)ph - 6), on ? d->on : d->dim, on ? px + (pw - k) / 2 : px + (pw + k) / 2, py + ph / 2, 1);
+}
+
+static void draw_stepper(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    float x, y, w, h;
+    head(g, b);
+    for (int i = 0; i < 2; i++) {
+        button_box(g, b, i, &x, &y, &w, &h);
+        bool hot = i == g->hot;
+        uint32_t c = d->ok[0] ? d->fg : d->line;
+        float l = (w < h ? w : h) * 0.22f, cx = x + w / 2, cy = y + h / 2;
+        rect(b, x, y, w, h, d->panel, LV_OPA_COVER, 14, hot ? 8 : 3, hot ? d->stbd : d->line);
+        line(b, cx - l, cy, cx + l, cy, c, 6, LV_OPA_COVER);
+        if (i) line(b, cx, cy - l, cx, cy + l, c, 6, LV_OPA_COVER);
+    }
+    const char *u = unit_label((unit_t)g->w.unit);
+    const lv_font_t *fu = h >= 70 ? k_text[2] : k_text[3];
+    int uw = u[0] ? text_w(u, fu) + 8 : 0, room = (int)(b->w - 2 * w) - 20;
+    const lv_font_t *f = fit_num(d->s[0], room - uw, (int)h);
+    int nw = text_w(d->s[0], f);
+    float x0 = b->x + (b->w - nw - uw) / 2.0f, cy = y + h / 2;
+    text(b, d->s[0], f, !d->ok[0] ? d->line : d->run ? d->accent : d->fg, x0, cy, 0);
+    text(b, u, fu, d->dim, x0 + nw + 8, cy + lv_font_get_line_height(f) * 0.2f, 0);
+}
+
+static void draw_dimmer(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    float x, y, w, h;
+    bool on = d->cur == 1, hot = g->hot >= 0;
+    if (g->w.vert) {
+        const lv_font_t *f = b->w < 130 ? k_text[3] : label_font(g->w.h);
+        text(b, d->label, fit_text(d->label, b->w, lv_font_get_line_height(f)), d->dim, b->x + b->w / 2.0f, b->y + lv_font_get_line_height(f) / 2.0f, 1);
+    } else head(g, b);
+    button_box(g, b, 0, &x, &y, &w, &h);
+    const char *t = d->cur < 0 ? "--" : on ? "ON" : "OFF";
+    rect(b, x, y, w, h, on ? d->accent : d->panel, LV_OPA_COVER, 14, 3, on ? d->accent : d->line);
+    text(b, t, fit_text("OFF", (int)w - 12, (int)h - 4), on ? d->on : d->cur < 0 ? d->line : d->fg, x + w / 2, y + h / 2, 1);
+    button_box(g, b, 1, &x, &y, &w, &h);
+    float f = d->ok[0] ? d->v[0] / 100 : 0;
+    f = f < 0 ? 0 : f > 1 ? 1 : f;
+    rect(b, x, y, w, h, d->panel, LV_OPA_COVER, 14, hot ? 8 : 3, hot ? d->stbd : d->line);
+    float iw = w - 16, ih = h - 16;
+    uint32_t c = on || g->dragging ? d->accent : d->line;
+    if (g->w.vert) rect(b, x + 8, y + 8 + ih * (1 - f), iw, ih * f, c, LV_OPA_COVER, 8, 0, 0);
+    else rect(b, x + 8, y + 8, iw * f, ih, c, LV_OPA_COVER, 8, 0, 0);
+    text(b, d->s[0], fit_text("100%", (int)w - 16, (int)h - 8), d->ok[0] ? d->fg : d->line, x + w / 2, y + h / 2, 1);
+}
+
+static void draw_card(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    int hh = head(g, b), n = g->w.nrows;
+    if (hh) hh += 4;
+    float rh = (b->h - hh) / (float)n;
+    const lv_font_t *f = k_text[0];
+    for (int i = 0; i < n; i++) {   /* one size for all of them */
+        const lv_font_t *k = fit_text(d->s[i], b->w, (int)rh);
+        if (lv_font_get_line_height(k) < lv_font_get_line_height(f)) f = k;
+    }
+    for (int i = 0; i < n; i++) text(b, d->s[i], f, d->ok[i] ? d->fg : d->line, b->x + b->w / 2.0f, b->y + hh + rh * (i + 0.5f), 1);
+}
+
+#define FLOW_GAP 48
+static void draw_flow(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    bool vert = g->w.dir >= DIR_UP;
+    float r = 7, cx = b->x + b->w / 2.0f, cy = b->y + b->h / 2.0f;
+    float len = (vert ? b->h : b->w) - 2 * r - 2, a0 = (vert ? b->y : b->x) + r + 1;
+    uint32_t c = d->cur ? d->accent : d->line;
+    if (len < 4) return;
+    if (vert) line(b, cx, a0, cx, a0 + len, c, 4, LV_OPA_COVER); else line(b, a0, cy, a0 + len, cy, c, 4, LV_OPA_COVER);
+    for (int i = 0; i < 2; i++) {
+        float p = a0 + (i ? len : 0);
+        rect(b, (vert ? cx : p) - r, (vert ? p : cy) - r, 2 * r, 2 * r, c, LV_OPA_COVER, LV_RADIUS_CIRCLE, 0, 0);
+    }
+    if (!d->cur) return;
+    /* the way the arrows go: dir, turned round when the value is negative */
+    float way = (g->w.dir == DIR_RIGHT || g->w.dir == DIR_DOWN ? 1 : -1) * d->cur, hw = (vert ? b->w : b->h) / 2.0f;
+    if (hw > 11) hw = 11;
+    int n = (int)(len / FLOW_GAP) + 1;
+    for (int i = 0; i < n; i++) {
+        float p = fmodf(i * len / n + d->seq * (len / n) / 5, len);
+        if (way < 0) p = len - p;
+        p += a0;
+        if (p < a0 + 14 || p > a0 + len - 14) continue;
+        if (vert) tri(b, cx, p + way * 10, cx - hw, p - way * 8, cx + hw, p - way * 8, d->fg);
+        else tri(b, p + way * 10, cy, p - way * 8, cy - hw, p - way * 8, cy + hw, d->fg);
+    }
+}
+
+static void draw_tank(const wgt_t *g, const box_t *b)
+{
+    const snap_t *d = &g->d;
+    const lv_font_t *fl = label_font(g->w.h);
+    int hh = lv_font_get_line_height(fl);
+    text(b, d->label, fl, d->dim, b->x, b->y + hh / 2.0f, 0);
+    text(b, d->s[0], fl, !d->ok[0] ? d->line : zone_color(d, d->zone >= Z_WARN ? d->zone : Z_NONE, d->fg), b->x + b->w, b->y + hh / 2.0f, 2);
+    float y = b->y + hh + 4, room = b->h - hh - 4;
+    const lv_font_t *fs = room >= 130 ? k_text[2] : k_text[3];
+    int lh = lv_font_get_line_height(fs) + 2;
+    bool litres = d->s[1][0] && room >= lh + 12, since = d->msg[0] && room >= lh * (litres ? 2 : 1) + 12;
+    float bh = room - lh * (litres + since) - 6;
+    if (bh > 48) bh = 48;
+    if (litres) { text(b, d->s[1], fs, d->fg, b->x, y + lh / 2.0f, 0); y += lh; }
+    float f = d->ok[0] ? d->v[0] / 100 : 0;
+    f = f < 0 ? 0 : f > 1 ? 1 : f;
+    int r = bh / 2 > 8 ? 8 : (int)(bh / 2);
+    rect(b, b->x, y, b->w, bh, d->line, LV_OPA_COVER, r, 0, 0);
+    rect(b, b->x, y, b->w * f, bh, zone_color(d, d->zone, d->accent), LV_OPA_COVER, r, 0, 0);
+    if (since) text(b, d->msg, fs, d->dim, b->x, y + bh + 4 + lh / 2.0f, 0);
+}
+
+static void draw_boat(const wgt_t *g, const box_t *b)
+{
+    int hh = head(g, b);
+    if (!g->pic) { text(b, "--", k_text[0], g->d.line, b->x + b->w / 2.0f, b->y + b->h / 2.0f, 1); return; }
+    int w = g->img.header.w, h = g->img.header.h, x = b->x + (b->w - w) / 2, y = b->y + hh + (b->h - hh - h) / 2;
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src = &g->img;
+    lv_area_t a = { x, y, x + w - 1, y + h - 1 };
+    lv_draw_image(b->layer, &d, &a);
+    for (int i = 0; i < g->nwords; i++) {
+        const struct word *q = &g->words[i];
+        const lv_font_t *f = q->font >= 48 ? k_text[0] : q->font >= 40 ? k_text[1] : q->font >= 28 ? k_text[2] : k_text[3];
+        text(b, q->t, f, q->rgb, x + q->x, y + q->y, q->align);
+    }
+}
+
 static void draw_bar_zones(const wgt_t *g, const box_t *b)
 {
     float lo = g->w.min, hi = g->w.max;
@@ -714,7 +967,7 @@ static void draw_cb(lv_event_t *e)
         zone_arcs(g, &b, b.x + b.w / 2.0f, b.y + b.h / 2.0f, r, (int)(r / 14) + 3, g->w.min, g->w.max, g->w.rot, g->w.sweep);
         return;
     }
-    if (b.w < 40 || b.h < 24) return;
+    if (g->w.type != WT_FLOW && (b.w < 40 || b.h < 24)) return;
     switch (g->w.type) {
     case WT_POSITION: draw_position(g, &b); break;
     case WT_CLOCK:    draw_clock(g, &b); break;
@@ -728,6 +981,14 @@ static void draw_cb(lv_event_t *e)
     case WT_BATTERY:  draw_battery(g, &b); break;
     case WT_ALERT:    draw_alert(g, &b); break;
     case WT_AUTOPILOT: draw_pilot(g, &b); break;
+    case WT_TABS:     draw_tabs(g, &b); break;
+    case WT_SWITCH:   draw_switch(g, &b); break;
+    case WT_DIMMER:   draw_dimmer(g, &b); break;
+    case WT_STEPPER:  draw_stepper(g, &b); break;
+    case WT_CARD:     draw_card(g, &b); break;
+    case WT_FLOW:     draw_flow(g, &b); break;
+    case WT_TANK:     draw_tank(g, &b); break;
+    case WT_BOAT:     draw_boat(g, &b); break;
     default: break;
     }
 }
@@ -735,6 +996,10 @@ static void draw_cb(lv_event_t *e)
 static void delete_cb(lv_event_t *e)
 {
     wgt_t *g = lv_event_get_user_data(e);
+    if (g->pic) lv_image_cache_drop(&g->img);
+    lv_free(g->pic);
+    lv_free(g->words);
+    lv_free(g->tab);
     lv_free(g->pts);
     lv_free(g);
 }
@@ -784,6 +1049,90 @@ static void take_graph(wgt_t *g, snap_t *d, const layout_t *L, const lwidget_t *
     else { lo -= pad; hi += pad; }
     d->lo = lo;
     d->hi = hi;
+}
+
+/* "Since start -30%"; the change in display units */
+static void since_text(snap_t *d, double v, const char *unit)
+{
+    char t[24];
+    if (!isfinite(v) || fabs(v) > 1e6) return;
+    if (fabs(v) < 0.5) strcpy(t, "0");
+    else snprintf(t, sizeof t, "%+.0f", v);
+    snprintf(d->msg, sizeof d->msg, "Since start %s%s", t, unit);
+}
+
+/* The value to show for a stepper or a dimmer: what was asked for, while Signal K does not say it yet. */
+static bool wanted(wgt_t *g, int64_t now, bool ok, double *si)
+{
+    if (!g->has_want) return false;
+    if (!g->dragging && (now - g->want_at >= WANT_MS || (ok && fabs(*si - g->want) <= 1e-6 * (1 + fabs(g->want))))) {
+        g->has_want = false;
+        return false;
+    }
+    *si = g->want;
+    return true;
+}
+
+/* Paint a drawing for the size of its widget. Not often: when it is first shown and when a light changes. */
+static void paint_plan(wgt_t *g, const layout_t *L, const lwidget_t *w)
+{
+    static float xy[2 * PLAN_MAX_FLAT];
+    const lplan_t *P = &L->plans[w->plan];
+    int hh = w->label[0] ? lv_font_get_line_height(label_font(w->h)) : 0;
+    float k = w->w / (float)P->w, k2 = (w->h - hh) / (float)P->h;
+    if (k2 < k) k = k2;
+    int pw = (int)(P->w * k), ph = (int)(P->h * k);
+    if (pw < 8 || ph < 8 || pw > 2048 || ph > 2048) { g->no_pic = true; return; }
+    if (!g->pic) {
+        g->pic = lv_malloc((size_t)pw * ph * 3);
+        g->words = lv_malloc_zeroed(sizeof(*g->words) * (P->count ? P->count : 1));
+        if (!g->pic || !g->words) {
+            lv_free(g->pic);
+            g->pic = NULL;
+            g->no_pic = true;
+            return;
+        }
+        g->img.header.magic = LV_IMAGE_HEADER_MAGIC;
+        g->img.header.cf = LV_COLOR_FORMAT_RGB888;
+        g->img.header.w = pw;
+        g->img.header.h = ph;
+        g->img.header.stride = pw * 3;
+        g->img.data_size = (uint32_t)pw * ph * 3;
+        g->img.data = g->pic;
+    }
+    plan_pic_t pic = { g->pic, pw, ph, pw * 3 };
+    plan_clear(&pic, layout_color(L, w->bg, C_BG));
+    g->nwords = 0;
+    for (int i = P->first; i < P->first + P->count; i++) {
+        const lshape_t *S = &L->shapes[i];
+        const int16_t *pts = &L->pts[2 * S->first];
+        bool on = layout_switch(L, NULL, S->state) == 1;
+        if (S->kind == SH_TEXT) {
+            struct word *q = &g->words[g->nwords++];
+            q->x = (int16_t)(pts[0] * k);
+            q->y = (int16_t)(pts[1] * k);
+            q->font = S->font;
+            q->align = S->align;
+            q->rgb = layout_color(L, on ? S->on : S->fill, C_DIM);
+            memcpy(q->t, S->text, sizeof q->t);
+            continue;
+        }
+        int n = plan_flatten(pts, &L->smooth[S->first], S->n, S->kind == SH_POLY, xy);
+        for (int j = 0; j < 2 * n; j++) xy[j] *= k;
+        if (S->kind == SH_POLY && (on || S->fill.slot != C_NONE)) plan_fill(&pic, xy, n, layout_color(L, on ? S->on : S->fill, C_ACCENT));
+        if (S->kind == SH_LINE) plan_stroke(&pic, xy, n, false, S->sw * k, layout_color(L, on ? S->on : S->stroke, C_FG));
+        else if (S->stroke.slot != C_NONE) plan_stroke(&pic, xy, n, true, S->sw * k, layout_color(L, S->stroke, C_FG));
+    }
+    lv_image_cache_drop(&g->img);
+}
+
+/* changes whenever the drawing has to be painted again */
+static uint32_t plan_seq(const layout_t *L, const lwidget_t *w)
+{
+    const lplan_t *P = &L->plans[w->plan];
+    uint32_t h = 2166136261u ^ (L->night_mode ? 7 : 3);
+    for (int i = P->first; i < P->first + P->count; i++) h = (h ^ (layout_switch(L, NULL, L->shapes[i].state) == 1 ? 2 : 1)) * 16777619u;
+    return (h ^ layout_color(L, w->bg, C_BG)) | 1;
 }
 
 void wgt_update(wgt_t *g, const layout_t *L, const lwidget_t *w, int64_t now)
@@ -868,6 +1217,8 @@ void wgt_update(wgt_t *g, const layout_t *L, const lwidget_t *w, int64_t now)
         double s;
         take(&d, 0, L, w->path, now, U_PCT, 0, 0.5f);
         add_suffix(d.s[0], sizeof d.s[0], "%");
+        if (layout_since(L, w, now, &s)) since_text(&d, s * 100, "%");
+        d.run = layout_path_num(L, w->extra[PX_AMP], now, &s) && s > 0.05;
         if (d.ok[0]) d.zone = w->nzones ? layout_zone(w, d.v[0]) : d.v[0] <= 20 ? Z_ALARM : d.v[0] <= 40 ? Z_WARN : Z_NONE;
         take(&d, 1 + PX_VOLT, L, w->extra[PX_VOLT], now, U_V, 1, 0.1f);
         add_suffix(d.s[1 + PX_VOLT], sizeof d.s[0], " V");
@@ -917,6 +1268,82 @@ void wgt_update(wgt_t *g, const layout_t *L, const lwidget_t *w, int64_t now)
         snprintf(d.msg, sizeof d.msg, "%s", w->text);
         break;
     }
+    case WT_TABS: {
+        int k = 0;
+        for (int i = 0; i < L_MAX_PAGES; i++) {
+            if (!(w->tabs >> i & 1)) continue;
+            if (i == w->page) d.cur = (int8_t)k;
+            k++;
+        }
+        break;
+    }
+    case WT_SWITCH:
+        d.cur = (int8_t)layout_switch(L, w, w->path);
+        d.c0 = layout_color(L, w->offcolor, w->swatch ? C_FG : C_PANEL);
+        d.c1 = layout_color(L, w->oncolor, w->swatch ? C_PORT : C_ACCENT);
+        break;
+    case WT_DIMMER: {
+        double si = 0;
+        bool ok = layout_path_num(L, w->path, now, &si);
+        ok |= d.run = wanted(g, now, ok, &si);
+        /* a dimmer changes rarely: keep the last level that was heard */
+        if (!ok && w->path >= 0 && L->paths[w->path].ts && L->paths[w->path].kind == V_NUM) { si = L->paths[w->path].num; ok = isfinite(si); }
+        d.cur = (int8_t)layout_switch(L, NULL, w->extra[PX_SWITCH]);
+        if (d.cur < 0 && ok) d.cur = si > 0;     /* no switch of its own */
+        d.ok[0] = ok;
+        d.v[0] = ok ? roundf((float)(si * 100)) : 0;
+        if (ok) snprintf(d.s[0], sizeof d.s[0], "%.0f%%", (double)(d.v[0] < 0 ? 0 : d.v[0] > 999 ? 999 : d.v[0]));
+        else strcpy(d.s[0], "--");
+        break;
+    }
+    case WT_STEPPER: {
+        double si = 0;
+        bool ok = layout_path_num(L, w->path, now, &si);
+        if (!ok && w->path >= 0 && L->paths[w->path].ts && L->paths[w->path].kind == V_NUM) { si = L->paths[w->path].num; ok = isfinite(si); }
+        g->was = si;
+        ok |= d.run = wanted(g, now, ok, &si);
+        d.ok[0] = ok;
+        if (ok) unit_format((unit_t)w->unit, w->dec, si, d.s[0], sizeof d.s[0]);
+        else strcpy(d.s[0], "--");
+        break;
+    }
+    case WT_CARD:
+        for (int i = 0; i < w->nrows; i++) {
+            int p = i ? w->extra[i - 1] : w->path;
+            const lpath_t *q = p >= 0 ? &L->paths[p] : NULL;
+            const char *u = unit_label((unit_t)w->runit[i]);
+            char t[34];
+            take(&d, i, L, p, now, (unit_t)w->runit[i], w->rdec[i], 0);
+            d.v[i] = 0;
+            if (d.ok[i] && q->kind == V_BOOL) snprintf(d.s[i], sizeof d.s[i], "%s", q->num ? "ON" : "OFF");
+            else if (d.ok[i] && u[0]) { snprintf(t, sizeof t, "%s%s", strcmp(u, "%") ? " " : "", u); add_suffix(d.s[i], sizeof d.s[i], t); }
+            else if (q && q->kind == V_STR && q->ts && q->str[0]) { d.ok[i] = true; snprintf(d.s[i], sizeof d.s[i], "%.31s", q->str); }
+        }
+        break;
+    case WT_FLOW: {
+        double v;
+        d.cur = 0;
+        if (!layout_path_num(L, w->path, now, &v) || fabs(v) < w->idle || v == 0) break;
+        d.cur = v > 0 ? 1 : -1;
+        d.seq = (uint32_t)(now / 200 % 5);
+        break;
+    }
+    case WT_TANK: {
+        double cap = layout_tank_litres(L, w), v;
+        take(&d, 0, L, w->path, now, U_PCT, 0, 0.5f);
+        add_suffix(d.s[0], sizeof d.s[0], "%");
+        if (d.ok[0]) d.zone = layout_zone(w, d.v[0]);
+        if (cap > 0) {
+            if (d.ok[0] && layout_path_num(L, w->path, now, &v) && fabs(v) < 100) snprintf(d.s[1], sizeof d.s[1], "%.0f / %.0f l", v * cap, cap);
+            else snprintf(d.s[1], sizeof d.s[1], "-- / %.0f l", cap);
+        }
+        if (layout_since(L, w, now, &v)) since_text(&d, cap > 0 ? v * cap : v * 100, cap > 0 ? " l" : "%");
+        break;
+    }
+    case WT_BOAT:
+        d.seq = plan_seq(L, w);
+        if (d.seq != g->d.seq && !g->no_pic) paint_plan(g, L, w);
+        break;
     default: break;
     }
     if (!memcmp(&d, &g->d, sizeof d)) return;
@@ -946,12 +1373,28 @@ wgt_t *wgt_create(lv_obj_t *parent, const lwidget_t *w, wgt_kind_t kind)
 
 void wgt_set_options(wgt_t *g, const lselect_t *s) { if (g) g->sel = *s; }
 
+void wgt_set_tabs(wgt_t *g, const layout_t *L)
+{
+    if (!g || g->tab || !(g->tab = lv_malloc_zeroed(sizeof(*g->tab) * L_MAX_TABS))) return;
+    for (int i = 0; i < L->npages && g->ntabs < L_MAX_TABS; i++) {
+        if (g->w.tabs >> i & 1) memcpy(g->tab[g->ntabs++], L->pages[i].title, L_TITLE);
+    }
+}
+
+int wgt_tab_page(const wgt_t *g, int button)
+{
+    for (int i = 0; g && i < L_MAX_PAGES; i++) if ((g->w.tabs >> i & 1) && button-- == 0) return i;
+    return -1;
+}
+
 lv_obj_t *wgt_obj(wgt_t *g) { return g ? g->obj : NULL; }
 
 int wgt_buttons(const wgt_t *g)
 {
     if (!g || g->kind != WGT_WIDGET) return 0;
     if (g->w.type == WT_AUTOPILOT) return AP_MODES + g->sel.n + (g->w.tacks ? 2 : 0);
+    if (g->w.type == WT_TABS) return g->ntabs;
+    if (g->w.type == WT_STEPPER || g->w.type == WT_DIMMER) return 2;   /* - and +; the switch and the level */
     return g->w.type == WT_TIMER ? TM_BUTTONS : g->w.type == WT_SELECT ? g->sel.n : 0;
 }
 
@@ -1008,3 +1451,51 @@ bool wgt_pilot_press(wgt_t *g, int i, int64_t now, const char **event, int *valu
     *value = i < tack0 ? i - AP_MODES : i == tack0 ? -1 : 1;
     return true;
 }
+
+bool wgt_step_press(wgt_t *g, int i, int64_t now, double *si)
+{
+    if (!g || i < 0 || i > 1 || !g->d.ok[0]) return false;   /* not known: nothing to add to */
+    /* quick taps add up, before Signal K confirms the first */
+    double from = g->has_want && now - g->want_at < WANT_MS ? g->want : g->was;
+    *si = g->want = layout_step(&g->w, from, i ? 1 : -1);
+    g->has_want = true;
+    g->want_at = now;
+    return true;
+}
+
+static void set_level(wgt_t *g, double v)
+{
+    g->want = v < 0 ? 0 : v > 1 ? 1 : v;
+    g->has_want = g->dragging = true;
+}
+
+bool wgt_dim_drag(wgt_t *g, const lv_point_t *p, bool first)
+{
+    if (!g || g->w.type != WT_DIMMER) return false;
+    float x, y, w, h;
+    box_t b = box_of(g, NULL);
+    button_box(g, &b, 1, &x, &y, &w, &h);
+    if (first && !(p->x >= x && p->x < x + w && p->y >= y && p->y < y + h)) return false;
+    if (!first && !g->dragging) return false;
+    double v = g->w.vert ? 1 - (p->y - y - 8) / (h - 16) : (p->x - x - 8) / (w - 16);
+    set_level(g, round(v * 100) / 100);
+    return true;
+}
+
+void wgt_dim_nudge(wgt_t *g, int d)
+{
+    if (!g || g->w.type != WT_DIMMER) return;
+    set_level(g, (g->dragging ? g->want : g->d.ok[0] ? g->d.v[0] / 100.0 : 0) + d * 0.05);
+}
+
+bool wgt_dim_end(wgt_t *g, bool keep, int64_t now, double *si)
+{
+    if (!g || !g->dragging) return false;
+    g->dragging = false;
+    g->has_want = keep;
+    g->want_at = now;
+    *si = g->want;
+    return keep;
+}
+
+int wgt_switch_next(const wgt_t *g) { return !(g && g->d.cur == 1); }

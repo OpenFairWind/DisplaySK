@@ -434,11 +434,12 @@ with sync_playwright() as p:
     # every new type from the palette, on a free page: compiles, draws, no NaN
     pg.click('text=+ Page')
     pg.select_option('.inspector select >> nth=0', 'free')
-    new = pg.evaluate('MDL.NEW_TYPES.types')
+    new = pg.evaluate('MDL.NEW_TYPES.flatMap(g => g.types)')
     for t in new:
         pg.click(f'#palette button[title="Add a {t}"]')
         assert pg.evaluate('window.__editor.compileError') is None, t
         assert 'NaN' not in pg.locator('.w.sel svg').first.inner_html(), t
+    assert pg.evaluate("window.__editor.cfg.layouts.find(l => l.id === window.__editor.layoutId).doc.plans.length") == 1, 'a boat widget brings a drawing'
     # the inspector: options of a select; zones offered from the server's metadata
     pg.click('#sidebar .list >> nth=1 >> li >> nth=3')
     pg.click('.w[data-id="mode"]')

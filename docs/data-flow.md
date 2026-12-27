@@ -167,10 +167,40 @@ Action semantics (`index.js handleEvent()`):
 | `value.press=true value.release=false` | one value per event (momentary, e.g. a horn) |
 | slider (`change`) | the slider position converted to SI units |
 | select (`change`) | the chosen option's value. The display sends the option's index; the plugin replaces it with the value from the layout, and refuses an index the widget doesn't have |
+| switch (`change`) | the display sends 0 or 1; the plugin turns it into `false` / `true`, or the value of the two `options=` |
+| dimmer (`change`, `switch`) | the level, 0 to 1, to `<switch>.dimmingLevel`; `false` or `true` to `<switch>.state` |
+| stepper (`change`) | the number, kept between `min` and `max` by the plugin too, in SI units |
 | otherwise | `true` |
 
 `put=` sends a Signal K PUT, which needs a provider with a PUT handler for that path.
 `emit=` publishes a delta from the plugin, for consumers such as Node-RED.
+
+### Switches, dimmers and steppers
+
+These send to their own path, so they need no `put=`. The plugin checks the value
+(`index.js controlValue()`) and answers 400 to anything else. The display shows what the server
+reports; only a level or a number asked for shows at once, and goes back when nothing confirms it:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Crew
+  participant W as widgets.c
+  participant P as Plugin
+  participant D as Device (PUT handler)
+  U->>W: tap + twice on SHORE LIMIT (10 A)
+  W->>W: show 12 for 2 s
+  W->>P: event {id: limit, event: change, value: 11}, then 12
+  P->>P: between min and max?
+  P->>D: PUT electrical.ac.shore.currentLimit = 11, 12
+  alt the device takes it
+    D-->>W: delta currentLimit = 12
+  else no answer
+    W->>W: after 2 s, back to 10
+  end
+```
+
+*Figure 4. A stepper. Quick taps add up from the value asked for.*
 
 ### Autopilot
 
@@ -214,7 +244,7 @@ sequenceDiagram
   D->>D: seq > last seq → layout_command() → widget rev+1 → redraw
 ```
 
-*Figure 4. Commands are checked against the display's layout on the server; the
+*Figure 5. Commands are checked against the display's layout on the server; the
 display applies them once (`seq` removes duplicates when a cached delta is replayed).*
 
 | Property | Value | Effect on the display |
@@ -245,7 +275,7 @@ sequenceDiagram
   R->>R: scene highlighted while every display still shows its page
 ```
 
-*Figure 5. Applying a scene. Unknown displays and missing page ids are reported in
+*Figure 6. Applying a scene. Unknown displays and missing page ids are reported in
 `skipped` instead of failing the whole scene.*
 
 ## 6. Units and formatting
@@ -263,6 +293,8 @@ happen at the edge, in two implementations that must agree exactly:
 | `C` | K − 273.15 | — |
 | `%` | ratio × 100 | — |
 | `m`, `ft`, `nm` | × 1, × 3.280 839 895, ÷ 1852 | — |
+| `l` | m³ × 1000 | — |
+| `V`, `A`, `W`, `Hz` | × 1 | — |
 | any | non-finite (NaN, ±∞) | `--` |
 
 Values that round to zero print as `0`, never `-0.0`. Both test suites cover these
@@ -288,7 +320,9 @@ the value.
 | Pages per layout | 16 | `mdl.js LIMITS`, `layout.h L_MAX_PAGES` |
 | Widgets per layout / per page | 160 / 32 | both |
 | Distinct Signal K paths | 128 | both |
-| Graphs / `select` and `autopilot` widgets | 16 / 16 | both |
+| Graphs / `select`, `autopilot` and `switch` widgets with options | 16 / 16 | both |
+| Tabs in a bar, values on a card | 8, 4 | both |
+| Boat drawings, shapes, points, points per shape | 4, 160, 2000, 64 | both |
 | Zones per widget, options per select, modes per autopilot | 4, 6, 4 | both (the modes: `mdl.js`) |
 | Ids, labels, text, path | 15, 15, 31, 95 | `mdl.js` counts characters, `layout.c` stores bytes: keep non-ASCII text short |
 | Page title | 23 | both |

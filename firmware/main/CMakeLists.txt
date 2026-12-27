@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "main.c"
         "layout.c"
+        "plan.c"
         "sk_client.c"
         "sk_access.c"
         "sk_url.c"

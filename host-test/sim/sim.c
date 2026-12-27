@@ -499,6 +499,15 @@ static void sets(const char *p, const char *v) { layout_set_path(g_layout, p, V_
 static void demo_drawn(const char *path)
 {
     static const struct { const char *end; double v; const char *s; } t[] = {
+        { "fuel.0.currentLevel", 0.62, NULL }, { "blackWater.0.currentLevel", 0.35, NULL },
+        { "fuel.0.capacity", 0.079, NULL }, { "freshWater.0.capacity", 0.136, NULL }, { "blackWater.0.capacity", 0.050, NULL },
+        { "shore.phase.single.lineNeutralVoltage", 231, NULL }, { "shore.phase.single.current", 6.2, NULL }, { "phase.single.frequency", 50, NULL },
+        { "phase.single.realPower", 840, NULL }, { "phase.single.current", 3.7, NULL }, { "shore.currentLimit", 10, NULL },
+        { "loads.power", 96, NULL }, { "loads.current", 7.4, NULL }, { "inverters.main.mode", 0, "on" }, { "saloon.color", 0, "white" },
+        { "stay.targetPressure", 120, NULL }, { "vang.targetPressure", 80, NULL }, { "hydraulics.temperature", 311.15, NULL },
+        { "hydraulicPump.state", 0, "off" }, { "saloon.state", 1, NULL }, { "saloon.dimmingLevel", 0.8, NULL }, { "forecabin.state", 0, NULL }, { "forecabin.dimmingLevel", 0.4, NULL },
+        { "galley.state", 1, NULL }, { "galley.dimmingLevel", 0.55, NULL }, { "cockpit.state", 0, NULL }, { "cockpit.dimmingLevel", 0.25, NULL },
+        { "navigation.state", 1, NULL }, { "steaming.state", 1, NULL }, { "waterPump.state", 1, NULL }, { "switches.anchor.state", 0, NULL },
         { "autopilot.state", 0, "auto" }, { "autopilot.target.headingMagnetic", 215 / 57.29577951308232, NULL },
         { "autopilot.target.windAngleApparent", -35 / 57.29577951308232, NULL }, { "autopilot.target", 215 / 57.29577951308232, NULL },
         { "angleApparent", -34 / 57.29577951308232, NULL }, { "angleTrueWater", -52 / 57.29577951308232, NULL },
@@ -512,7 +521,7 @@ static void demo_drawn(const char *path)
         { ".temperature", 295.15, NULL }, { ".timeRemaining", 51000, NULL },
         { "navigation.datetime", 0, "2026-07-14T10:42:07.000Z" }, { "charger.mode", 0, "on" }, { "main.mode", 0, "on" },
         { "anchor.state", 0, "normal" }, { "bilge.state", 0, "alarm" }, { "bilge.message", 0, "Water in the bilge" },
-        { "freshWater.0.currentLevel", 0.26, NULL },
+        { "freshWater.0.currentLevel", 0.26, NULL }, { ".state", 0, NULL },
     };
     for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
         size_t n = strlen(path), m = strlen(t[i].end);
@@ -559,6 +568,13 @@ static void demo_values(void)
     }
     for (int i = 0; i < g_layout->nwidgets; i++) {   /* a tank in its warning zone */
         if (g_layout->wd[i].vert && g_layout->wd[i].path >= 0) demo_drawn(g_layout->paths[g_layout->wd[i].path].path);
+    }
+    for (int i = 0; i < g_layout->nshapes; i++) {   /* the lights of the drawings */
+        if (g_layout->shapes[i].state >= 0) demo_drawn(g_layout->paths[g_layout->shapes[i].state].path);
+    }
+    for (int i = 0; i < g_layout->nwidgets; i++) {   /* some use since the start */
+        lwidget_t *w = &g_layout->wd[i];
+        if (w->since) { w->has_start = true; w->start = w->type == WT_BATTERY ? 0.96f : 0.81f; }
     }
     demo_history();
 }
@@ -775,6 +791,161 @@ static void test_pilot_widget(void)
     assert(!framed());
 #undef PRESS
 #undef LAST
+}
+
+/* the switch panel widgets (0.6.0), on the X-362 example */
+static void to(int page) { g_layout->current = page; run(400); nev = 0; }
+static void test_panel(const char *fn)
+{
+    int x, y, wi;
+    char want[64];
+    load_layout(fn, 0);
+    demo_values();
+    to(0);
+#define W(id) (wi = widget_center(id, &x, &y), &g_layout->wd[wi])
+    printf("panel: a tab opens its page, a swipe over the tabs still pages\n");
+    W("tabs1");
+    last_page_sent = -1;
+    tap(1280 * 5 / 8, 33, 80);
+    run(400);
+    assert(g_layout->current == 2 && last_page_sent == 2 && nev == 0);
+    tap(1280 / 8, 33, 80);
+    run(400);
+    assert(g_layout->current == 0);
+    swipe(900, 33, 300, 33);
+    assert(g_layout->current == 1);
+
+    printf("panel: a switch sends what it wants, and moves when Signal K says so\n");
+    to(1);
+    setb("electrical.switches.anchor.state", 0);
+    run(300);
+    W("l_anch");
+    int before = box_px(wi, 0x0A84FF);
+    tap(x, y, 80);
+    assert(nev == 1 && !strcmp(events[0], "lights/l_anch/change=1.000"));
+    assert(box_px(wi, 0x0A84FF) == before);                    /* not on until Signal K says it */
+    setb("electrical.switches.anchor.state", 1);
+    run(300);
+    assert(box_px(wi, 0x0A84FF) > before + 2000);
+    nev = 0;
+    tap(x, y, 80);
+    assert(nev == 1 && !strcmp(events[0], "lights/l_anch/change=0.000"));
+    nev = 0;
+    W("l_tint");                                               /* two colors: white now, asks for red */
+    tap(x, y, 80);
+    assert(nev == 1 && !strcmp(events[0], "lights/l_tint/change=1.000"));
+
+    printf("panel: a dimmer follows the finger without turning the page, sends once; its button switches\n");
+    nev = 0;
+    const lwidget_t *w = W("d_fore");
+    int top = w->y + 80, low = w->y + w->h - 14 - 72 - 30;
+    swipe(x, low, x, top);
+    assert(nev == 1 && !strncmp(events[0], "lights/d_fore/change=0.9", 24) && g_layout->current == 1);
+    nev = 0;
+    swipe(x, low - 100, x - 600, low - 100);                   /* sideways: still the dimmer */
+    assert(nev == 1 && !strncmp(events[0], "lights/d_fore/change=0.", 23) && g_layout->current == 1);
+    nev = 0;
+    tap(x, w->y + w->h - 14 - 36, 80);
+    assert(nev == 1 && !strcmp(events[0], "lights/d_fore/switch=1.000"));
+
+    printf("panel: the drawing is painted again when a light goes on\n");
+    W("top2");
+    int warm = box_px(wi, 0xFFE9A8);
+    assert(warm > 5000);
+    setb("electrical.switches.forecabin.state", 1);
+    run(300);
+    int warm2 = box_px(wi, 0xFFE9A8);
+    assert(warm2 > warm + 5000);
+    setb("electrical.switches.forecabin.state", 0);
+    run(300);
+    assert(box_px(wi, 0xFFE9A8) == warm);
+    g_layout->night_mode = true;                               /* no white light at night */
+    g_layout->gen++;
+    run(300);
+    assert(box_px(wi, 0xFFE9A8) == 0 && box_px(wi, 0xFFFFFF) == 0);
+    g_layout->night_mode = false;
+    g_layout->gen++;
+    run(300);
+
+    printf("panel: the stepper adds up quick taps, goes back when nothing answers, keeps its limits\n");
+    to(2);
+    const char *lim = "electrical.ac.shore.currentLimit";
+    setv(lim, 10);
+    run(300);
+    w = W("limit");
+    int minus = w->x + 14 + 30, plus = w->x + w->w - 14 - 30;
+    tap(plus, y + 14, 60); tap(plus, y + 14, 60);
+    assert(nev == 2 && !strcmp(events[0], "power/limit/change=11.000") && !strcmp(events[1], "power/limit/change=12.000"));
+    run(3000);
+    setv(lim, 10);
+    run(300);
+    nev = 0;
+    tap(minus, y + 14, 60);
+    assert(nev == 1 && !strcmp(events[0], "power/limit/change=9.000"));
+    run(3000);
+    setv(lim, 16);
+    run(300);
+    nev = 0;
+    tap(plus, y + 14, 60);
+    assert(nev == 0 || !strcmp(events[0], "power/limit/change=16.000"));
+
+    printf("panel: arrows run while current flows, and turn round with it\n");
+    setv("electrical.batteries.house.current", 20);
+    run(300);
+    W("f_batt");
+    static uint8_t a[PW * PH * 3];
+    memcpy(a, fb, sizeof a);
+    run(200);
+    assert(frame_diff(a, fb, g_layout->wd[wi].x, g_layout->wd[wi].y, 50, 72) > 50);
+    assert(box_px(wi, 0x0A84FF) > 100);
+    setv("electrical.batteries.house.current", 0);
+    run(300);
+    assert(box_px(wi, 0x0A84FF) == 0);
+
+    printf("panel: by keys: a tab, a switch, a dimmer with the arrows, a stepper\n");
+    to(1);
+    demo_values();
+    run(300);
+    assert(ui_key(HK_ENTER) && framed_is_widget(layout_find_widget(g_layout, "tabs2")));
+    int di = layout_find_widget(g_layout, "d_fore");
+    for (int k = 0; k < 30 && !framed_is_widget(di); k++) ui_key(HK_NEXT);
+    assert(framed_is_widget(di));
+    nev = 0;
+    ui_key(HK_ENTER); ui_key(HK_UP); ui_key(HK_UP);
+    assert(nev == 0);
+    ui_key(HK_ENTER);
+    assert(nev == 1 && !strcmp(events[0], "lights/d_fore/change=0.500"));
+    nev = 0;
+    ui_key(HK_ENTER); ui_key(HK_DOWN); ui_key(HK_ESC);          /* never mind */
+    assert(nev == 0);
+    int si = layout_find_widget(g_layout, "l_deck");
+    for (int k = 0; k < 30 && !framed_is_widget(si); k++) ui_key(HK_NEXT);
+    assert(framed_is_widget(si));
+    ui_key(' ');
+    assert(nev == 1 && !strcmp(events[0], "lights/l_deck/change=1.000"));
+    for (int k = 0; k < 4 && framed(); k++) ui_key(HK_ESC);
+    assert(!framed());
+
+    printf("a slider's number follows the finger, before Signal K answers\n");
+    to(3);
+    setv("rigging.vang.speed", 0.2);
+    run(300);
+    w = W("tilt");
+    assert(find_text(lv_screen_active(), "20"));
+    tx = w->x + w->w / 5; ty = w->y + w->h - 45; tdown = 1; run(80);
+    for (int k = 0; k < 10; k++) { tx += 25; run(30); }
+    assert(!find_text(lv_screen_active(), "20"));
+    tdown = 0; run(200);
+    snprintf(want, sizeof want, "hydraulics/tilt/change=");
+    assert(nev == 1 && !strncmp(events[0], want, strlen(want)) && g_layout->current == 3);
+
+    printf("panel: absurd values and sizes: nothing breaks\n");
+    for (int i = 0; i < g_layout->npaths; i++) layout_set_path(g_layout, g_layout->paths[i].path, V_NUM, i % 3 == 0 ? NAN : i % 3 == 1 ? 1e30 : -1e30, NULL, sim_now_us / 1000);
+    for (int p = 0; p < 4; p++) to(p);
+    for (int i = 0; i < g_layout->nwidgets; i++) { g_layout->wd[i].w = 12 + i % 5 * 20; g_layout->wd[i].h = 9 + i % 7 * 9; }
+    g_layout->gen++;
+    for (int p = 0; p < 4; p++) { to(p); tap(20, 20, 60); }
+#undef W
 }
 
 static void test_instruments(const char *fn)
@@ -1600,6 +1771,7 @@ int main(int argc, char **argv)
         assert(g_layout->current == 1);
     }
     if (argc > 3) test_instruments(argv[3]);
+    if (argc > 4) test_panel(argv[4]);
     printf("full-circle dial: the last label is not printed over the first\n");
     {
         /* the same dial stopped one tick short of 360 has the same ticks and the first label

@@ -35,6 +35,7 @@
         "night": { "$ref": "#/$defs/theme" }
       }
     },
+    "plans": { "type": "array", "maxItems": 4, "description": "Drawings of the boat that boat widgets show (firmware 0.6.0): at most 160 shapes and 2000 points in all of them", "items": { "$ref": "#/$defs/plan" } },
     "pages": {
       "type": "array",
       "minItems": 1,
@@ -43,6 +44,35 @@
     }
   },
   "$defs": {
+    "plan": {
+      "type": "object",
+      "required": ["id", "w", "h", "shapes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "w": { "type": "integer", "minimum": 10, "maximum": 4096 },
+        "h": { "type": "integer", "minimum": 10, "maximum": 4096 },
+        "shapes": { "type": "array", "maxItems": 160, "items": { "$ref": "#/$defs/shape" }, "description": "Painted in this order" }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "required": ["k", "pts"],
+      "additionalProperties": false,
+      "properties": {
+        "k": { "enum": ["poly", "line", "text"], "description": "poly: closed (a rect or a circle of MDL is one too); line: open; text: words at one point" },
+        "pts": { "type": "array", "minItems": 2, "maxItems": 128, "items": { "type": "integer", "minimum": -4096, "maximum": 12288 }, "description": "x, y, x, y… in plan units" },
+        "s": { "type": "string", "pattern": "^[01]{2,64}$", "description": "One digit per point: 1 = the outline is a curve there" },
+        "fill": { "$ref": "#/$defs/color" },
+        "stroke": { "$ref": "#/$defs/color" },
+        "sw": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Width of the outline, plan units" },
+        "state": { "$ref": "#/$defs/path", "description": "While this path is on, the color is \"on\"" },
+        "on": { "$ref": "#/$defs/color" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 15 },
+        "font": { "enum": [20, 28, 40, 48] },
+        "align": { "enum": ["left", "center", "right"], "default": "center" }
+      }
+    },
     "hex": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
     "color": {
       "description": "A theme slot name or a literal #rrggbb (literal colours are turned dark red at night)",
@@ -72,7 +102,7 @@
       "required": ["id", "t", "x", "y", "w", "h"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "t": { "enum": ["value", "text", "button", "bar", "dial", "slider", "led", "position", "clock", "compass", "wind", "heel", "horizon", "graph", "select", "timer", "battery", "alert", "autopilot"], "description": "Unknown types are skipped by the firmware, so newer plugins stay compatible. The types from position on need firmware 0.5.0" },
+        "t": { "enum": ["value", "text", "button", "bar", "dial", "slider", "led", "position", "clock", "compass", "wind", "heel", "horizon", "graph", "select", "timer", "battery", "alert", "autopilot", "tabs", "switch", "dimmer", "stepper", "card", "flow", "tank", "boat"], "description": "Unknown types are skipped by the firmware, so newer plugins stay compatible. The types from position on need firmware 0.5.0, those from tabs on 0.6.0" },
         "x": { "type": "integer" },
         "y": { "type": "integer" },
         "w": { "type": "integer", "minimum": 1 },
@@ -81,7 +111,7 @@
         "text": { "type": "string", "maxLength": 31 },
         "path": { "$ref": "#/$defs/path" },
         "state": { "$ref": "#/$defs/path" },
-        "unit": { "enum": ["raw", "kn", "m/s", "km/h", "deg", "angle", "bearing", "m", "ft", "nm", "C", "V", "A", "%"] },
+        "unit": { "enum": ["raw", "kn", "m/s", "km/h", "deg", "angle", "bearing", "m", "ft", "nm", "C", "V", "A", "%", "W", "Hz", "l"] },
         "dec": { "type": "integer", "minimum": 0, "maximum": 3 },
         "min": { "type": "number", "description": "Range start, display units" },
         "max": { "type": "number", "description": "Range end, display units; must be greater than min" },
@@ -90,17 +120,27 @@
         "ticks": { "type": "integer", "minimum": 2, "maximum": 121 },
         "major": { "type": "integer", "minimum": 1, "maximum": 60 },
         "labels": { "type": "boolean" },
-        "p": { "type": "array", "maxItems": 6, "items": { "type": "string", "maxLength": 95 }, "description": "Further paths of a widget that shows several values, \"\" = not set. By type: position [longitude]; compass [course, bearing to waypoint]; wind [apparent speed, true angle, true speed, heading]; horizon [pitch]; battery [voltage, current, temperature, time remaining]; alert [message]; autopilot [target, target heading, target wind angle, mode, engaged, heading]. path is the latitude, the heading, the apparent angle, the roll, the state of charge, the state (alert, autopilot)" },
+        "p": { "type": "array", "maxItems": 6, "items": { "type": "string", "maxLength": 95 }, "description": "Further paths of a widget that shows several values, \"\" = not set. By type: position [longitude]; compass [course, bearing to waypoint]; wind [apparent speed, true angle, true speed, heading]; horizon [pitch]; battery [voltage, current, temperature, time remaining]; alert [message]; dimmer [switch]; tank [capacity]; card [the values after the first]; autopilot [target, target heading, target wind angle, mode, engaged, heading]. path is the latitude, the heading, the apparent angle, the roll, the state of charge, the state (alert, autopilot), the level (dimmer, tank)" },
         "zones": { "type": "array", "maxItems": 4, "description": "Colored ranges [from, to, state] in display units; null = open end", "items": { "type": "array", "minItems": 3, "maxItems": 3, "prefixItems": [{ "type": ["number", "null"] }, { "type": ["number", "null"] }, { "enum": ["nominal", "warn", "alarm"] }] } },
         "minmax": { "type": "boolean", "description": "value: show the lowest and highest value" },
         "mins": { "type": "number", "minimum": 1, "maximum": 1440, "description": "graph, value: minutes shown by the graph (at most 16 graphs in a layout); timer: start length" },
-        "vert": { "type": "boolean", "description": "bar: grows upwards" },
+        "vert": { "type": "boolean", "description": "bar, slider, dimmer: grows upwards" },
         "fmt": { "enum": ["time", "hm", "date", "datetime"], "description": "clock" },
         "tz": { "type": "integer", "minimum": -720, "maximum": 840, "description": "clock: minutes added to UTC" },
         "tack": { "type": "integer", "minimum": 0, "maximum": 90, "description": "wind: center of the red and green bands, degrees; 0 = none" },
-        "opts": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 15 }, "description": "select: names of the choices; autopilot: its modes, up to 4 (at most 16 select and autopilot widgets in a layout). The display sends the index of the one chosen" },
-        "vals": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 15 }, "description": "select, autopilot: the value of each choice, as text" },
+        "opts": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 15 }, "description": "select: names of the choices; autopilot: its modes, up to 4 (at most 16 select, autopilot and switch widgets with options in a layout); switch: exactly two, off first. A display sends the index of the one chosen" },
+        "vals": { "type": "array", "minItems": 2, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 15 }, "description": "select, autopilot, switch: the value of each choice, as text" },
         "tacks": { "type": "boolean", "description": "autopilot: buttons that tack to port and to starboard" },
+        "pages": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "integer", "minimum": 0, "maximum": 15 }, "description": "tabs: indexes of the pages in the bar" },
+        "swatch": { "type": "boolean", "description": "switch: two color dots (offcolor, oncolor) instead of ON and OFF" },
+        "step": { "type": "number", "exclusiveMinimum": 0, "description": "stepper: what one tap adds, display units" },
+        "units": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "$ref": "#/$defs/widget/properties/unit" }, "description": "card: unit of each value" },
+        "decs": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "type": "integer", "minimum": 0, "maximum": 3 }, "description": "card: decimals of each value" },
+        "dir": { "enum": ["right", "left", "up", "down"], "description": "flow: where the arrows go when the value is positive" },
+        "idle": { "type": "number", "minimum": 0, "description": "flow: no arrows below this value (SI)" },
+        "cap": { "type": "number", "exclusiveMinimum": 0, "description": "tank: size in litres; absent: from its capacity path (m3)" },
+        "since": { "type": "boolean", "description": "tank, battery: show the change since the display started" },
+        "plan": { "$ref": "#/$defs/id", "description": "boat: id of the drawing in plans" },
         "font": { "enum": [20, 28, 40, 48] },
         "align": { "enum": ["left", "center", "right"] },
         "color": { "$ref": "#/$defs/color" },
@@ -109,7 +149,7 @@
         "offcolor": { "$ref": "#/$defs/color" },
         "radius": { "type": "integer", "minimum": 0, "maximum": 500 },
         "sep": { "type": "boolean", "description": "Separator line under the widget (stack pages without gap)" },
-        "ev": { "type": "array", "items": { "enum": ["click", "long", "press", "release", "change"] }, "uniqueItems": true },
+        "ev": { "type": "array", "items": { "enum": ["click", "long", "press", "release", "change", "switch"] }, "uniqueItems": true, "description": "Touch events the display sends. \"switch\" is the button of a dimmer (0 or 1); its level is \"change\"" },
         "goto": { "type": "string", "description": "Page id, next or prev" }
       }
     }

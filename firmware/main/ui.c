@@ -38,6 +38,7 @@ typedef struct {
     int8_t last_zone;
     float last_min, last_max;
     bool pressed;
+    bool dragged;       /* the current press moved the level of a dimmer: no click */
 } wui_t;
 
 static wui_t s_w[L_MAX_WIDGETS];
@@ -252,6 +253,20 @@ static double slider_si(const lwidget_t *w, lv_obj_t *slider)
 /* A button inside a widget: an option of a select, one of the timer's or of the autopilot's. */
 static void press_button(wui_t *u, const lwidget_t *w, const char *page, int b)
 {
+    if (w->type == WT_TABS) {
+        int to = wgt_tab_page(u->g, b);
+        if (to >= 0 && to != s_shown) go_page(to, to > s_shown ? 1 : -1);
+        return;
+    }
+    if (w->type == WT_STEPPER) {
+        double si;
+        if (wgt_step_press(u->g, b, now_ms(), &si)) sk_client_send_event(page, w->id, "change", true, si);
+        return;
+    }
+    if (w->type == WT_DIMMER) {
+        if (b == 0) sk_client_send_event(page, w->id, "switch", true, wgt_switch_next(u->g));
+        return;
+    }
     if (w->type == WT_SELECT) {
         sk_client_send_event(page, w->id, "change", true, b);   /* the plugin knows the option's value */
         return;
@@ -278,7 +293,9 @@ static void widget_event_cb(lv_event_t *e)
        lv_obj_update_layout() inside refresh(), which holds the mutex: taking it again
        here would stop the display for good. */
     if (code != LV_EVENT_PRESSED && code != LV_EVENT_RELEASED && code != LV_EVENT_PRESS_LOST &&
-        code != LV_EVENT_LONG_PRESSED && code != LV_EVENT_CLICKED) return;
+        code != LV_EVENT_LONG_PRESSED && code != LV_EVENT_CLICKED && code != LV_EVENT_PRESSING &&
+        code != LV_EVENT_VALUE_CHANGED) return;
+    if (code == LV_EVENT_PRESSING && !u->dragged) return;
 
     lock();
     const layout_t *L = g_layout;
@@ -292,8 +309,21 @@ static void widget_event_cb(lv_event_t *e)
     switch (code) {
     case LV_EVENT_PRESSED:
         u->pressed = true;
+        u->dragged = false;
+        if (w.type == WT_DIMMER) {
+            lv_point_t p;
+            lv_indev_t *in = lv_indev_active();
+            if (in) { lv_indev_get_point(in, &p); u->dragged = wgt_dim_drag(u->g, &p, true); }
+            lv_obj_set_gesture_bubble(u->root, !u->dragged);   /* sliding the level must not swipe pages */
+        }
         if (w.events & EV_PRESS) sk_client_send_event(page, w.id, "press", false, 0);
         break;
+    case LV_EVENT_PRESSING: {   /* the finger on a dimmer */
+        lv_point_t p;
+        lv_indev_t *in = lv_indev_active();
+        if (in) { lv_indev_get_point(in, &p); wgt_dim_drag(u->g, &p, false); }
+        break;
+    }
     case LV_EVENT_RELEASED:
     case LV_EVENT_PRESS_LOST:
         if (!u->pressed) break;   /* send one release per press */
@@ -302,12 +332,15 @@ static void widget_event_cb(lv_event_t *e)
         if (w.type == WT_SLIDER && (w.events & EV_CHANGE)) {
             sk_client_send_event(page, w.id, "change", true, slider_si(&w, u->main));
         }
+        double level;
+        if (u->dragged && wgt_dim_end(u->g, true, now_ms(), &level)) sk_client_send_event(page, w.id, "change", true, level);
         break;
     case LV_EVENT_LONG_PRESSED:
         if (!s_gesture && (w.events & EV_LONG)) sk_client_send_event(page, w.id, "long", false, 0);
         break;
     case LV_EVENT_CLICKED:
-        if (s_gesture) break;
+        if (s_gesture || u->dragged) break;
+        if (w.type == WT_SWITCH) sk_client_send_event(page, w.id, "change", true, wgt_switch_next(u->g));
         if (wgt_buttons(u->g)) {
             lv_point_t p;
             lv_indev_t *in = lv_indev_active();
@@ -332,9 +365,15 @@ static void widget_event_cb(lv_event_t *e)
     }
 }
 
+/* does a tap on it do something? (its own buttons, an event, another page) */
+static bool active(const lwidget_t *w)
+{
+    return w->events || w->goto_page != GOTO_NONE || w->type == WT_TIMER || w->type == WT_AUTOPILOT || w->type == WT_TABS;
+}
+
 static void make_active(wui_t *u, lv_obj_t *obj, const lwidget_t *w)
 {
-    if (!w->events && w->goto_page == GOTO_NONE && w->type != WT_TIMER && w->type != WT_AUTOPILOT) return;
+    if (!active(w)) return;
     lv_obj_set_clickable(obj, true);
     lv_obj_add_event_cb(obj, widget_event_cb, LV_EVENT_ALL, u);
 }
@@ -350,7 +389,7 @@ static lv_obj_t *mk_box(lv_obj_t *parent, const layout_t *L, const lwidget_t *w)
     lv_obj_set_scrollable(o, false);
     lv_obj_set_clickable(o, false);
     lv_obj_set_style_radius(o, w->radius, 0);
-    lv_obj_set_style_pad_all(o, w->h >= 140 ? 14 : 8, 0);
+    lv_obj_set_style_pad_all(o, w->type == WT_FLOW || w->type == WT_BOAT ? 0 : w->h >= 140 ? 14 : 8, 0);
     if (w->bg.slot != C_NONE) {
         lv_obj_set_style_bg_color(o, col(L, w->bg, C_PANEL), 0);
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
@@ -436,7 +475,7 @@ static void build_widget(lv_obj_t *scr, const layout_t *L, int i)
         lv_obj_set_style_bg_color(u->main, slot(L, C_LINE), LV_STATE_PRESSED);
         u->value = mk_label(u->main, text_font(w->font ? w->font : (w->h >= 150 ? 40 : 28)), fg,
                             w->text[0] ? w->text : w->label);
-        lv_obj_center(u->value);
+        lv_obj_align(u->value, w->align == 0 ? LV_ALIGN_LEFT_MID : w->align == 2 ? LV_ALIGN_RIGHT_MID : LV_ALIGN_CENTER, 0, 0);
         lv_obj_set_clickable(u->main, false);
         make_active(u, u->main, w);
         break;
@@ -453,7 +492,7 @@ static void build_widget(lv_obj_t *scr, const layout_t *L, int i)
         if (w->type == WT_SLIDER && bh > 60) bh = 60;
         lv_obj_set_size(u->main, lv_pct(w->type == WT_SLIDER ? 92 : 100), bh);
         lv_obj_align(u->main, LV_ALIGN_BOTTOM_MID, 0, w->type == WT_SLIDER ? -bh / 3 : 0);
-        if (w->type == WT_BAR && w->vert) {   /* LVGL fills a bar upwards when it is taller than wide */
+        if (w->vert) {   /* LVGL fills a bar or a slider upwards when it is taller than wide */
             int top = lv_font_get_line_height(lf);
             if (w->w < 280) {   /* narrow: the value under the label */
                 lv_obj_align(u->label, LV_ALIGN_TOP_MID, 0, 0);
@@ -462,10 +501,11 @@ static void build_widget(lv_obj_t *scr, const layout_t *L, int i)
             }
             int len = w->h - 2 * lv_obj_get_style_pad_top(u->root, 0) - top - 8;
             bh = w->w / 3 < 24 ? 24 : w->w / 3;
-            if (bh > 160) bh = 160;
+            if (bh > (w->type == WT_SLIDER ? 60 : 160)) bh = w->type == WT_SLIDER ? 60 : 160;
+            if (w->type == WT_SLIDER) len -= bh / 2;   /* room for the knob at both ends */
             if (len < bh + 2) len = bh + 2;
             lv_obj_set_size(u->main, bh, len);
-            lv_obj_align(u->main, LV_ALIGN_BOTTOM_MID, 0, 0);
+            lv_obj_align(u->main, LV_ALIGN_BOTTOM_MID, 0, w->type == WT_SLIDER ? -bh / 4 : 0);
             if (bh > 60) bh = 60;   /* corner radius */
         }
         if (w->type == WT_BAR && w->nzones) {
@@ -569,6 +609,7 @@ static void build_widget(lv_obj_t *scr, const layout_t *L, int i)
         u->root = mk_box(scr, L, w);
         u->g = wgt_create(u->root, w, WGT_WIDGET);
         if (w->sel >= 0) wgt_set_options(u->g, &L->sel[w->sel]);
+        if (w->type == WT_TABS) wgt_set_tabs(u->g, L);
         make_active(u, u->root, w);
         break;
     }
@@ -874,7 +915,7 @@ static lv_obj_t *focus_target(const lwidget_t *w, wui_t *u)
 
 static bool focusable(const lwidget_t *w)
 {
-    return !w->hidden && (w->events || w->goto_page != GOTO_NONE || w->type == WT_TIMER || w->type == WT_AUTOPILOT);
+    return !w->hidden && active(w);
 }
 
 static void frame(int idx, bool on)
@@ -899,9 +940,16 @@ static void focus_set(int idx)
     frame(s_focus, true);
 }
 
+static void edit_drop(wgt_t *g)   /* leave the buttons of a widget; a dimmer goes back to its level */
+{
+    double si;
+    wgt_set_hot(g, -1);
+    wgt_dim_end(g, false, now_ms(), &si);
+}
+
 static void focus_leave(void)
 {
-    if (s_edit && s_focus >= 0 && s_w[s_focus].g) wgt_set_hot(s_w[s_focus].g, -1);
+    if (s_edit && s_focus >= 0 && s_w[s_focus].g) edit_drop(s_w[s_focus].g);
     else if (s_edit && s_focus >= 0) {   /* abandoned: the slider goes back */
         lv_slider_set_value(s_w[s_focus].main, s_edit_v0, LV_ANIM_OFF);
         lv_obj_send_event(s_w[s_focus].main, LV_EVENT_VALUE_CHANGED, NULL);
@@ -948,7 +996,7 @@ static bool focus_enter(void)
 static void focus_page_changed(void)
 {
     if (!s_focus_mode) return;
-    if (s_edit && s_focus >= 0) wgt_set_hot(s_w[s_focus].g, -1);
+    if (s_edit && s_focus >= 0 && s_w[s_focus].g) edit_drop(s_w[s_focus].g);
     s_edit = false;   /* the old page's slider keeps what it showed */
     focus_set(-1);    /* s_focus is this layout's (build() resets it) */
     if (!focus_enter()) s_focus_mode = false;
@@ -1007,8 +1055,12 @@ static void focus_activate(void)
             lock();
             snprintf(page, sizeof(page), "%s", g_layout->pages[w.page].id);
             unlock();
-            press_button(u, &w, page, wgt_hot(u->g));
-            if (w.type == WT_SELECT) {   /* chosen; the others stay, for the next press */
+            double level;
+            if (w.type == WT_DIMMER && wgt_dim_end(u->g, true, now_ms(), &level)) sk_client_send_event(page, w.id, "change", true, level);
+            else if (w.type == WT_DIMMER) press_button(u, &w, page, 0);   /* the arrows were not used: on or off */
+            else press_button(u, &w, page, wgt_hot(u->g));
+            if (w.type == WT_TABS) return;   /* another page, or the same: the frame is right */
+            if (w.type == WT_SELECT || w.type == WT_DIMMER) {   /* chosen; the others stay, for the next press */
                 s_edit = false;
                 wgt_set_hot(u->g, -1);
             }
@@ -1042,9 +1094,14 @@ static bool slide_row(kn_dir_t dir)
     return true;
 }
 
-static void slide(int d)
+/* up: the key says more or less, not the next button */
+static void slide(int d, int more)
 {
     wgt_t *g = s_w[s_focus].g;
+    lock();
+    bool dim = g && g_layout->gen == s_gen && s_focus < g_layout->nwidgets && g_layout->wd[s_focus].type == WT_DIMMER;
+    unlock();
+    if (dim) { wgt_dim_nudge(g, more); return; }
     if (g) {   /* the next button */
         int n = wgt_buttons(g), b = wgt_hot(g) + d;
         wgt_set_hot(g, b < 0 ? 0 : b >= n ? n - 1 : b);
@@ -1084,13 +1141,13 @@ bool ui_key(uint32_t key)
     if (s_edit) {
         switch (key) {
         /* up is more on a slider, but the button above in a column */
-        case HK_RIGHT: slide(1); break;
-        case HK_LEFT:  slide(-1); break;
-        case HK_UP:    if (!slide_row(KN_UP)) slide(s_w[s_focus].g ? -1 : 1); break;
-        case HK_DOWN:  if (!slide_row(KN_DOWN)) slide(s_w[s_focus].g ? 1 : -1); break;
+        case HK_RIGHT: slide(1, 1); break;
+        case HK_LEFT:  slide(-1, -1); break;
+        case HK_UP:    if (!slide_row(KN_UP)) slide(s_w[s_focus].g ? -1 : 1, 1); break;
+        case HK_DOWN:  if (!slide_row(KN_DOWN)) slide(s_w[s_focus].g ? 1 : -1, -1); break;
         case HK_ENTER: case ' ':    focus_activate(); break;
         case HK_ESC:                /* back to the old value, still framed */
-            if (s_w[s_focus].g) wgt_set_hot(s_w[s_focus].g, -1);
+            if (s_w[s_focus].g) edit_drop(s_w[s_focus].g);
             else {
                 lv_slider_set_value(s_w[s_focus].main, s_edit_v0, LV_ANIM_OFF);
                 lv_obj_send_event(s_w[s_focus].main, LV_EVENT_VALUE_CHANGED, NULL);

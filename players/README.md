@@ -134,6 +134,7 @@ players/common/test/run.sh --docker      # host tests: nmcli parsing, Linux keys
 players/common/test/smoke.sh BIN OUT [host:port]   # headless run: page snapshot, F2 -> Settings, quit (CI runs it on every target)
 node players/common/test/tls.js BIN SIGNALK_SERVER OUT   # wss://, access request, changed certificate, refused token, with its own server
 players/common/test/instruments.sh BIN OUT host:port     # the drawn widgets and the autopilot (needs a test server and boat.js)
+players/common/test/x362.sh BIN OUT host:port            # switches, dimmers, tabs and the boat's drawings (needs demo/run.sh)
 players/qt/test/smoke-ios.sh, smoke-android.sh           # the smoke test in a simulator, an emulator or on a device
 players/qt/test/screenshots-mobile.sh                    # the phones' and tablets' pictures in docs/players/
 ```
@@ -151,7 +152,7 @@ players/qt/test/screenshots-mobile.sh                    # the phones' and table
 CI builds every target on every push, in Debian bookworm for Linux (x86_64,
 arm64, and armhf cross-compiled and started under `qemu-arm`), on real Windows and
 macOS (arm64 and Intel) runners, and runs `smoke.sh` on each: on Linux x86_64
-against signalk-server 2.38.0 with the plugin, and there `tls.js` too. The Android app runs its smoke
+against signalk-server 2.38.0 with the plugin, and there `tls.js` and `x362.sh` too. The Android app runs its smoke
 test in an emulator, the iOS app in an iPhone and an iPad simulator. The Mac and iOS jobs can run on our own
 Mac ([docs/reproducibility.md §3.7](../docs/reproducibility.md#37-everything-at-once)); the Intel build is then tested under Rosetta.
 
@@ -162,6 +163,7 @@ The **Qt application** (2026-12-23, signalk-server 2.38.0, 0 warnings in our sou
 * **Android** (emulator, Android 15 arm64): `smoke-android.sh`; then taps, swipes, Settings by a tap on the title, Back, rotation, background and return, on the emulator's screen. Two faults found there and fixed: a very quick tap was lost, and parts of older pages stayed on the screen.
 * **iPhone 16 Pro and iPad Pro 11" simulators** (iOS 18.4): `smoke-ios.sh`, and their screens looked at. The simulator runs came before the quick-tap fix, which is in the code all the Qt players share.
 * **Phones and tablets again** (2026-12-26): iPhone 16 Pro and iPad Pro 11" simulators (iOS 18.4), Pixel 9a and Pixel Tablet emulators (Android 15). The default layout's four pages, Settings, and the drawn widgets in landscape, changed by scripted keys; the pictures in the documentation come from these runs.
+* **Switch panel widgets and boat drawings** (0.6.0, 2026-12-27): `x362.sh` against the [demo](../demo/README.md) on macOS arm64 and Intel (Rosetta), Linux arm64 and x86_64 and the Raspberry Pi build (Docker) and Windows (Wine): the pages by their tabs, lights switched and dimmed, the shore limit and the inverter, all carried out by the demo boat. `smoke-ios.sh` with the same pages in iPhone 16 Pro and iPad Pro 11" simulators (iOS 18.4). `smoke.sh` and `instruments.sh` again on the same builds (Windows: `instruments.sh` only), `tls.js` on macOS arm64. The Lite builds only with `--help`. Not on Android by hand: only what CI does.
 * **Raspberry Pi builds** (still C and SDL/DRM, rebuilt after the shared code was split): `smoke.sh` over `wss://` and `instruments.sh` on the Pi 4/5 build in Docker; the Lite builds only compiled (arm64 also `--help`).
 
 The **earlier desktop players**, SDL instead of Qt, same firmware sources, tested by hand (2026-12-20, unless another date is given) against signalk-server 2.38.2 (Docker, security
