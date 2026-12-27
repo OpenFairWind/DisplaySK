@@ -167,15 +167,17 @@ supervisor.
 |---|---|---|---|
 | `qt` (all but the Raspberry Pi) | a `QRasterWindow`, one per output | a `QImage`, XRGB8888, scaled by `QPainter` to whole pixels, letterboxed; only the changed part is painted (on Android the whole picture: partial updates left parts of older frames) | as `sdl` |
 | `sdl` (Raspberry Pi) | window or full screen, one per output | SDL texture, XRGB8888, letterboxed to keep 1280×720 square pixels | software (`lv_draw_sw_rotate`, as the board), or with `turn-window` the window itself turns portrait |
-| `drm` | the connector's mode closest to `size` | two dumb buffers, XRGB8888, centred | software |
+| `drm` | the connector's mode closest to `size` | a dumb buffer per output, XRGB8888; when the mode is not the panel's size, a plane scales it, letterboxed (centred, not scaled, where the hardware cannot) | software |
 | `fbdev` | `/dev/fbN`, 32 or 16 bpp | the framebuffer itself | software |
 
 LVGL always renders the layout's logical size (1280×720, or 720×1280 for portrait), so a
 player shows the same picture as the board on any screen.
 
-* **Touch** (evdev absolute axes) is scaled to the panel and then goes through
+* **Touch** (evdev absolute axes) is scaled to the panel, wherever the panel is on the screen, and then goes through
   `hid_screen_to_panel()`, the same rotation mapping the board uses for USB touch.
   `touch-swap-xy` and `touch-invert-x`/`-y` correct panels that need it.
+* **Quick taps**: like the board, evdev and SDL touches wait in `touch_queue_t` (`hid_touch_desc.c`) until LVGL has painted: press, newest
+  position, release. A contact shorter than 30 ms that nobody read is taken for spray.
 * **Mouse**: a cursor, with clicks as touch.
 * **Keyboard**: Linux key codes are turned into a USB HID boot report and passed to
   `hid_kbd_new_keys()`, so key repeat, F2 and the US keymap behave as on the board.

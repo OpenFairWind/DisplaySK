@@ -30,13 +30,14 @@ fi
 
 node -e '
   const fs = require("fs"), [, conf, here, mdns] = process.argv
-  const mdl = fs.readFileSync(here + "/../signalk-plugin/examples/x362.mdl", "utf8")
+  const mdl = f => fs.readFileSync(here + "/../signalk-plugin/examples/" + f + ".mdl", "utf8")
   const w = (f, o) => fs.writeFileSync(conf + "/" + f, JSON.stringify(o, null, 2))
   w("settings.json", { interfaces: {}, pipedProviders: [], mdns: mdns === "1" })
   w("defaults.json", { vessels: { self: { name: "X-362 Sport demo", uuid: "urn:mrn:signalk:uuid:5b0f2f6e-1c5d-4b6a-9f0e-3620362036ab", design: { length: { value: { overall: 10.7, waterline: 9.27 } }, beam: { value: 3.48 } } } } })
   w("plugin-config-data/displaysk-demo-boat.json", { enabled: true, configuration: {} })
   if (!fs.existsSync(conf + "/plugin-config-data/displaysk-editor.json")) {   // later runs keep your changes
-    w("plugin-config-data/displaysk-editor.json", { enabled: true, configuration: { layouts: [{ id: "x362", name: "X-362 Sport", mdl }], displays: [{ id: "mast", name: "Mast", layout: "x362" }] } })
+    w("plugin-config-data/displaysk-editor.json", { enabled: true, configuration: { layouts: [{ id: "x362", name: "X-362 Sport", mdl: mdl("x362") }, { id: "x362small", name: "X-362 Sport, small screen", mdl: mdl("x362-small") }],
+      displays: [{ id: "mast", name: "Mast", layout: "x362" }, { id: "small", name: "Small screen", layout: "x362small" }] } })
   }' "$CONF" "$HERE" "${MDNS:-0}" || exit 1
 
 cat <<END
@@ -44,6 +45,7 @@ DisplaySK demo: X-362 Sport ($SCENE)
   Editor    http://localhost:$SK_PORT/displaysk-editor/
   Remote    http://localhost:$SK_PORT/displaysk-remote/
   A player  displaysk-player --server localhost:$SK_PORT --id demo
+  800x480   displaysk-player --server localhost:$SK_PORT --id small --size 1280x768
   A board   Settings > Server: this computer's address, port $SK_PORT
 Every display that connects shows the demo's pages. The server has no password: for demos only.
 Your changes are kept in $CONF; delete that folder to start afresh. Ctrl-C stops the demo.

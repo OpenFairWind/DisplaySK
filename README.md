@@ -33,6 +33,8 @@ On `main`, not in a release yet:
 * **DisplaySK on phones and tablets**: an app for Android and one for iPhone and iPad. See [Players](#players-displaysk-on-a-computer-a-phone-or-a-tablet-players).
 * The players for macOS, Windows, Linux, Android, iOS and iPadOS are now one Qt application ([players/qt](players/qt/README.md)). The Raspberry Pi players are as before.
 * **Fixed**: the number on a slider now follows your finger; it used to wait for Signal K's answer.
+* **Small touchscreens** on a Raspberry Pi (800×480): the picture is scaled to the screen without a desktop too, and the demo has [pages made for one](demo/README.md#on-a-small-touchscreen).
+* **Fixed**: a quick tap could be lost while the screen was being repainted (boards and Raspberry Pi).
 * **Fixed**: one long swipe could turn two pages or more. Every display had this.
 * **Fixed**: Settings on a board without Wi-Fi (the Olimex board alone) no longer shows an empty list of networks.
 * **Fixed**: touch on a Raspberry Pi with SDL on the console, without a desktop.

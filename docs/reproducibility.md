@@ -157,7 +157,7 @@ cd host-test/sim && ./figures.sh
 This regenerates `docs/display-portrait.png`, `docs/display-portrait-night.png`,
 `docs/display-landscape.png`, `docs/display-landscape-night.png`, `docs/display-instruments.png`,
 `docs/display-instruments-night.png`, `docs/display-boat.png`, `docs/display-x362.png`,
-`docs/display-x362-night.png` and every page
+`docs/display-x362-night.png` (`docs/display-x362-small.png`: the macOS player at 1280×768 on the demo, id `small`) and every page
 in `docs/pages/` (`docs/pages/kip/`: the sample KIP configuration imported as the editor
 does it); from the scripted simulator run, the Settings screens in
 `docs/settings/` and the splash screens in `docs/splash/`. The values are demo values (middle of each range, switches on), so
@@ -439,6 +439,7 @@ Readers should weigh results by how they were obtained. As of this revision:
 | Players on a Raspberry Pi: DRM/KMS, fbdev, evdev touch and keyboard, DRM leases for two outputs, joining Wi-Fi through NetworkManager with a real Wi-Fi chip, the systemd service | — | **not verified** |
 | DHCP or a static address on the Settings screen (`net_ip.c`, `net.c`, `settings_ui.c`) | 2026-12-27: `test_net_ip.c`, simulator scenario, `host-test/qemu/address.sh` (Ethernet), three firmware profiles built | verified in QEMU over Ethernet; Wi-Fi, two interfaces at once and a real board **not verified** |
 | The firmware in QEMU (§3.8) | 2026-12-27, ESP-IDF v5.5.6, QEMU esp-develop-9.2.2-20261109, signalk-server 2.38.0: all six tests | verified; what the emulator lacks is listed in §3.8 |
+| Quick taps during a repaint (`touch_queue_t`) | 2026-12-27: `test_touch.c`; `host-test/qemu/run.sh test` on a slowed computer (on a Mac: `taskpolicy -b`), where the old firmware lost a tap | verified in QEMU; on a board **not verified** |
 | One swipe, one page (`ui.c`) | 2026-12-27: found in the iPhone simulator, simulator scenario "a long swipe on the background…" (fails without the fix), then the iPhone simulator again | verified in simulators |
 | Other server versions | 2026-12-27, signalk-server 2.31.1 and 2.38.2: `e2e.py`, `e2e_remote.py`, and on the macOS arm64 player `instruments.sh` and `tls.js` | verified; other versions **not verified** |
 | Behind a reverse proxy that adds TLS (`test-e2e/tls-proxy.js`) | 2026-12-27, security off: `e2e.py`, `e2e_remote.py`, `smoke.sh` over `wss://` on macOS arm64 | verified with that small proxy; nginx, Caddy and a path prefix **not verified** |

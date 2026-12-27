@@ -1,10 +1,11 @@
 # DisplaySK player: Raspberry Pi 4 and Raspberry Pi 5
 
-Pi 4 and Pi 5 have two micro-HDMI outputs, and you can run the player in one of six set-ups:
+Pi 4 and Pi 5 have two micro-HDMI outputs, and you can run the player in one of seven set-ups:
 
 | Set-up | Config (`conf/`) | What you get |
 |---|---|---|
 | console, one screen | `console-single.conf` | as on [`raspberry-pi-lite`](../raspberry-pi-lite/): full screen through DRM, `/dev/input`, Wi-Fi on the Settings screen |
+| console, one small touchscreen (800×480) | `console-small.conf` | the same, on a 1280×768 panel scaled to the screen |
 | console, two screens mirrored | `console-mirror.conf` | one DisplaySK, the same picture on HDMI-A-1 and HDMI-A-2 |
 | console, two independent screens | `console-independent.conf` | two DisplaySKs (e.g. `cockpit` and `helm`), each with its own layout, page and Settings; each HDMI output is leased (DRM lease) to its own player process |
 | desktop, one screen | `desktop.conf` | a full-screen window, started with the desktop |
@@ -30,10 +31,10 @@ sudo systemctl start displaysk-player
 
 ## A small display (DSI, 800×480), or no `sudo`
 
-Keep `size = 1280x720` in the desktop set-up: the window is scaled to the screen. With
-`size = 800x480`, Settings and the 1280×720 layouts do not fit. The console (DRM) back-end
-does not scale: use the desktop for such a display, or SDL on the console (below). This also
-suits a Raspberry Pi 3 with the desktop image.
+Every set-up scales the picture to the screen. Keep `size = 1280x720`, or use `1280x768`, which has
+the shape of an 800×480 display and leaves no black borders. With `size = 800x480`, Settings and the
+usual layouts do not fit. The [demo](../../demo/README.md#on-a-small-touchscreen) has pages made for such a
+display, with large targets. All this also suits a Raspberry Pi 3.
 
 `install.sh desktop` needs `sudo` only to copy the player to `/usr/local/bin`. Without it,
 from this folder:
@@ -50,7 +51,7 @@ the player for good, stop `lwrespawn` first. The log is in `~/.xsession-errors`.
 
 ### Without the desktop
 
-SDL can draw on the console too, and scales the picture there. Compared with the desktop, a
+Use `conf/console-small.conf` (DRM). SDL can draw on the console too, also scaled. Compared with the desktop, a
 Pi 3 B+ booted in 44 s instead of 53 s and used 221 MB of memory instead of 377 MB. It is the
 console set-up (`displaysk-player.service`) with two changes:
 

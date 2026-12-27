@@ -27,6 +27,7 @@
 #include "hid_boot.h"
 #include "player.h"
 #include "player_config.h"
+#include "hid_touch_desc.h"
 #include "player_pure.h"
 
 static const char *TAG = "input";
@@ -56,8 +57,8 @@ static lv_display_t *s_disp;
 static int64_t s_next_scan;
 
 /* pointer state for LVGL */
-static int32_t s_tx, s_ty;
-static bool s_tdown;
+static touch_queue_t s_touch;
+static int s_view[6];          /* input_evdev_view(); [0] = 0: the panel fills the screen */
 static int32_t s_mdx, s_mdy;
 static bool s_mbtn, s_mouse_seen;
 static int64_t s_mouse_ms;
@@ -151,7 +152,20 @@ static int32_t scale(int32_t v, const struct input_absinfo *a, int32_t size)
     return (int32_t)(r < 0 ? 0 : r >= size ? size - 1 : r);
 }
 
-static void touch_point(dev_t_ *d)
+void input_evdev_view(int sw, int sh, int x, int y, int w, int h)
+{
+    const int v[6] = { sw, sh, x, y, w, h };
+    memcpy(s_view, v, sizeof v);
+}
+
+/* 0..65535 of the screen -> a panel pixel; the black borders count as the edge */
+static uint16_t to_panel(int32_t n, int screen, int at, int size, int32_t panel)
+{
+    int64_t p = s_view[0] ? ((int64_t)n * (screen - 1) / 65535 - at) * panel / (size ? size : 1) : (int64_t)n * (panel - 1) / 65535;
+    return (uint16_t)(p < 0 ? 0 : p >= panel ? panel - 1 : p);
+}
+
+static void touch_point(dev_t_ *d, uint16_t *x, uint16_t *y)
 {
     int32_t w = lv_display_get_original_horizontal_resolution(s_disp);
     int32_t h = lv_display_get_original_vertical_resolution(s_disp);
@@ -160,8 +174,8 @@ static void touch_point(dev_t_ *d)
     if (g_cfg.touch_swap_xy) { int32_t t = nx; nx = ny; ny = t; }
     if (g_cfg.touch_invert_x) nx = 65535 - nx;
     if (g_cfg.touch_invert_y) ny = 65535 - ny;
-    s_tx = (int32_t)((int64_t)nx * (w - 1) / 65535);
-    s_ty = (int32_t)((int64_t)ny * (h - 1) / 65535);
+    *x = to_panel(nx, s_view[0], s_view[2], s_view[4], w);
+    *y = to_panel(ny, s_view[1], s_view[3], s_view[5], h);
 }
 
 static void kbd_event(dev_t_ *d, int code, int value)
@@ -191,7 +205,7 @@ static void read_dev(dev_t_ *d)
             ESP_LOGI(TAG, "%s (%s) removed", d->path, d->name);
             close(d->fd);
             d->fd = -1;
-            if (d->kinds & K_TOUCH) s_tdown = false;
+            if (d->kinds & K_TOUCH) touch_queue_feed(&s_touch, false, 0, 0, s_touch.t_down + TOUCH_BLIP_MS);
             return;
         }
         for (ssize_t i = 0; i < n / (ssize_t)sizeof ev[0]; i++) {
@@ -215,8 +229,10 @@ static void read_dev(dev_t_ *d)
             } else if (e->type == EV_SYN && e->code == SYN_REPORT) {
                 if (d->kinds & K_TOUCH) {
                     bool down = d->mt_only ? (d->mt_id0 >= 0 || d->down) : d->down;
-                    if (down) touch_point(d);
-                    s_tdown = down;
+                    uint16_t x = 0, y = 0;
+                    if (down) touch_point(d, &x, &y);
+                    /* the event's own time: a whole tap may be read at once */
+                    touch_queue_feed(&s_touch, down, x, y, (int64_t)e->input_event_sec * 1000 + e->input_event_usec / 1000);
                 }
                 if (d->kinds & K_KBD) {
                     uint32_t keys[8];
@@ -245,8 +261,10 @@ void input_evdev_poll(void)
 static void touch_read(lv_indev_t *i, lv_indev_data_t *data)
 {
     (void)i;
-    int32_t x = s_tx, y = s_ty;
-    bool down = s_tdown;
+    uint16_t tx, ty;
+    bool more, down = touch_queue_read(&s_touch, 0, &tx, &ty, &more);
+    int32_t x = tx, y = ty;
+    data->continue_reading = more;
     test_pointer(&x, &y, &down);
     data->point.x = x;
     data->point.y = y;
@@ -284,6 +302,7 @@ static void mouse_read(lv_indev_t *i, lv_indev_data_t *data)
 void input_evdev_create(lv_display_t *disp)
 {
     s_disp = disp;
+    touch_queue_init(&s_touch, 0);
     lv_indev_t *t = lv_indev_create();
     lv_indev_set_type(t, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(t, touch_read);

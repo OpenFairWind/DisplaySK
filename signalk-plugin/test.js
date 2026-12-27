@@ -201,6 +201,16 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.ok(JSON.stringify(xc.layout).length < 40000, 'well under the 96 KB the firmware receives')
   assert.deepStrictEqual(xc.layout.plans.map(p => p.id), ['side', 'top'])
   for (const p of ['electrical.switches.steaming.state', 'electrical.switches.deck.state']) assert.ok(xc.paths.includes(p), 'the lights of a drawing are subscribed: ' + p)
+  // the same boat on a small screen: large targets, inside the panel, nothing on top of anything
+  const small = mdl.compile(fs.readFileSync(__dirname + '/examples/x362-small.mdl', 'utf8'))
+  assert.deepStrictEqual([small.warnings, small.layout.w, small.layout.h, small.layout.pages.length], [[], 1280, 768, 5])
+  assert.deepStrictEqual(small.layout.plans, xc.layout.plans.filter(p => p.id === 'top'))
+  for (const p of small.layout.pages) {
+    for (const w of p.widgets) {
+      assert.ok(w.x >= 0 && w.y >= 0 && w.x + w.w <= 1280 && w.y + w.h <= 768 && w.h >= 96, w.id)
+      for (const o of p.widgets) assert.ok(o === w || o.x >= w.x + w.w || w.x >= o.x + o.w || o.y >= w.y + w.h || w.y >= o.y + o.h, w.id + ' ' + o.id)
+    }
+  }
   // its drawings are what plans.js makes of the measures
   const Plans = require('./public/plans.js')
   for (const v of ['side', 'top']) {

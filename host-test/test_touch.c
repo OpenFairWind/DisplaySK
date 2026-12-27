@@ -157,9 +157,13 @@ int main(void)
 
 
     {   /* release debounce, with the timings an ILITEK 222a:0001 sent (2026-12-19) */
-        touch_debounce_t d;
-        touch_debounce_init(&d, 250);
-        assert(!touch_debounce_state(&d, 0));
+        touch_queue_t d;
+        uint16_t x, y;
+        bool more;
+#define FEED(v, t)  touch_queue_feed(&d, v, 100, 200, t)
+#define DOWN(t)     touch_queue_read(&d, t, &x, &y, &more)
+        touch_queue_init(&d, 250);
+        assert(!DOWN(0));
         /* a finger held still: down 16-80 ms, one "up" report, down again 20-170 ms later */
         static const int64_t hold[][2] = {
             {44036, 1}, {44072, 0}, {44092, 1}, {44207, 0}, {44227, 1}, {44243, 0}, {44263, 1},
@@ -168,29 +172,59 @@ int main(void)
             {45393, 1}, {45416, 0}, {45516, 1}, {45532, 0}, {45587, 1}, {45611, 0}, {45659, 1},
         };
         for (size_t k = 0; k < sizeof hold / sizeof hold[0]; k++) {
-            touch_debounce_raw(&d, hold[k][1], hold[k][0]);
+            FEED(hold[k][1], hold[k][0]);
             /* pressed at every report and in every gap before the next one */
-            assert(touch_debounce_state(&d, hold[k][0]));
-            if (k + 1 < sizeof hold / sizeof hold[0]) assert(touch_debounce_state(&d, hold[k + 1][0] - 1));
+            assert(DOWN(hold[k][0]));
+            if (k + 1 < sizeof hold / sizeof hold[0]) assert(DOWN(hold[k + 1][0] - 1));
         }
-        touch_debounce_raw(&d, 0, 46000);              /* the finger lifts */
-        assert(touch_debounce_state(&d, 46249));
-        assert(!touch_debounce_state(&d, 46250));
+        FEED(0, 46000);              /* the finger lifts */
+        assert(DOWN(46249));
+        assert(!DOWN(46250));
 
         /* separate taps stay separate: down ~100 ms, ~370 ms apart */
-        touch_debounce_init(&d, 250);
-        touch_debounce_raw(&d, 1, 21695);
-        touch_debounce_raw(&d, 0, 21790);
-        assert(touch_debounce_state(&d, 21900));
-        assert(!touch_debounce_state(&d, 22040));
-        touch_debounce_raw(&d, 1, 22161);
-        assert(touch_debounce_state(&d, 22161));
+        touch_queue_init(&d, 250);
+        FEED(1, 21695);
+        FEED(0, 21790);
+        assert(DOWN(21900));
+        assert(!DOWN(22040));
+        FEED(1, 22161);
+        assert(DOWN(22161));
 
         /* 0 = off: the raw state */
-        touch_debounce_init(&d, 0);
-        touch_debounce_raw(&d, 1, 10);
-        touch_debounce_raw(&d, 0, 20);
-        assert(!touch_debounce_state(&d, 20));
+        touch_queue_init(&d, 0);
+        FEED(1, 10);
+        FEED(0, 20);
+        assert(!DOWN(20));
+
+        /* LVGL was painting: the whole tap is read afterwards, press then release */
+        touch_queue_init(&d, 0);
+        FEED(1, 100); FEED(1, 150); FEED(0, 200);
+        assert(DOWN(400) && x == 100 && y == 200 && more);
+        assert(!DOWN(400) && x == 100 && y == 200 && !more);
+        /* a swipe in that time: where it began, where it ended, up. Not a tap at its end. */
+        touch_queue_feed(&d, true, 1000, 50, 500);
+        touch_queue_feed(&d, true, 700, 50, 520);
+        touch_queue_feed(&d, true, 300, 50, 560);
+        touch_queue_feed(&d, false, 300, 50, 600);
+        assert(DOWN(900) && x == 1000 && more);
+        assert(DOWN(900) && x == 300 && more);
+        assert(!DOWN(900) && x == 300 && !more);
+        /* two taps stay two, a drop of spray (under 30 ms) is none, but a finger already seen comes up */
+        FEED(1, 1000); FEED(0, 1100); FEED(1, 1200); FEED(0, 1300); FEED(1, 1400); FEED(0, 1410);
+        assert(DOWN(1500)); assert(!DOWN(1500)); assert(DOWN(1500)); assert(!DOWN(1500) && !more);
+        FEED(1, 1600); assert(DOWN(1605)); FEED(0, 1610); assert(!DOWN(1640));
+        /* many taps while it hangs: whole ones only, and the last state is "up" */
+        for (int k = 0; k < 50; k++) { FEED(1, 2000 + k * 200); FEED(0, 2100 + k * 200); }
+        int taps = 0;
+        do { if (DOWN(20000)) taps++; } while (more);
+        assert(taps >= 4 && !DOWN(20000));
+        FEED(1, 20100); assert(DOWN(20101)); FEED(0, 20200); assert(!DOWN(20201));
+        /* lifted and down again while nobody read, with the debounce on */
+        touch_queue_init(&d, 250);
+        FEED(1, 100); FEED(0, 200); FEED(1, 600); FEED(0, 700);
+        assert(DOWN(1000)); assert(!DOWN(1000)); assert(DOWN(1000)); assert(!DOWN(1000) && !more);
+#undef FEED
+#undef DOWN
     }
 
     static const uint8_t kbd[] = {0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7,

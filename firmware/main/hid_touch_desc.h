@@ -55,18 +55,30 @@ void touch_gesture_init(touch_gesture_t *g, int min_tap_ms, int long_ms, int loc
 /* Returns +1 (next page), -1 (previous page) or 0. */
 int touch_gesture_step(touch_gesture_t *g, bool down, int64_t now_ms);
 
-/* Release debounce. Some controllers report a finger held still as a stream of
-   short presses, each followed by one "released" report (an ILITEK 222a:0001
-   does it every 16-80 ms, back down 20-170 ms later). A long press then never
-   builds up. A release counts only once it has lasted release_ms (0 = off). */
+/* From the reports to LVGL. The USB task feeds, LVGL reads when it has painted: a quick tap is over
+   by then, so what happened waits in a queue: the press where it began (a swipe is measured from
+   there), the newest position, the release. A contact shorter than TOUCH_BLIP_MS that nobody read is
+   spray, not a finger. The caller locks.
+   Release debounce: some controllers report a finger held still as a stream of short presses, each
+   followed by one "released" report (an ILITEK 222a:0001 does it every 16-80 ms, back down 20-170 ms
+   later). A long press then never builds up. A release counts only once it has lasted release_ms
+   (0 = off). */
+#define TOUCH_BLIP_MS 30
+#define TOUCH_QUEUE   12         /* 4 taps */
+typedef struct { uint16_t x, y; uint8_t kind; } touch_ev_t;
 typedef struct {
     int release_ms;
-    volatile bool raw, down;
-    volatile int64_t t_up;
-} touch_debounce_t;
+    bool raw;                    /* the last report */
+    bool down;                   /* the finger, debounced */
+    bool lost;                   /* the queue was full when it came down */
+    int64_t t_down, t_up;
+    touch_ev_t q[TOUCH_QUEUE];
+    int n;
+    touch_ev_t cur;              /* what LVGL read last */
+} touch_queue_t;
 
-void touch_debounce_init(touch_debounce_t *d, int release_ms);
-/* Feed the state of every report, with its time. */
-void touch_debounce_raw(touch_debounce_t *d, bool raw_down, int64_t now_ms);
-/* The debounced state at now_ms. */
-bool touch_debounce_state(touch_debounce_t *d, int64_t now_ms);
+void touch_queue_init(touch_queue_t *t, int release_ms);
+/* Feed every report, with its time. x, y: the last pressed position. */
+void touch_queue_feed(touch_queue_t *t, bool raw_down, uint16_t x, uint16_t y, int64_t now_ms);
+/* The next state for LVGL: true = pressed. *more: read again at once. */
+bool touch_queue_read(touch_queue_t *t, int64_t now_ms, uint16_t *x, uint16_t *y, bool *more);

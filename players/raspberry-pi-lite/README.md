@@ -42,10 +42,10 @@ title and use the Settings screen, as on the board.
 ## Notes
 
 * The service stops the login prompt on tty1 (`Conflicts=getty@tty1.service`). The player grabs the keyboard, so keys don't reach the console. To get a shell, use SSH, or stop the service.
-* The panel is 1280×720 by default (`size`), as on the board. A screen that can't show that mode gets its preferred mode, with the layout centred.
+* The panel is 1280×720 by default (`size`), as on the board. A screen that can't show that mode gets its preferred mode, and the display hardware scales the picture to fit (centred, not scaled, where the hardware can't). For an 800×480 screen use `size = 1280x768`: the same shape, so no black borders.
 * Wi-Fi chosen on the screen becomes the NetworkManager connection **DisplaySK**, with priority 100. Forget deletes it. A network set up by Raspberry Pi Imager (`preconfigured`) is kept and used when DisplaySK's network is gone.
 * The polkit rule in `/etc/polkit-1/rules.d/50-displaysk-networkmanager.rules` lets the `displaysk` user manage NetworkManager.
 * Pi Zero 2 W: the CPU is slow, so the software rotation for portrait layouts costs frame rate. It's fine for instruments; swipes are less smooth than on the P4.
 * Log: `journalctl -u displaysk-player -f`. Lines have the same format as the board's serial log (`I (1234) sk: connected`).
-* A Pi 3 with the Raspberry Pi OS desktop, or with a small DSI display (800×480): use the [`raspberry-pi`](../raspberry-pi/README.md) player, which scales the picture on the desktop or with SDL on the console.
+* A Pi 3 with the Raspberry Pi OS desktop: use the [`raspberry-pi`](../raspberry-pi/README.md) player, which also runs in a window.
 * Not yet tested on a real Pi (built and tested in a Debian bookworm arm64 container; see `players/README.md`).

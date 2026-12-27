@@ -43,6 +43,8 @@ lv_display_t *backend_fbdev_create(void);
 
 /* Linux input devices (touchscreens, mice, keyboards) for drm/fbdev. */
 void input_evdev_create(lv_display_t *disp);
+/* Where the panel is shown on a screen of sw x sh pixels (a touchscreen measures the whole screen). */
+void input_evdev_view(int sw, int sh, int x, int y, int w, int h);
 void input_evdev_poll(void);
 
 /* A key for the UI (hid_boot.h HK_* or ASCII): Settings when open, else the pages. */

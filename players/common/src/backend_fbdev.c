@@ -80,6 +80,7 @@ lv_display_t *backend_fbdev_create(void)
     }
     fb_target_t snap = { s_tgt.px + (size_t)s_tgt.oy * (size_t)s_tgt.stride + (size_t)s_tgt.ox * 4, s_tgt.stride, pw, ph, 0, 0 };
     if (s_bpp == 32) snapshot_set_target(&snap);
+    input_evdev_view(s_w, s_h, s_tgt.ox, s_tgt.oy, pw, ph);
     ESP_LOGI(TAG, "%s: %dx%d %d bpp, panel %dx%d", g_cfg.fbdev, s_w, s_h, s_bpp, pw, ph);
 
     lv_display_t *d = lv_display_create(pw, ph);

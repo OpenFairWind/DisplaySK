@@ -240,26 +240,63 @@ int touch_gesture_step(touch_gesture_t *g, bool down, int64_t now)
     return r;
 }
 
-void touch_debounce_init(touch_debounce_t *d, int release_ms)
+enum { EV_UP = 0, EV_PRESS, EV_MOVE };
+
+void touch_queue_init(touch_queue_t *t, int release_ms)
 {
-    memset(d, 0, sizeof(*d));
-    d->release_ms = release_ms;
+    memset(t, 0, sizeof(*t));
+    t->release_ms = release_ms;
 }
 
-void touch_debounce_raw(touch_debounce_t *d, bool raw_down, int64_t now)
+static void touch_queue_push(touch_queue_t *t, uint8_t kind, uint16_t x, uint16_t y)
+{
+    if (t->n < TOUCH_QUEUE) t->q[t->n++] = (touch_ev_t){ x, y, kind };
+}
+
+/* The finger is up once that has lasted release_ms. */
+static void touch_queue_settle(touch_queue_t *t, int64_t now)
+{
+    if (!t->down || t->raw || now - t->t_up < t->release_ms) return;
+    t->down = false;
+    if (t->lost) return;
+    int k = t->n - 1;                                      /* its press, when still unread */
+    if (k >= 0 && t->q[k].kind == EV_MOVE) k--;
+    if (k >= 0 && t->q[k].kind == EV_PRESS && t->t_up - t->t_down < TOUCH_BLIP_MS) t->n = k;
+    else touch_queue_push(t, EV_UP, 0, 0);
+}
+
+void touch_queue_feed(touch_queue_t *t, bool raw_down, uint16_t x, uint16_t y, int64_t now)
 {
     if (raw_down) {
-        d->down = true;
-    } else if (d->raw) {
-        d->t_up = now;   /* released now: wait and see */
+        touch_queue_settle(t, now);                        /* lifted long enough: a new touch */
+        if (!t->down) {
+            t->down = true;
+            t->t_down = now;
+            t->lost = t->n + 3 > TOUCH_QUEUE;              /* always room for its move and release */
+            if (!t->lost) touch_queue_push(t, EV_PRESS, x, y);
+        } else if (!t->lost) {
+            if (t->n && t->q[t->n - 1].kind == EV_MOVE) t->n--;
+            const touch_ev_t *last = t->n ? &t->q[t->n - 1] : &t->cur;
+            if (last->x != x || last->y != y) touch_queue_push(t, EV_MOVE, x, y);
+        }
+    } else if (t->raw) {
+        t->t_up = now;
     }
-    d->raw = raw_down;
-    if (!raw_down && d->release_ms <= 0) d->down = false;
+    t->raw = raw_down;
+    touch_queue_settle(t, now);
 }
 
-bool touch_debounce_state(touch_debounce_t *d, int64_t now)
+bool touch_queue_read(touch_queue_t *t, int64_t now, uint16_t *x, uint16_t *y, bool *more)
 {
-    if (d->raw) return true;
-    if (d->down && now - d->t_up >= d->release_ms) d->down = false;
-    return d->down;
+    touch_queue_settle(t, now);
+    if (t->n) {
+        const touch_ev_t e = t->q[0];
+        memmove(t->q, t->q + 1, (size_t)--t->n * sizeof t->q[0]);
+        if (e.kind == EV_UP) t->cur.kind = EV_UP;          /* released where it was */
+        else t->cur = e;
+    }
+    *x = t->cur.x;
+    *y = t->cur.y;
+    *more = t->n > 0;
+    return t->cur.kind != EV_UP;
 }

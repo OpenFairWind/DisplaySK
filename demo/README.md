@@ -37,6 +37,26 @@ Then try:
 
 ![The editor of the boat's drawings](../docs/screenshots/editor-boat-plan.png)
 
+## On a small touchscreen
+
+The display id `small` gets five pages made for an 800×480 display, such as a 5" one on a Raspberry Pi: few values,
+large targets.
+
+![Sail, Lights, Power, Tanks and Rig on a small screen](../docs/display-x362-small.png)
+
+*The pages at 1280×768, the panel's size; the player scales them to 800×480.*
+
+On the Raspberry Pi, in the player's configuration ([console-small.conf](../players/raspberry-pi/conf/console-small.conf)):
+
+```
+id = small
+server = 192.168.1.20:3400
+backend = drm
+size = 1280x768
+```
+
+Settings opens with F2, or by holding an empty spot of a page for 3 seconds.
+
 ## Options
 
 | Variable | Default | |
@@ -57,6 +77,7 @@ Then try:
 | [`run.sh`](run.sh) | Sets up and starts the server |
 | [`boat/`](boat/) | The boat: a Signal K plugin that sends the values once a second and carries out the PUTs (lights, inverter, shore limit, hydraulics). Never install it on a boat's server |
 | [`../signalk-plugin/examples/x362.mdl`](../signalk-plugin/examples/x362.mdl) | The layout. Also in the editor: **+ New**, start from **Demo: X-362 Sport** |
+| [`../signalk-plugin/examples/x362-small.mdl`](../signalk-plugin/examples/x362-small.mdl) | The layout for a small touchscreen |
 
 ## How true to the boat it is
 
