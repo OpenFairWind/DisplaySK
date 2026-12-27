@@ -23,7 +23,7 @@ the layout schema, and the CI workflow runs it on every push.
 |---|---|---|---|
 | `displays.announce` | display → plugin | PUT | `{id, fw, w, h, touch, board, net, rssi, rename}` on connect and every 60 s (`rename: true`: the firmware follows `displays.<id>.rename`) |
 | `displays.<id>.config` | plugin → display | delta | Layout JSON v2 plus `rot` and `splash` `{ms, bg, hash, fmt, size}` |
-| `displays.<id>.page` | both ways | delta and PUT | Page index; PUT also accepts a page id, `next` or `prev` |
+| `displays.<id>.page` | both ways | delta and PUT | Page index; PUT also accepts a page id, `next` or `prev`. After a change on the display itself, it ignores other values until the server has answered its PUT and repeated that page, 5 s at most |
 | `displays.<id>.night` | both ways | delta and PUT | Night palette (global to all displays) |
 | `displays.<id>.command` | plugin → display | delta | `{seq, cmds:[{id, prop, value}]}`; PUT accepts Nextion-style text |
 | `displays.<id>.event` | display → plugin → anyone | PUT, then delta | `{page, id, event, value?}`, re-published with `display` and `time` |

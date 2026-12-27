@@ -1,6 +1,6 @@
 # Older releases
 
-What changed in v0.4.0 to v0.4.4, as written at the time. Newer versions are in [README.md](README.md#whats-new-in-v060), and every
+What changed in v0.4.0 to v0.4.4, as written at the time. Newer versions are in [README.md](README.md#whats-new-since-v060), and every
 version is on the [releases page](https://github.com/OpenFairWind/DisplaySK/releases).
 
 ## v0.4.4

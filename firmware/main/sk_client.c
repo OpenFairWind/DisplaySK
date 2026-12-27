@@ -15,6 +15,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -54,8 +55,20 @@ static char *s_rx;
 static size_t s_rx_len;
 static volatile bool s_connected;
 static volatile bool s_resubscribe;
-static volatile int s_page_to_send = -1;
 static uint32_t s_req_id;
+
+/* A page chosen here stays until the server has caught up. The plugin answers every
+   announce with the page it knows, and that answer can cross a change on its way: without
+   this it brought the old page back, under the user's next tap. All under g_layout_mtx. */
+#define PAGE_WAIT_MS  5000         /* no answer that long after sending: believe the server again */
+static struct {
+    int to_send;                   /* -1 none; kept while there is no link */
+    int want;                      /* -1 not waiting */
+    int seen;                      /* the last page the server gave meanwhile */
+    uint32_t req;                  /* the PUT that carried it; 0 not sent yet */
+    bool answered;
+    int64_t sent_at;
+} s_page = { .to_send = -1, .want = -1, .seen = -1 };
 static QueueHandle_t s_evq;
 static volatile uint32_t s_data_count;   /* values received for layout paths (the splash screen waits for one) */
 
@@ -379,9 +392,35 @@ static void send_subscriptions(void)
 void sk_client_set_page(int index)
 {
     lock();
-    if (index >= 0 && index < g_layout->npages) g_layout->current = index;
+    if (index >= 0 && index < g_layout->npages && g_layout->npages > 1) {   /* one page: no choice to keep */
+        g_layout->current = index;
+        s_page.to_send = s_page.want = index;
+        s_page.seen = -1;
+        s_page.req = 0;
+        s_page.answered = false;
+    }
     unlock();
-    s_page_to_send = index;
+}
+
+/* The page chosen here is known on the server: it has answered the last PUT, and the
+   last page it gave is that one (after 1, 2, 1 the first 1 is not the end). */
+static void page_settle(void)
+{
+    if (s_page.answered && s_page.seen == s_page.want) s_page.want = -1;
+}
+
+/* A page from the server: the remote's, a scene's, or the echo of our own. */
+static void page_from_server(int page)
+{
+    lock();
+    if (s_page.want >= 0 && s_page.req && now_ms() - s_page.sent_at > PAGE_WAIT_MS) s_page.want = -1;
+    if (s_page.want >= 0) {
+        s_page.seen = page;
+        page_settle();
+    } else if (page >= 0 && page < g_layout->npages) {
+        g_layout->current = page;
+    }
+    unlock();
 }
 
 void sk_client_page_step(int delta)
@@ -435,9 +474,7 @@ static void handle_value(const char *path, const cJSON *val)
             }
         }
         else if (!strcmp(k, "page") && cJSON_IsNumber(val)) {
-            lock();
-            if (val->valueint >= 0 && val->valueint < g_layout->npages) g_layout->current = val->valueint;
-            unlock();
+            page_from_server(val->valueint);
         } else if (!strcmp(k, "night")) {
             lock();
             g_layout->night_mode = cJSON_IsTrue(val);
@@ -466,6 +503,16 @@ static void handle_message(const char *txt, size_t len)
     }
     const cJSON *state = cJSON_GetObjectItem(root, "state");   /* PUT reply */
     const cJSON *code = cJSON_GetObjectItem(root, "statusCode");
+    const cJSON *req = cJSON_GetObjectItem(root, "requestId");
+    if (cJSON_IsString(state) && strcmp(state->valuestring, "PENDING") != 0 && cJSON_IsString(req) &&
+        strncmp(req->valuestring, "mast-", 5) == 0) {
+        lock();
+        if (s_page.req && strtoul(req->valuestring + 5, NULL, 10) == s_page.req) {
+            s_page.answered = true;
+            page_settle();
+        }
+        unlock();
+    }
     if (cJSON_IsString(state) && cJSON_IsNumber(code) && code->valueint >= 400) {
         const cJSON *msg = cJSON_GetObjectItem(root, "message");
         if (code->valueint == 401 || code->valueint == 403) s_write_refused = true;
@@ -831,6 +878,9 @@ static bool take_server_change(void)
     taskEXIT_CRITICAL(&s_srv_mux);
     if (strcmp(v, s_manual) == 0 && (v[0] || !cert_pinned())) return false;
     forget_cert();
+    lock();
+    s_page.to_send = s_page.want = -1;   /* a choice made with the old server's layout */
+    unlock();
     s_wants_tls = s_plain_only = s_odd_answer = false;
     snprintf(s_manual, sizeof(s_manual), "%s", v);
     nvs_put(KEY_SERVER, s_manual);
@@ -997,13 +1047,18 @@ static void client_task(void *arg)
             send_announce();
             last_announce = now_ms();
         }
-        int page = s_page_to_send;
-        if (page >= 0) {
-            s_page_to_send = -1;
-            if (s_connected) {
-                cJSON *put;
-                cJSON *root = put_msg(P("page"), &put);
-                cJSON_AddNumberToObject(put, "value", page);
+        if (s_connected) {
+            cJSON *put, *root = NULL;
+            lock();
+            if (s_page.to_send >= 0) {
+                root = put_msg(P("page"), &put);
+                cJSON_AddNumberToObject(put, "value", s_page.to_send);
+                s_page.to_send = -1;
+                s_page.req = s_req_id;
+                s_page.sent_at = now_ms();
+            }
+            unlock();
+            if (root) {
                 send_json(root);
                 cJSON_Delete(root);
             }
@@ -1119,6 +1174,9 @@ static void start_ws(void)
         /* no pong for 20 s = dead link (the component default is much longer, so a pulled
            cable or a dropped AP would freeze the values for minutes before reconnecting) */
         .pingpong_timeout_sec = 20,
+        /* a server or a proxy that closes the connection properly: by default the component
+           then stops for good, and the display would stay on NO SIGNAL K */
+        .enable_close_reconnect = true,
         /* used for wss:// only; set always, as set_uri may change the scheme */
         .crt_bundle_attach = sk_tls_attach,
         .skip_cert_common_name_check = true,

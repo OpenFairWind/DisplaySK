@@ -69,7 +69,7 @@ players/common/
   docker/     build containers: Debian bookworm (= Raspberry Pi OS), its armhf cross compiler
               (32-bit Raspberry Pi OS) and Fedora's MinGW-w64 Qt for Windows
   test/       test_player.c (host tests), fake-nmcli (NetworkManager stand-in), run.sh,
-              smoke.sh (headless run of a build), tls.js (wss:// with its own server),
+              smoke.sh (headless run of a build), page-jump.js (the page chosen stays), tls.js (wss:// with its own server),
               mdns.py (which server is chosen; in a container), screenshots.sh (docs/players/;
               phones and tablets: ../qt/test/screenshots-mobile.sh)
   package.sh  release packages (tar.gz for Linux, zip for Windows and macOS, apk, ipa)

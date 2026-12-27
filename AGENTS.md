@@ -53,6 +53,7 @@ cd players/macos-arm64 && ./build.sh                                # player, ne
 players/common/test/protect-sd.sh                                   # the read-only SD card of a Raspberry Pi (Docker)
 sh players/common/test/run.sh --docker                              # player config, keys, nmcli parsing (Linux, or in Docker)
 sh players/common/test/smoke.sh players/macos-arm64/build/displaysk-player /tmp/smoke   # headless run of a built player
+WS_MODULE=... node players/common/test/page-jump.js players/macos-arm64/build/displaysk-player /tmp/pj   # the page chosen stays (a late or closing server)
 demo/run.sh                                                         # demo server on port 3400 (Ctrl-C stops it); then:
 sh players/common/test/x362.sh players/macos-arm64/build/displaysk-player /tmp/x362 localhost:3400   # switches and drawings on a player
 sh players/qt/test/screenshots-mobile.sh ios|android APP DEVICE NAME docs/players HOST:PORT   # phone and tablet pictures (docs/reproducibility.md 3.9)

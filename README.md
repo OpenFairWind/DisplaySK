@@ -22,6 +22,13 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
  └──────────────────────────────┘                 └──────────────────────────────┘
 ```
 
+## What's new since v0.6.0
+
+On `main`, not in a release yet:
+
+* **Fixed**: a display could jump back to the previous page by itself when the page was changed just as the server answered an older message, so the next tap could land on the wrong page. A page changed while the connection is down is now kept too.
+* **Fixed**: a board stayed on NO SIGNAL K when the server, or a proxy in front of it, closed the connection properly. A normal signalk-server restart was not affected.
+
 ## What's new in v0.6.0
 
 [Download v0.6.0](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.6.0): plugin, remote, firmware for the three board profiles, and ready-built players, the Android and iOS apps included.
