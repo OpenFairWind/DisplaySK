@@ -49,8 +49,9 @@ sudo sh ../common/protect-sd.sh on      # restarts the Pi
 ```
 
 * The card becomes read-only (`overlayroot`, as raspi-config's *Overlay File System*, and `/boot/firmware`). The system runs on a copy in memory.
-* What you change on the display is kept: its settings, the Signal K token and the Wi-Fi network. They are written to the card within about 30 seconds, which is the only time it is writable. **Wait a minute after changing a setting** before you cut the power.
-* Any other change on the Pi is gone at the next start, and automatic update checks are off. For updates: `sudo displaysk-protect-sd off` (restarts), update, then `sudo displaysk-protect-sd on`.
+* What you change on the display is kept: its settings, the Signal K token and the Wi-Fi network. They are written to the card within about 10 seconds, and at a proper shutdown; only then is it writable. **Wait half a minute after changing a setting** before you cut the power.
+* Any other change on the Pi is gone at the next start, and automatic update checks are off. To update the player, unpack the new release and run `sudo displaysk-protect-sd update` with its `raspberry-pi…` folder: it tries the new player on the screen, goes back if it does not keep running, and then writes it to the card. No restart of the Pi. `sudo displaysk-protect-sd update back` returns to the one before.
+* For system updates: `sudo displaysk-protect-sd off` (restarts), update, then `sudo displaysk-protect-sd on`.
 * `displaysk-protect-sd status` shows the state. A Pi has no clock: without a network it starts at the time of the last saved change.
 * If it does not start any more: put the card in a computer and delete `overlayroot=tmpfs ` from `cmdline.txt`.
 

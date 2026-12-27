@@ -10,6 +10,7 @@ COMMON=$(cd "$(dirname "$0")" && pwd)
 BIN=$1
 CONF=$2
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+[ "$(findmnt -no FSTYPE / 2>/dev/null | tail -1)" != overlay ] || { echo "The SD card is protected: use  sudo displaysk-protect-sd update $BIN"; exit 1; }
 [ -x "$BIN" ] || { echo "no player at $BIN: run ./build.sh first"; exit 1; }
 id displaysk >/dev/null 2>&1 || useradd --system --home-dir /var/lib/displaysk --create-home --shell /usr/sbin/nologin displaysk
 for g in video render input netdev; do getent group $g >/dev/null && usermod -aG $g displaysk; done
