@@ -52,7 +52,7 @@ python3 "$HERE/contact_sheet.py" "$DOCS/display-x362-night.png" 360 "$TMP/x362" 
 rm -f "$HERE"/*.png
 "$HERE/run.sh" test > /dev/null
 mkdir -p "$DOCS/settings"
-for f in settings settings_join settings_joined settings_land settings_land_other settings_denied settings_server settings_cert cert_banner settings_display_id settings_land_id access_pending \
+for f in settings settings_dhcp settings_static settings_land_static settings_join settings_joined settings_land settings_land_other settings_denied settings_server settings_cert cert_banner settings_display_id settings_land_id access_pending \
          settings_turned keys_focus keys_slide keys_timer; do
   cp "$HERE/$f.png" "$DOCS/settings/$f.png"
 done

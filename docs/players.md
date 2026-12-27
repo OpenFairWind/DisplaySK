@@ -335,18 +335,21 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | `players/common/test/run.sh` | config parsing and id rules, Linux keys → firmware key logic, `nmcli` output parsing | CI (Linux), or `--docker` |
 | `players/common/test/smoke.sh` | a real build, headless: page snapshot, F2 → Settings, clean exit; with a server, a layout must arrive | CI on every target (with signalk-server 2.38.0 on Linux x86_64) |
 | `players/qt/test/smoke-ios.sh`, `smoke-android.sh` | the same steps inside the app, in a simulator or emulator, and a picture of its screen; `smoke-ios-temp.sh` does it in a new iPhone and a new iPad simulator | CI (offline) |
-| `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device asks again | CI (Linux x86_64), by hand on the others |
+| `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device or an expired token asks again | CI (Linux x86_64), by hand on the others |
 | `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
+| `players/qt/test/mdns-android.sh` | the APK as installed, release build included, finds a server announced inside the emulator | by hand |
+| `players/common/test/mdns-apple.py` | the same through Bonjour, registered for this Mac only | by hand; the iPhone simulator |
+| `players/qt/test/app-player.py` | gives the Android or iOS app the command line of a desktop player, so that `tls.js` and `x362.sh` run on it | by hand |
 | `players/common/test/instruments.sh` | the drawn widgets, the selector, the timer and the autopilot buttons, with a pretend boat and autopilot | by hand |
 | `players/common/test/x362.sh` | tabs, switches, a dragged dimmer, a stepper and a selector carried out by the demo boat, and its drawings | CI (Linux x86_64), by hand on the others, Android included |
 | `players/qt/test/sideways-android.py` | opened with the phone held sideways, and turned while it runs: the picture stays centred | by hand, Android emulator |
-| `players/common/test/screenshots.sh` | regenerates the computers' images in this document (`desktop`, `nm`, `instruments` and `x362` modes) | by hand, see [reproducibility.md §3.8](reproducibility.md#38-players) |
+| `players/common/test/screenshots.sh` | regenerates the computers' images in this document (`desktop`, `nm`, `instruments` and `x362` modes) | by hand, see [reproducibility.md §3.9](reproducibility.md#39-players) |
 | `players/qt/test/screenshots-mobile.sh` | regenerates the phones' and tablets' images (`pages` and `instruments` modes), from simulators and emulators | by hand, as above |
 | `host-test/sim` scenario "settings on a player whose network the operating system manages" | `NET_WIFI_SYSTEM` in `settings_ui.c` | CI |
 | armhf check | the 32-bit binary is ARM EABI5 and starts under `qemu-arm` | CI |
 
 The Qt application has run headless on every desktop target, on an Android emulator (with touch) and in iPhone and iPad
-simulators (2026-12-23); not yet on a real phone or tablet, nor by hand in a window. The Raspberry Pi player was tested on real hardware: a Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
+simulators, by touch in both; not yet on a real phone or tablet, nor by hand in a window. The Raspberry Pi player was tested on real hardware: a Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
 display, then with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`), touch included
 (2026-12-23). Not yet: the DRM, fbdev and evdev paths, DRM leases,
 and joining a Wi-Fi network through NetworkManager with a real Wi-Fi chip. [reproducibility.md §5](reproducibility.md#5-verification-status)

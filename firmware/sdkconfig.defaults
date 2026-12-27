@@ -58,6 +58,11 @@ CONFIG_LV_FS_MEMFS_LETTER=77
 # Signal K / websocket
 CONFIG_LWIP_MAX_SOCKETS=16
 
+# Fixed addresses (Settings > Address): the DNS server of the interface in use, Ethernet or Wi-Fi
+CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF=y
+# net.c changes the address in the event task (2304 bytes by default)
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+
 # USB host for the touchscreen (ESP32-P4-PC: 4 USB-A behind an FE1.1s hub)
 CONFIG_USB_HOST_HUBS_SUPPORTED=y
 CONFIG_USB_HOST_HUB_MULTI_LEVEL=y

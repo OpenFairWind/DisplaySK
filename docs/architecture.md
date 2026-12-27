@@ -371,6 +371,7 @@ open to any other Signal K client.
 * TLS (`wss://`) checks that the server's certificate is the one seen first, not an
   authority, a name or an expiry date; see [tls.md](tls.md). It has run on the players and on one board
   (Olimex + C6, Wi-Fi), not yet on the Waveshare kit or over Ethernet.
+* A static address is not checked for another device using it.
 * Wi-Fi is set on the Settings screen and stored in NVS unencrypted; there is no OTA update yet.
 * Command overrides (text, colour, visibility) are not kept across a layout
   change or a display reboot.

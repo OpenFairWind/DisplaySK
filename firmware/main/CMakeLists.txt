@@ -9,6 +9,7 @@ idf_component_register(
         "sk_pin.c"
         "sk_tls.c"
         "net.c"
+        "net_ip.c"
         "ui.c"
         "widgets.c"
         "settings_ui.c"

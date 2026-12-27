@@ -28,12 +28,16 @@ On `main`, not in a release yet:
 
 * **Switch panel pages**: tabs, switches, dimmers, − / + steppers, value cards, tanks, and arrows that show where the power flows ([MDL.md](MDL.md#widgets)). They need firmware or player 0.6.0.
 * **Boat drawings**: a side and a top view of your boat on the display, with its lights and cabins lighting up. The editor draws them ([Boat drawings](#boat-drawings)).
+* **DHCP or a static address**, for Ethernet and Wi-Fi each, on the display's Settings screen: IP address, network mask, gateway and DNS ([docs/settings.md](docs/settings.md#network-address-dhcp-or-static)).
 * **A demo**: a pretend X-Yachts X-362 Sport with its own server, in one command ([demo/](demo/README.md)).
 * **DisplaySK on phones and tablets**: an app for Android and one for iPhone and iPad. See [Players](#players-displaysk-on-a-computer-a-phone-or-a-tablet-players).
 * The players for macOS, Windows, Linux, Android, iOS and iPadOS are now one Qt application ([players/qt](players/qt/README.md)). The Raspberry Pi players are as before.
 * **Fixed**: the number on a slider now follows your finger; it used to wait for Signal K's answer.
+* **Fixed**: one long swipe could turn two pages or more. Every display had this.
+* **Fixed**: Settings on a board without Wi-Fi (the Olimex board alone) no longer shows an empty list of networks.
 * **Fixed**: touch on a Raspberry Pi with SDL on the console, without a desktop.
-* Tested headless on computers, and in Android emulators and iPhone and iPad simulators. Not yet on a real phone or tablet, nor by hand in a window.
+* The boards' firmware is now also tested in Espressif's QEMU, an emulated ESP32-P4 ([docs/reproducibility.md](docs/reproducibility.md#38-the-firmware-in-qemu)).
+* Tested headless on computers, in Android emulators and iPhone and iPad simulators, and the firmware in QEMU. Not yet on a board, on a real phone or tablet, nor by hand in a window.
 
 ![The demo boat: Overview, Lights, Power and Hydraulics](docs/display-x362.png)
 
@@ -454,14 +458,14 @@ A **board profile** (`-DMAST_BOARD=…`, files in `firmware/profiles/`) sets eve
 * **Olimex ESP32-P4-PC USB**: its FE1.1s hub runs at high speed and ESP-IDF 5.5 has no transaction translator, so full- and low-speed devices behind it (touch controllers, keyboards, mice) are refused. The firmware runs the USB host at full speed on this board ("Touch: USB host at full speed", on by default for the Olimex boards). `CONFIG_USB_HOST_EXT_PORT_RESET_RECOVERY_DELAY_MS=100` (the default 30 ms was too short for the receiver above).
   * A touch controller without X/Y still works in a simpler mode: tap = next page, long press = previous page.
 * **Display id**: set it in menuconfig (`MAST_DISPLAY_ID`, default `mast`), or later on the display (Settings → Display id) or from the editor (Rename). Give each display on the boat its own id.
-* **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*); **Display id** sets the display id (see *Renaming a display*). Under the title, the firmware version and the board. **Landscape / Portrait** turns the Settings screen only, for a display whose pages are the other way round; the pages keep their own orientation, and the next opening starts in it again. The screen closes after 2 minutes without a touch or a key. Every view, with pictures: [docs/settings.md](docs/settings.md).
+* **Settings screen**: **tap the page title** to open it: the page name and number at the top (or bottom) of the screen, or the red warning that replaces it ("NO SIGNAL K", "ACCESS DENIED"). A layout with `indicator=off` shows no title: then hold an empty spot of the page (not a button) for 3 s instead. A swipe that starts on the title still changes the page. It shows the Wi-Fi, Ethernet and Signal K status, and which Signal K server is in use and how it was found. **Address** chooses DHCP or a static address (IP, network mask, gateway, DNS) for Ethernet and for Wi-Fi. It scans for Wi-Fi networks and joins one with the on-screen keyboard (open networks join at once; "Other network" for a hidden one). The network is kept in NVS and used instead of the menuconfig one; **Forget** goes back to menuconfig's. **Server** sets the Signal K server by hand (see *Finding the server*); **Display id** sets the display id (see *Renaming a display*). Under the title, the firmware version and the board. **Landscape / Portrait** turns the Settings screen only, for a display whose pages are the other way round; the pages keep their own orientation, and the next opening starts in it again. The screen closes after 2 minutes without a touch or a key. Every view, with pictures: [docs/settings.md](docs/settings.md).
 * **Signal K**: one WebSocket handles everything. The display announces itself (`displays.announce`), values come in as deltas, and events and page changes go out as PUTs.
   * **Security on**: the display asks for access itself (a Signal K device access request) and shows "APPROVE THIS DISPLAY IN SIGNAL K ADMIN". In the admin, go to **Security → Access Requests** and approve "Mast display …" with **Read/Write**. The display keeps the token in NVS. If the token is later removed or expires, it asks again. If access is denied or read-only, Settings offers **Request Signal K access again**.
   * A token set in menuconfig (`MAST_SK_TOKEN`) is used instead, and then the display never asks.
   * Security off: nothing to do (the server answers that access requests are not needed).
 * **Fonts**: large numbers use DejaVu Sans Condensed Bold, digits and `.-+ PS°:'NEW` only, at 220, 160, 120 and 80 px. Each value takes the largest size that fits its box. Text uses Montserrat at 20, 28, 40 and 48 px.
 * **HDMI**: 1280×720 by default, the mode Olimex validated. The panel is 16:10. For exact proportions, try the experimental `1280x800` mode.
-* **Network**: Ethernet (IP101 PHY, DHCP) and/or **Wi-Fi** (Waveshare and Olimex + C6 profiles). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and moves back to Ethernet as soon as the cable is plugged in again (about 1.5 s); a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, also after the ESP32-C6 restarts on its own (about 3 s back to Signal K), and power saving is off so touches are answered quickly.
+* **Network**: Ethernet (IP101 PHY) and/or **Wi-Fi** (Waveshare and Olimex + C6 profiles). Each uses DHCP, or a static address set on the display (Settings → **Address**). With both enabled, Ethernet carries the traffic while the cable is plugged in, and Wi-Fi takes over when it isn't: when the link in use goes down, the display reconnects to Signal K at once over the other one, and moves back to Ethernet as soon as the cable is plugged in again (about 1.5 s); a silent dead link is detected within about 20 seconds (WebSocket ping). Wi-Fi reconnects by itself, also after the ESP32-C6 restarts on its own (about 3 s back to Signal K), and power saving is off so touches are answered quickly.
 * **Finding the server**: by default the display finds the server on the network by **mDNS** (`_signalk-ws._tcp`, or `_signalk-wss._tcp` with SSL on), which works whether the server is on Ethernet or Wi-Fi. If the connection is lost for a minute, it searches again.
   * **Set it by hand** when mDNS doesn't find it, or finds the wrong one (several servers on the network): Settings → **Server**, type the address and **Save**. The display reconnects at once and keeps the server in NVS, so it survives a restart. **Automatic** goes back to mDNS.
   * Accepted forms: `192.168.1.20` (port 3000), `192.168.1.20:3000`, `signalk.local:3000`, or a URL such as `ws://192.168.1.20:3000/signalk/v1/stream` (only the host and port are used; a URL without a port means port 80). With SSL on in the server: `wss://192.168.1.20:3443`. IPv6 addresses are not accepted.
@@ -479,6 +483,7 @@ cd host-test
 gcc -I../firmware/main test_touch.c ../firmware/main/hid_touch_desc.c && ./a.out     # touch parser
 gcc -I../firmware/main test_url.c ../firmware/main/sk_url.c && ./a.out              # Signal K server address
 gcc -I../firmware/main test_pin.c ../firmware/main/sk_pin.c && ./a.out              # server certificate, trust on first use
+gcc -I../firmware/main test_net_ip.c ../firmware/main/net_ip.c && ./a.out           # DHCP or a static address
 gcc -I../firmware/main test_hid_boot.c ../firmware/main/hid_boot.c && ./a.out       # USB keyboard + mouse
 gcc -I../firmware/main test_keynav.c ../firmware/main/keynav.c && ./a.out           # arrow-key navigation
 cd sim
@@ -489,6 +494,8 @@ cd sim
 ./run.sh preview my_layout.mdl   # renders every page of YOUR layout, day and night, to PNG
 ./figures.sh                     # regenerates the figures in docs/ from the example layouts
 ```
+
+The whole firmware also runs on an emulated ESP32-P4 (needs ESP-IDF): `host-test/qemu/run.sh build`, then `run.sh test`; see [docs/reproducibility.md](docs/reproducibility.md#38-the-firmware-in-qemu).
 
 `run.sh` downloads LVGL 9.6.0 and cJSON 1.7.19 the first time. It needs gcc, git, node and, optionally, Python with Pillow for PNG output. The layout model test (`test_layout.c`) uses the same cJSON: see the comment at the top of the file.
 

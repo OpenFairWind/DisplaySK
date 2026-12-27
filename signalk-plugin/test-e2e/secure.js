@@ -24,7 +24,7 @@ if (security === '1') {
     auth.devices[id] = req('jsonwebtoken').sign({ device: clientId }, secretKey)
     return { clientId, permissions: id === 'reader' ? 'readonly' : 'readwrite', config: {}, description: 'e2e ' + id }
   })
-  write('security.json', { users, devices, secretKey, allow_readonly: false, expiration: '1d', acls: [], immutableConfig: false, allowDeviceAccessRequests: true, allowNewUserRegistration: false })
+  write('security.json', { users, devices, secretKey, allow_readonly: process.env.READONLY === '1', expiration: '1d', acls: [], immutableConfig: false, allowDeviceAccessRequests: true, allowNewUserRegistration: false })
   write('e2e-auth.json', auth)
 }
 write('settings.json', settings)

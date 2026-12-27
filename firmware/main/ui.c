@@ -828,6 +828,8 @@ static void build(const layout_t *L)
         lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
         lv_obj_set_scrollable(scr, false);
         lv_obj_set_gesture_bubble(scr, false);   /* swipes stop here */
+        lv_obj_set_press_lock(scr, true);        /* one swipe, one page: the rest of the movement stays with this page
+                                                    (LVGL sets this on every object but screens) */
         lv_obj_add_event_cb(scr, screen_event_cb, LV_EVENT_ALL, NULL);
         s_scr[p] = scr;
         content[p] = scr;

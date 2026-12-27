@@ -10,7 +10,7 @@
 #   screenshots.sh x362 <player binary> <host:port> <out dir>
 #       the switch panel and the boat's drawings (x362.sh; needs demo/run.sh)
 # The server must run the displaysk-editor plugin (signalk-plugin/test-e2e/reset.sh
-# starts one). Needs Python with Pillow to write PNG. docs/reproducibility.md §3.8.
+# starts one). Needs Python with Pillow to write PNG. docs/reproducibility.md §3.9.
 set -eu
 MODE=$1; BIN=$2; SERVER=$3; OUT=$4
 HERE=$(cd "$(dirname "$0")" && pwd)

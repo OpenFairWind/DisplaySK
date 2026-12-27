@@ -18,8 +18,9 @@ ADB=${ADB:-adb}
 case "$BIN" in *.apk) ANDROID=1; D=/data/data/$ID/files ;; *) ANDROID=0; D=$OUT ;; esac
 SNAPS="overview lights0 lights power power2 hydraulics"
 API="http://${API_SERVER:-$SERVER}/signalk/v1/api/vessels/self"   # API_SERVER: the server as this shell sees it (containers)
-put() { curl -s -X PUT -H 'Content-Type: application/json' -d "{\"value\":$2}" "$API/$1" >/dev/null; }
-get() { curl -s "$API/$1/value"; }
+AUTH="Authorization: Bearer ${API_TOKEN:-}"      # API_TOKEN: of a user who may write, on a server with security on
+put() { curl -s -H "$AUTH" -X PUT -H 'Content-Type: application/json' -d "{\"value\":$2}" "$API/$1" >/dev/null; }
+get() { curl -s -H "$AUTH" "$API/$1/value"; }
 S=electrical/switches
 put displays/x362/page 0; put $S/navigation/state false; put $S/deck/state false; put $S/saloon/color '"white"'
 put $S/forecabin/state false; put $S/forecabin/dimmingLevel 0.2; put electrical/ac/shore/currentLimit 10

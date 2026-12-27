@@ -87,7 +87,7 @@ endif()
 
 # ------------------------------------------------- the player's shared sources --
 set(FW_SRC ${FW}/ui.c ${FW}/widgets.c ${FW}/plan.c ${FW}/settings_ui.c ${FW}/keynav.c ${FW}/layout.c ${FW}/sk_client.c
-           ${FW}/sk_access.c ${FW}/sk_url.c ${FW}/sk_pin.c ${FW}/sk_tls.c ${FW}/hid_boot.c
+           ${FW}/sk_access.c ${FW}/sk_url.c ${FW}/sk_pin.c ${FW}/sk_tls.c ${FW}/net_ip.c ${FW}/hid_boot.c
            ${FW}/splash.c ${FW}/splash_img.c ${FW}/splash_store.c ${FW}/splash_logo.c)
 file(GLOB FONTS ${FW}/fonts/*.c)
 set(PLAYER_SRC shim/plat.c shim/shim_rtos.c shim/shim_nvs.c shim/shim_conn.c shim/shim_ws.c shim/shim_http.c

@@ -155,6 +155,33 @@ esp_err_t net_wifi_forget(void)
     return ESP_OK;
 }
 
+/* Both interfaces, on DHCP until the screen says otherwise. */
+static net_ip_t sim_ip[NET_IF_COUNT];
+static bool sim_no_if[NET_IF_COUNT];
+static int nip;
+bool net_ip_get(net_if_t i, net_ip_t *cfg, net_ip_t *now)
+{
+    if (sim_no_if[i]) return false;
+    if (cfg) *cfg = sim_ip[i];
+    if (now) {
+        const char *ip = i == NET_IF_ETH ? sim_st.eth_ip : sim_st.ip;
+        *now = (net_ip_t){ .fixed = sim_ip[i].fixed };
+        if (ip[0]) {
+            snprintf(now->ip, sizeof now->ip, "%s", ip);
+            strcpy(now->mask, "255.255.255.0"); strcpy(now->gw, "192.168.1.1"); strcpy(now->dns, "192.168.1.1");
+        }
+    }
+    return true;
+}
+nip_err_t net_ip_set(net_if_t i, const net_ip_t *a)
+{
+    nip_err_t e = nip_check(a, &sim_ip[i]);
+    if (e != NIP_OK) return e;
+    nip++;
+    if (sim_ip[i].fixed) snprintf(i == NET_IF_ETH ? sim_st.eth_ip : sim_st.ip, 16, "%s", sim_ip[i].ip);
+    return NIP_OK;
+}
+
 /* The simulated panel is the real one: 1280x720 landscape over HDMI.
    Portrait layouts make the UI rotate it (lv_display_set_rotation), exactly as on the board. */
 #define PW 1280
@@ -889,14 +916,30 @@ static void test_panel(const char *fn)
     tap(plus, y + 14, 60);
     assert(nev == 0 || !strcmp(events[0], "power/limit/change=16.000"));
 
+    printf("panel: a long swipe on the background goes on after the page changed: one page\n");
+    to(1);
+    run(300);
+    wi = widget_center("top2", &x, &y);
+    tx = x + 200; ty = y; tdown = 1; run(40);
+    for (int k = 0; k < 3; k++) { tx -= 46; run(34); }
+    assert(g_layout->current == 2);
+    for (int k = 0; k < 2; k++) { tx -= 150; run(270); }
+    tdown = 0; run(400);
+    assert(g_layout->current == 2 && last_page_sent == 2 && nev == 0);
+    to(2);
+
     printf("panel: arrows run while current flows, and turn round with it\n");
     setv("electrical.batteries.house.current", 20);
     run(300);
     W("f_batt");
     static uint8_t a[PW * PH * 3];
-    memcpy(a, fb, sizeof a);
-    run(200);
-    assert(frame_diff(a, fb, g_layout->wd[wi].x, g_layout->wd[wi].y, 50, 72) > 50);
+    int moved = 0;      /* over the whole run of the arrows: at some steps one is about to appear */
+    for (int k = 0; k < 5; k++) {
+        memcpy(a, fb, sizeof a);
+        run(200);
+        moved += frame_diff(a, fb, g_layout->wd[wi].x, g_layout->wd[wi].y, 50, 72);
+    }
+    assert(moved > 250);
     assert(box_px(wi, 0x0A84FF) > 100);
     setv("electrical.batteries.house.current", 0);
     run(300);
@@ -1372,6 +1415,60 @@ int main(int argc, char **argv)
         assert(find_text(lv_screen_active(), "Display id: sim (firmware setting)"));
     }
 
+    printf("settings: DHCP or a fixed address\n");
+    {
+        net_wifi_status_t keep = sim_st;
+        strcpy(sim_st.eth_ip, "192.168.1.75");
+        run(600);
+        tap_text(LV_SYMBOL_EDIT " Address");
+        assert(find_text(lv_screen_active(), "Network address"));
+        assert(find_text(lv_screen_active(), "The router gives the address. Now:\nIP address  192.168.1.75"));
+        assert(!find_text(lv_screen_active(), "Gateway (may be empty)"));   /* no fields */
+        run(100); save("settings_dhcp.ppm");
+        tap_text("Static");
+        lv_obj_t *f = find_ta(lv_screen_active(), "192.168.1.50"), *m = find_ta(lv_screen_active(), "255.255.255.0");
+        assert(f && m && !strcmp(lv_textarea_get_text(f), "192.168.1.75") && !strcmp(lv_textarea_get_text(m), "255.255.255.0"));   /* the router's, to start from */
+        lv_textarea_set_text(f, "192.168.1.300");
+        tap_text("Save");
+        assert(nip == 0 && find_text(lv_screen_active(), "four numbers from 0 to 255"));
+        lv_textarea_set_text(f, "");
+        lv_textarea_add_text(f, "192.168.x1.-50");          /* only digits and dots go in */
+        assert(!strcmp(lv_textarea_get_text(f), "192.168.1.50") && !find_text(lv_screen_active(), "four numbers"));
+        lv_obj_t *kb = NULL, *scr = lv_screen_active();
+        for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++)
+            if (!lv_obj_is_hidden(lv_obj_get_child(scr, i))) kb = find_type(lv_obj_get_child(scr, i), &lv_keyboard_class);
+        assert(kb && lv_keyboard_get_textarea(kb) == f);
+        lv_obj_send_event(kb, LV_EVENT_READY, NULL);        /* Enter: mask, gateway, DNS, then it saves */
+        assert(lv_keyboard_get_textarea(kb) == m);
+        lv_obj_send_event(kb, LV_EVENT_READY, NULL);
+        lv_obj_t *g = lv_keyboard_get_textarea(kb);
+        lv_textarea_set_text(g, "10.0.0.1");
+        lv_obj_send_event(kb, LV_EVENT_READY, NULL);
+        assert(nip == 0);
+        lv_obj_send_event(kb, LV_EVENT_READY, NULL);
+        assert(nip == 0 && find_text(lv_screen_active(), "gateway is not in the display's network") && lv_keyboard_get_textarea(kb) == g);
+        run(100); save("settings_static.ppm");
+        lv_textarea_set_text(g, "192.168.1.1");
+        tap_text("Save");
+        assert(nip == 1 && sim_ip[NET_IF_ETH].fixed && !sim_ip[NET_IF_WIFI].fixed && !strcmp(sim_ip[NET_IF_ETH].ip, "192.168.1.50")
+               && !strcmp(sim_ip[NET_IF_ETH].gw, "192.168.1.1") && !strcmp(sim_ip[NET_IF_ETH].dns, "192.168.1.1"));
+        run(600);
+        assert(find_text(lv_screen_active(), "Ethernet: 192.168.1.50 static"));
+        tap_text(LV_SYMBOL_EDIT " Address");
+        assert(!strcmp(lv_textarea_get_text(f), "192.168.1.50"));                /* the saved one, to edit */
+        tap_text("Wi-Fi");
+        assert(find_text(lv_screen_active(), "The router gives the address"));   /* each interface its own */
+        tap_text("Ethernet");
+        assert(!find_text(lv_screen_active(), "The router gives the address"));
+        tap_text("DHCP");
+        tap_text("Save");
+        assert(nip == 2 && !sim_ip[NET_IF_ETH].fixed);
+        run(600);
+        assert(!find_text(lv_screen_active(), " static"));
+        sim_st = keep;
+        run(600);
+    }
+
     printf("settings: a new layout arrives while they are open, then Close\n");
     g_layout->gen++;
     run(300);
@@ -1634,12 +1731,30 @@ int main(int argc, char **argv)
     {
         net_wifi_status_t keep = sim_st;
         sim_st.state = NET_WIFI_SYSTEM;
+        sim_no_if[NET_IF_ETH] = sim_no_if[NET_IF_WIFI] = true;
         snprintf(sim_st.ip, sizeof sim_st.ip, "192.168.1.50");
         assert(ui_key(HK_F2) && settings_ui_is_open());
         run(1200);
         assert(find_text(lv_screen_active(), "set in the operating system"));
         assert(!find_text(lv_screen_active(), "Marina Guest"));   /* the list is hidden */
         assert(!find_text(lv_screen_active(), "Networks"));
+        assert(!find_text(lv_screen_active(), "Address"));       /* nor the address */
+        assert(ui_key(HK_DOWN) && framed_has_text("Server"));
+        assert(ui_key(HK_ESC) && !settings_ui_is_open());
+        sim_st = keep;
+        sim_no_if[NET_IF_ETH] = sim_no_if[NET_IF_WIFI] = false;
+        run(300);
+    }
+
+    printf("settings on a board without Wi-Fi: no Wi-Fi list either\n");
+    {
+        net_wifi_status_t keep = sim_st;
+        sim_st.state = NET_WIFI_ABSENT;
+        assert(ui_key(HK_F2) && settings_ui_is_open());
+        run(1200);
+        assert(find_text(lv_screen_active(), "Wi-Fi: not on this board"));
+        assert(!find_text(lv_screen_active(), "Networks"));
+        assert(!find_text(lv_screen_active(), "Other network"));
         assert(ui_key(HK_DOWN) && framed_has_text("Server"));
         assert(ui_key(HK_ESC) && !settings_ui_is_open());
         sim_st = keep;
@@ -1708,6 +1823,20 @@ int main(int argc, char **argv)
             lv_obj_get_coords(kb, &k);
             assert(a.y2 < k.y1 && k.y2 <= LH && k.y2 - k.y1 > 250);
             run(100); save("settings_land_id.ppm");
+            tap_text(LV_SYMBOL_LEFT " Back");
+        }
+        tap_text(LV_SYMBOL_EDIT " Address");     /* four fields and the number keys fit */
+        tap_text("Static");
+        {
+            lv_obj_t *kb = NULL, *scr = lv_screen_active();
+            for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++)
+                if (!lv_obj_is_hidden(lv_obj_get_child(scr, i))) kb = find_type(lv_obj_get_child(scr, i), &lv_keyboard_class);
+            lv_obj_update_layout(scr);
+            lv_area_t a, k;
+            lv_obj_get_coords(find_ta(scr, "192.168.1.1"), &a);
+            lv_obj_get_coords(kb, &k);
+            run(100); save("settings_land_static.ppm");
+            assert(a.y2 < k.y1 && k.y2 <= LH && k.y2 - k.y1 > 230);
             tap_text(LV_SYMBOL_LEFT " Back");
         }
         tap_text("Other network");

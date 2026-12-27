@@ -547,6 +547,10 @@ void net_wifi_status(net_wifi_status_t *st)
     plat_mutex_unlock(&s_m);
 }
 
+/* The operating system sets the computer's addresses: no Address button on the Settings screen. */
+bool net_ip_get(net_if_t i, net_ip_t *cfg, net_ip_t *now) { (void)i; (void)cfg; (void)now; return false; }
+nip_err_t net_ip_set(net_if_t i, const net_ip_t *a) { (void)i; (void)a; return NIP_UNAVAILABLE; }
+
 esp_err_t net_wifi_scan_start(void)
 {
     plat_mutex_lock(&s_m);

@@ -67,4 +67,4 @@ They install the app again, without its data. Only the simulator build and the `
 (`--server`, `--test-file`). From the Android emulator the computer is `10.0.2.2`.
 
 `screenshots-mobile.sh` makes the phones' and tablets' pictures for the documentation
-([docs/reproducibility.md §3.8](../../docs/reproducibility.md#38-players)).
+([docs/reproducibility.md §3.9](../../docs/reproducibility.md#39-players)).

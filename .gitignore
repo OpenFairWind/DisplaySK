@@ -28,3 +28,11 @@ __pycache__/
 
 # resolved component versions: refers to the Olimex BSP by local path (CLAUDE.md 7 P0)
 firmware/dependencies.lock
+
+# the firmware in QEMU (host-test/qemu)
+host-test/qemu/.build/
+host-test/qemu/build/
+host-test/qemu/managed_components/
+host-test/qemu/dependencies.lock
+host-test/qemu/sdkconfig*
+!host-test/qemu/sdkconfig.qemu

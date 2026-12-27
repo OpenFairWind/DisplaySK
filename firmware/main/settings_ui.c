@@ -11,6 +11,9 @@
  *                server's certificate changed, and trusts the new one
  *  id view       the display id (displays.<id>.*) typed by hand; "Firmware's"
  *                goes back to the one built in (menuconfig)
+ *  address view  DHCP, or a fixed address (address, mask, gateway, DNS) for
+ *                Ethernet and Wi-Fi each; not on players, whose operating
+ *                system sets it
  *
  * Keyboard (no touch needed): the arrows move a frame between the buttons and
  * text fields (Left/Right move the cursor inside a text field), Enter or Space
@@ -72,6 +75,10 @@ static lv_obj_t *s_srv_btn;    /* where the frame starts when there is no Wi-Fi 
 static lv_obj_t *s_conn_title, *s_ssid_ta, *s_pass_ta, *s_show, *s_msg, *s_kb;
 static lv_obj_t *s_srv_view, *s_srv_ta, *s_srv_msg, *s_srv_kb;
 static lv_obj_t *s_id_view, *s_id_ta, *s_id_msg, *s_id_kb, *s_id_lbl, *s_fw_lbl;
+static lv_obj_t *s_ip_view, *s_ip_btn, *s_ip_if[NET_IF_COUNT], *s_ip_dhcp, *s_ip_fixed, *s_ip_fields, *s_ip_info, *s_ip_msg, *s_ip_kb;
+static lv_obj_t *s_ip_ta[4];       /* address, mask, gateway, DNS */
+static net_if_t s_ip_sel;          /* the interface being set */
+static bool s_ip_is_fixed;         /* Static is chosen, not yet saved */
 static lv_timer_t *s_timer;
 static net_ap_t s_aps[MAX_APS];
 static bool s_scanning;
@@ -193,7 +200,7 @@ static void focus_set(lv_obj_t *o)
     if (lv_obj_check_type(o, &lv_textarea_class)) {
         /* the on-screen keyboard and the typed keys go to it */
         lv_obj_t *p = lv_obj_get_parent(o);
-        lv_obj_t *kb = p == s_srv_view ? s_srv_kb : p == s_id_view ? s_id_kb : s_kb;
+        lv_obj_t *kb = p == s_srv_view ? s_srv_kb : p == s_id_view ? s_id_kb : !lv_obj_is_hidden(s_ip_view) ? s_ip_kb : s_kb;
         lv_obj_t *old = lv_keyboard_get_textarea(kb);
         if (old && old != o) lv_obj_remove_state(old, LV_STATE_FOCUSED);
         lv_obj_add_state(o, LV_STATE_FOCUSED);
@@ -222,7 +229,7 @@ static int collect(lv_obj_t *o, lv_obj_t **out, int n)
 static lv_obj_t *cur_view(void)
 {
     return !lv_obj_is_hidden(s_conn_view) ? s_conn_view : !lv_obj_is_hidden(s_srv_view) ? s_srv_view
-         : !lv_obj_is_hidden(s_id_view) ? s_id_view : s_list_view;
+         : !lv_obj_is_hidden(s_id_view) ? s_id_view : !lv_obj_is_hidden(s_ip_view) ? s_ip_view : s_list_view;
 }
 
 /* Where the frame starts in a view: the text field to type in, else the first
@@ -234,6 +241,7 @@ static lv_obj_t *focus_default(void)
     if (v == s_conn_view) return !lv_obj_is_hidden(s_ssid_ta) ? s_ssid_ta : s_pass_ta;
     if (v == s_srv_view) return s_srv_ta;
     if (v == s_id_view) return s_id_ta;
+    if (v == s_ip_view) return s_ip_is_fixed ? s_ip_ta[0] : s_ip_dhcp;
     for (uint32_t i = 0; !lv_obj_is_hidden(s_list) && i < lv_obj_get_child_count(s_list); i++) {
         lv_obj_t *ch = lv_obj_get_child(s_list, i);
         if (lv_obj_check_type(ch, &lv_button_class)) return ch;
@@ -316,6 +324,12 @@ static void set_text_if(lv_obj_t *l, const char *t)
     if (strcmp(lv_label_get_text(l), t)) lv_label_set_text(l, t);
 }
 
+static bool is_fixed(net_if_t i)
+{
+    net_ip_t a;
+    return net_ip_get(i, &a, NULL) && a.fixed;
+}
+
 static void update_status(void)
 {
     net_wifi_status_t st;
@@ -328,7 +342,7 @@ static void update_status(void)
     case NET_WIFI_NOT_SET:    snprintf(t, sizeof t, "Wi-Fi: no network set"); col = C.dim; break;
     case NET_WIFI_CONNECTING: snprintf(t, sizeof t, "Wi-Fi: connecting to %s ...", st.ssid); break;
     case NET_WIFI_CONNECTED:
-        snprintf(t, sizeof t, "Wi-Fi: %s   %s   %d dBm", st.ssid, st.ip, st.rssi);
+        snprintf(t, sizeof t, "Wi-Fi: %s   %s%s   %d dBm", st.ssid, st.ip, is_fixed(NET_IF_WIFI) ? " static" : "", st.rssi);
         col = C.good;
         break;
     case NET_WIFI_FAILED:
@@ -344,7 +358,7 @@ static void update_status(void)
     set_text_if(s_wifi_lbl, t);
     lv_obj_set_style_text_color(s_wifi_lbl, c(col), 0);
 
-    snprintf(t, sizeof t, "Ethernet: %s", st.eth_ip[0] ? st.eth_ip : "no link");
+    snprintf(t, sizeof t, "Ethernet: %s%s", st.eth_ip[0] ? st.eth_ip : "no link", st.eth_ip[0] && is_fixed(NET_IF_ETH) ? " static" : "");
     set_text_if(s_eth_lbl, t);
     sk_auth_t auth = sk_client_auth();
     const char *at = sk_auth_text(auth);
@@ -396,11 +410,11 @@ static void update_status(void)
     bool can_scan = st.state != NET_WIFI_ABSENT && st.state != NET_WIFI_NO_CHIP && st.state != NET_WIFI_SYSTEM;
     lv_obj_set_hidden(s_scan_btn, !can_scan || s_scanning);
     lv_obj_set_hidden(s_spinner, !s_scanning);
-    /* players whose network the operating system manages: no Wi-Fi list */
-    bool sys = st.state == NET_WIFI_SYSTEM;
-    if (lv_obj_is_hidden(s_nets_row) != sys) {
-        lv_obj_set_hidden(s_nets_row, sys);
-        lv_obj_set_hidden(s_list, sys);
+    /* no Wi-Fi list on a board without Wi-Fi, nor on a player whose network the operating system manages */
+    bool no_list = st.state == NET_WIFI_ABSENT || st.state == NET_WIFI_SYSTEM;
+    if (lv_obj_is_hidden(s_nets_row) != no_list) {
+        lv_obj_set_hidden(s_nets_row, no_list);
+        lv_obj_set_hidden(s_list, no_list);
     }
 }
 
@@ -472,6 +486,7 @@ static void show_list(void)
     lv_obj_set_hidden(s_conn_view, true);
     lv_obj_set_hidden(s_srv_view, true);
     lv_obj_set_hidden(s_id_view, true);
+    lv_obj_set_hidden(s_ip_view, true);
     lv_obj_set_hidden(s_list_view, false);
     lv_textarea_set_text(s_pass_ta, "");   /* do not keep the password around */
     update_status();
@@ -581,6 +596,87 @@ static void save_id(const char *text)
     show_list();
 }
 
+/* ------------------------------------------------------ address view -- */
+
+static void choice(lv_obj_t *b, bool on)
+{
+    lv_obj_set_style_bg_color(b, c(on ? C.accent : C.panel), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(b, 0), c(on ? C.bg : C.fg), 0);
+}
+
+static void ip_edit(int f)
+{
+    for (int i = 0; i < 4; i++) if (i != f) lv_obj_remove_state(s_ip_ta[i], LV_STATE_FOCUSED);
+    lv_obj_add_state(s_ip_ta[f], LV_STATE_FOCUSED);
+    lv_keyboard_set_textarea(s_ip_kb, s_ip_ta[f]);
+    if (s_focus) focus_set(s_ip_ta[f]);
+}
+
+/* DHCP or Static was chosen: the fields and the keyboard, or what the router gave. */
+static void ip_mode(bool fixed)
+{
+    s_ip_is_fixed = fixed;
+    choice(s_ip_dhcp, !fixed);
+    choice(s_ip_fixed, fixed);
+    lv_label_set_text(s_ip_msg, "");
+    lv_obj_set_hidden(s_ip_fields, !fixed);
+    lv_obj_set_hidden(s_ip_kb, !fixed);
+    lv_obj_set_hidden(s_ip_info, fixed);
+    if (fixed) {
+        ip_edit(0);
+        return;
+    }
+    lv_keyboard_set_textarea(s_ip_kb, NULL);
+    net_ip_t cfg, now;
+    char t[200] = "The router gives the address.";
+    if (net_ip_get(s_ip_sel, &cfg, &now) && !cfg.fixed && now.ip[0])
+        snprintf(t, sizeof t, "The router gives the address. Now:\nIP address  %s\nNetwork mask  %s\nGateway  %s\nDNS  %s",
+                 now.ip, now.mask, now.gw[0] ? now.gw : "none", now.dns[0] ? now.dns : "none");
+    lv_label_set_text(s_ip_info, t);
+}
+
+static void ip_select(net_if_t i)
+{
+    net_ip_t cfg, now;
+    if (!net_ip_get(i, &cfg, &now)) return;
+    s_ip_sel = i;
+    for (int k = 0; k < NET_IF_COUNT; k++) choice(s_ip_if[k], k == (int)i);
+    const net_ip_t *a = cfg.fixed ? &cfg : &now;       /* DHCP: start from what the router gave */
+    const char *v[4] = { a->ip, a->mask[0] ? a->mask : "255.255.255.0", a->gw, a->dns };
+    for (int f = 0; f < 4; f++) lv_textarea_set_text(s_ip_ta[f], v[f]);
+    ip_mode(cfg.fixed);
+}
+
+static void open_ip(void)
+{
+    const bool eth = net_ip_get(NET_IF_ETH, NULL, NULL), wifi = net_ip_get(NET_IF_WIFI, NULL, NULL);
+    if (!eth && !wifi) return;
+    net_wifi_status_t st;
+    net_wifi_status(&st);
+    lv_obj_set_hidden(s_ip_if[NET_IF_ETH], !eth);
+    lv_obj_set_hidden(s_ip_if[NET_IF_WIFI], !wifi);
+    lv_obj_set_hidden(s_list_view, true);
+    lv_obj_set_hidden(s_ip_view, false);
+    focus_set(NULL);
+    ip_select(eth && (st.eth_ip[0] || !wifi || !st.ip[0]) ? NET_IF_ETH : NET_IF_WIFI);   /* the one in use */
+    focus_view_changed();
+}
+
+static void save_ip(void)
+{
+    net_ip_t a = { .fixed = s_ip_is_fixed };
+    char *v[4] = { a.ip, a.mask, a.gw, a.dns };
+    for (int f = 0; f < 4; f++) snprintf(v[f], NIP_MAX, "%s", lv_textarea_get_text(s_ip_ta[f]));
+    const nip_err_t e = net_ip_set(s_ip_sel, &a);
+    if (e != NIP_OK && e != NIP_NOT_SAVED) {
+        if (nip_error_field(e) >= 0) ip_edit(nip_error_field(e));
+        lv_label_set_text(s_ip_msg, nip_error_text(e));
+        return;
+    }
+    show_list();
+    if (e != NIP_OK) set_text_if(s_eth_lbl, nip_error_text(e));
+}
+
 /* ------------------------------------------------------------- events -- */
 
 static void close_settings(void)
@@ -630,6 +726,32 @@ static void id_kb_cb(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_READY) save_id(lv_textarea_get_text(s_id_ta));
     else if (code == LV_EVENT_CANCEL) show_list();
+}
+
+static void ip_cb(lv_event_t *e) { (void)e; open_ip(); }
+static void ip_save_cb(lv_event_t *e) { (void)e; save_ip(); }
+static void ip_if_cb(lv_event_t *e) { ip_select((net_if_t)(intptr_t)lv_event_get_user_data(e)); }
+static void ip_mode_cb(lv_event_t *e) { ip_mode(lv_event_get_user_data(e) != NULL); }
+
+static void ip_ta_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED) {
+        lv_label_set_text(s_ip_msg, "");
+        return;
+    }
+    lv_keyboard_set_textarea(s_ip_kb, lv_event_get_target(e));      /* tapped */
+    if (s_focus) focus_set(lv_event_get_target(e));
+}
+
+static void ip_kb_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_CANCEL) show_list();
+    if (code != LV_EVENT_READY) return;
+    for (int f = 0; f < 3; f++) {                                  /* Enter: on to the next field, the last one saves */
+        if (lv_keyboard_get_textarea(s_ip_kb) == s_ip_ta[f]) { ip_edit(f + 1); return; }
+    }
+    save_ip();
 }
 
 static void access_cb(lv_event_t *e)
@@ -758,10 +880,17 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     s_forget = mk_btn(btns, LV_SYMBOL_TRASH " Forget", forget_cb, NULL);
     s_rot_btn = mk_btn(btns, "", rot_cb, NULL);
     mk_btn(btns, "Close", close_cb, NULL);
-    s_wifi_lbl = mk_label(s_list_view, &lv_font_montserrat_28, C.fg, "");
-    lv_obj_set_width(s_wifi_lbl, lv_pct(100));
-    lv_label_set_long_mode(s_wifi_lbl, LV_LABEL_LONG_MODE_WRAP);
-    s_eth_lbl = mk_label(s_list_view, &lv_font_montserrat_20, C.dim, "");
+    r = mk_row(s_list_view);
+    {   /* the networks, with the button for their addresses beside them */
+        lv_obj_t *col = mk_col(r);
+        lv_obj_set_style_pad_row(col, 24, 0);
+        s_wifi_lbl = mk_label(col, &lv_font_montserrat_28, C.fg, "");
+        lv_obj_set_width(s_wifi_lbl, lv_pct(100));
+        lv_label_set_long_mode(s_wifi_lbl, LV_LABEL_LONG_MODE_WRAP);
+        s_eth_lbl = mk_label(col, &lv_font_montserrat_20, C.dim, "");
+    }
+    s_ip_btn = mk_btn(r, LV_SYMBOL_EDIT " Address", ip_cb, NULL);
+    lv_obj_set_hidden(s_ip_btn, !net_ip_get(NET_IF_ETH, NULL, NULL) && !net_ip_get(NET_IF_WIFI, NULL, NULL));
     r = mk_row(s_list_view);
     {   /* Signal K and display id lines, with their buttons beside them */
         lv_obj_t *col = mk_col(r);
@@ -885,6 +1014,66 @@ void settings_ui_open(const settings_colors_t *colors, void (*on_close)(void))
     lv_obj_add_event_cb(s_id_kb, id_kb_cb, LV_EVENT_ALL, NULL);
     lv_obj_set_hidden(s_id_view, true);
 
+    /* address view */
+    s_ip_view = mk_view(s_scr, 16);
+    r = mk_row(s_ip_view);
+    mk_btn(r, LV_SYMBOL_LEFT " Back", back_cb, NULL);
+    st = mk_label(r, &lv_font_montserrat_28, C.fg, "Network address");
+    lv_obj_set_flex_grow(st, 1);
+    lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_DOTS);
+    mk_btn(r, LV_SYMBOL_OK " Save", ip_save_cb, NULL);
+    r = mk_row(s_ip_view);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    for (int k = 0; k < 2; k++) {                   /* [Ethernet][Wi-Fi]   [DHCP][Static] */
+        lv_obj_t *g = mk_row(r);
+        lv_obj_set_width(g, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_column(g, 8, 0);
+        lv_obj_t *a = mk_btn(g, k ? "DHCP" : "Ethernet", k ? ip_mode_cb : ip_if_cb, k ? NULL : (void *)(intptr_t)NET_IF_ETH);
+        lv_obj_t *b = mk_btn(g, k ? "Static" : "Wi-Fi", k ? ip_mode_cb : ip_if_cb, (void *)(intptr_t)(k ? 1 : NET_IF_WIFI));
+        lv_obj_set_style_min_width(a, 140, 0);
+        lv_obj_set_style_min_width(b, 140, 0);
+        if (k) { s_ip_dhcp = a; s_ip_fixed = b; }
+        else { s_ip_if[NET_IF_ETH] = a; s_ip_if[NET_IF_WIFI] = b; }
+    }
+    s_ip_fields = lv_obj_create(s_ip_view);
+    lv_obj_remove_style_all(s_ip_fields);
+    lv_obj_set_size(s_ip_fields, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(s_ip_fields, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_column(s_ip_fields, 16, 0);
+    lv_obj_set_style_pad_row(s_ip_fields, 8, 0);
+    lv_obj_set_scrollable(s_ip_fields, false);
+    static const char *const names[4] = { "IP address", "Network mask", "Gateway (may be empty)", "DNS (may be empty)" };
+    static const char *const forms[4] = { "192.168.1.50", "255.255.255.0", "192.168.1.1", "192.168.1.1" };
+    for (int f = 0; f < 4; f++) {
+        lv_obj_t *col = mk_col(s_ip_fields);
+        lv_obj_set_style_min_width(col, lv_pct(45), 0);        /* two in a row */
+        mk_label(col, &lv_font_montserrat_20, C.dim, names[f]);
+        s_ip_ta[f] = mk_textarea(col, forms[f], NIP_MAX - 1);
+        lv_textarea_set_accepted_chars(s_ip_ta[f], "0123456789.");
+        lv_obj_add_event_cb(s_ip_ta[f], ip_ta_cb, LV_EVENT_FOCUSED, NULL);
+        lv_obj_add_event_cb(s_ip_ta[f], ip_ta_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    }
+    s_ip_info = mk_label(s_ip_view, &lv_font_montserrat_28, C.fg, "");
+    lv_obj_set_width(s_ip_info, lv_pct(100));
+    lv_label_set_long_mode(s_ip_info, LV_LABEL_LONG_MODE_WRAP);
+    s_ip_msg = mk_label(s_ip_view, &lv_font_montserrat_20, C.bad, "");
+    lv_obj_set_width(s_ip_msg, lv_pct(100));
+    lv_label_set_long_mode(s_ip_msg, LV_LABEL_LONG_MODE_WRAP);
+    s_ip_kb = lv_keyboard_create(s_ip_view);
+    static const char *const keys[] = { "1", "2", "3", LV_SYMBOL_BACKSPACE, "\n", "4", "5", "6", LV_SYMBOL_LEFT, "\n",
+                                        "7", "8", "9", LV_SYMBOL_RIGHT, "\n", ".", "0", LV_SYMBOL_OK, "" };
+    static const lv_buttonmatrix_ctrl_t wide[] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2 };
+    lv_keyboard_set_map(s_ip_kb, LV_KEYBOARD_MODE_USER_1, (const char **)keys, wide);
+    lv_keyboard_set_mode(s_ip_kb, LV_KEYBOARD_MODE_USER_1);
+    lv_obj_set_width(s_ip_kb, lv_pct(100));
+    lv_obj_set_flex_grow(s_ip_kb, 1);
+    lv_obj_set_style_text_font(s_ip_kb, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_bg_color(s_ip_kb, c(C.bg), 0);
+    lv_obj_set_style_bg_color(s_ip_kb, c(C.panel), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(s_ip_kb, c(C.fg), LV_PART_ITEMS);
+    lv_obj_add_event_cb(s_ip_kb, ip_kb_cb, LV_EVENT_ALL, NULL);
+    lv_obj_set_hidden(s_ip_view, true);
+
     s_timer = lv_timer_create(tick_cb, 500, NULL);
     lv_screen_load(s_scr);
     update_rot_btn();
@@ -916,7 +1105,7 @@ bool settings_ui_key(uint32_t key)
     if (s_focus && !shown(s_focus)) focus_set(NULL);   /* hidden meanwhile (Scan while scanning ...) */
     lv_obj_t *kb = !lv_obj_is_hidden(s_conn_view) ? s_kb
                  : !lv_obj_is_hidden(s_srv_view) ? s_srv_kb
-                 : !lv_obj_is_hidden(s_id_view) ? s_id_kb : NULL;
+                 : !lv_obj_is_hidden(s_id_view) ? s_id_kb : !lv_obj_is_hidden(s_ip_view) ? s_ip_kb : NULL;
     if (key == HK_ESC) {
         if (kb) lv_obj_send_event(kb, LV_EVENT_CANCEL, NULL);   /* back to the list */
         else close_settings();
