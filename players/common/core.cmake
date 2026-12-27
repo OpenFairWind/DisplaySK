@@ -11,7 +11,7 @@ set(PLAYER_DEFAULT_TURN_WINDOW 0 CACHE STRING "1: the window turns with a portra
 set(LVGL_DIR "" CACHE PATH "LVGL v9.6.0 source tree (default: downloaded)")
 set(CJSON_DIR "" CACHE PATH "cJSON source tree (default: downloaded)")
 set(MBEDTLS_DIR "" CACHE PATH "mbedTLS 3.6 release source tree (default: downloaded)")
-set(PLAYER_VERSION "0.6.0")
+set(PLAYER_VERSION "0.6.1")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
