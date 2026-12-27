@@ -1,0 +1,19 @@
+# QEMU: Ethernet only (no ESP-Hosted), the console on UART0, more to look at in the log.
+CONFIG_MAST_BOARD_WAVESHARE_P4_MODULE_DEVKIT=y
+CONFIG_MAST_NET_ETH=y
+# CONFIG_ESP_HOSTED_ENABLED is not set
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../firmware/partitions.csv"
+# QEMU's network card (OpenCores)
+CONFIG_ETH_USE_OPENETH=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+# the server is the computer that runs QEMU; the "server" command names another
+CONFIG_MAST_DISPLAY_ID="qemu"
+CONFIG_MAST_SK_HOST="10.0.2.2"
+CONFIG_MAST_SK_PORT=3400
+# stack marks ("stats" command), and checks the boards run without
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
+CONFIG_HEAP_POISONING_LIGHT=y
+# emulated time runs slower than the interrupt watchdog expects
+CONFIG_ESP_INT_WDT_TIMEOUT_MS=3000
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30

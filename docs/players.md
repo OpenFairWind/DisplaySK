@@ -167,15 +167,17 @@ supervisor.
 |---|---|---|---|
 | `qt` (all but the Raspberry Pi) | a `QRasterWindow`, one per output | a `QImage`, XRGB8888, scaled by `QPainter` to whole pixels, letterboxed; only the changed part is painted (on Android the whole picture: partial updates left parts of older frames) | as `sdl` |
 | `sdl` (Raspberry Pi) | window or full screen, one per output | SDL texture, XRGB8888, letterboxed to keep 1280×720 square pixels | software (`lv_draw_sw_rotate`, as the board), or with `turn-window` the window itself turns portrait |
-| `drm` | the connector's mode closest to `size` | two dumb buffers, XRGB8888, centred | software |
+| `drm` | the connector's mode closest to `size` | a dumb buffer per output, XRGB8888; when the mode is not the panel's size, a plane scales it, letterboxed (centred, not scaled, where the hardware cannot) | software |
 | `fbdev` | `/dev/fbN`, 32 or 16 bpp | the framebuffer itself | software |
 
 LVGL always renders the layout's logical size (1280×720, or 720×1280 for portrait), so a
 player shows the same picture as the board on any screen.
 
-* **Touch** (evdev absolute axes) is scaled to the panel and then goes through
+* **Touch** (evdev absolute axes) is scaled to the panel, wherever the panel is on the screen, and then goes through
   `hid_screen_to_panel()`, the same rotation mapping the board uses for USB touch.
   `touch-swap-xy` and `touch-invert-x`/`-y` correct panels that need it.
+* **Quick taps**: like the board, evdev and SDL touches wait in `touch_queue_t` (`hid_touch_desc.c`) until LVGL has painted: press, newest
+  position, release. A contact shorter than 30 ms that nobody read is taken for spray.
 * **Mouse**: a cursor, with clicks as touch.
 * **Keyboard**: Linux key codes are turned into a USB HID boot report and passed to
   `hid_kbd_new_keys()`, so key repeat, F2 and the US keymap behave as on the board.
@@ -233,7 +235,7 @@ A player speaks exactly the protocol in [data-flow.md](data-flow.md). The announ
 the player's target as `board` and the interface that carries the traffic as `net`:
 
 ```json
-{ "id": "saloon", "fw": "0.5.1", "w": 1280, "h": 720, "touch": true, "board": "macos-arm64", "net": "wifi", "rename": true }
+{ "id": "saloon", "fw": "0.6.0", "w": 1280, "h": 720, "touch": true, "board": "macos-arm64", "net": "wifi", "rename": true }
 ```
 
 `net` is found the way the board does it: `net_player.c` looks up which local address
@@ -261,6 +263,10 @@ flowchart LR
 * **`nvs.json`** replaces the board's NVS: the server set on the Settings screen
   (`sk_server`), its TLS certificate's fingerprint (`sk_pin`), the device token (`sk_token`) and a pending access request (`sk_href`).
   It is written atomically (temporary file, then rename), so a power cut never leaves half a file.
+* **An SD card that survives power cuts** (Raspberry Pi): [`protect-sd.sh`](../players/common/protect-sd.sh) mounts the card
+  read-only under an overlay in memory (`overlayroot`). A timer compares the settings every 10 s and opens the card only to write a
+  change; `update` tries a new player on the screen before it writes it. For a whole card, see
+  [raspberry-pi-image.md](raspberry-pi-image.md).
 * **`splash.bin`**, next to it, replaces the board's 1 MB `splash` flash partition
   (`shim_partition.c`): the splash screen image the editor sent, with its header. Like flash,
   bytes never written read as 0xFF; a damaged file only brings back the built-in logo.
@@ -273,6 +279,7 @@ With `network = networkmanager` (the Pi targets), the Settings screen behaves as
 P4 + C6: Scan, a list of networks, a password typed with the keyboard, Forget. Behind it,
 `net_player.c` runs `nmcli` without a shell. A network chosen on the screen becomes the
 NetworkManager connection **DisplaySK**, with autoconnect priority 100. Forget deletes it.
+At power-up the player is often there first, so it keeps looking for NetworkManager and the Wi-Fi device: every 3 s for a minute, then every 30 s.
 Connections made by Raspberry Pi Imager are left alone and used when DisplaySK's is gone.
 
 ```mermaid
@@ -333,19 +340,25 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | Test | What it checks | Where it runs |
 |---|---|---|
 | `players/common/test/run.sh` | config parsing and id rules, Linux keys → firmware key logic, `nmcli` output parsing | CI (Linux), or `--docker` |
+| `players/common/test/protect-sd.sh` | the read-only SD card on a pretend Pi: settings saved, nothing else written, `off`, `update` and its way back | by hand (Docker, privileged container) |
 | `players/common/test/smoke.sh` | a real build, headless: page snapshot, F2 → Settings, clean exit; with a server, a layout must arrive | CI on every target (with signalk-server 2.38.0 on Linux x86_64) |
 | `players/qt/test/smoke-ios.sh`, `smoke-android.sh` | the same steps inside the app, in a simulator or emulator, and a picture of its screen; `smoke-ios-temp.sh` does it in a new iPhone and a new iPad simulator | CI (offline) |
-| `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device asks again | CI (Linux x86_64), by hand on the others |
+| `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device or an expired token asks again | CI (Linux x86_64), by hand on the others |
 | `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
+| `players/qt/test/mdns-android.sh` | the APK as installed, release build included, finds a server announced inside the emulator | by hand |
+| `players/common/test/mdns-apple.py` | the same through Bonjour, registered for this Mac only | by hand; the iPhone simulator |
+| `players/qt/test/app-player.py` | gives the Android or iOS app the command line of a desktop player, so that `tls.js` and `x362.sh` run on it | by hand |
 | `players/common/test/instruments.sh` | the drawn widgets, the selector, the timer and the autopilot buttons, with a pretend boat and autopilot | by hand |
-| `players/common/test/screenshots.sh` | regenerates the computers' images in this document (`desktop`, `nm` and `instruments` modes) | by hand, see [reproducibility.md §3.8](reproducibility.md#38-players) |
+| `players/common/test/x362.sh` | tabs, switches, a dragged dimmer, a stepper and a selector carried out by the demo boat, and its drawings | CI (Linux x86_64), by hand on the others, Android included |
+| `players/qt/test/sideways-android.py` | opened with the phone held sideways, and turned while it runs: the picture stays centred | by hand, Android emulator |
+| `players/common/test/screenshots.sh` | regenerates the computers' images in this document (`desktop`, `nm`, `instruments` and `x362` modes) | by hand, see [reproducibility.md §3.9](reproducibility.md#39-players) |
 | `players/qt/test/screenshots-mobile.sh` | regenerates the phones' and tablets' images (`pages` and `instruments` modes), from simulators and emulators | by hand, as above |
 | `host-test/sim` scenario "settings on a player whose network the operating system manages" | `NET_WIFI_SYSTEM` in `settings_ui.c` | CI |
 | armhf check | the 32-bit binary is ARM EABI5 and starts under `qemu-arm` | CI |
 
 The Qt application has run headless on every desktop target, on an Android emulator (with touch) and in iPhone and iPad
-simulators (2026-12-23); not yet on a real phone or tablet, nor by hand in a window. The Raspberry Pi player was tested on real hardware: a Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
+simulators, by touch in both; not yet on a real phone or tablet, nor by hand in a window. The Raspberry Pi player was tested on real hardware: a Pi 3 B+ on its desktop (SDL) with an 800×480 DSI
 display, then with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`), touch included
-(2026-12-23). Not yet: the DRM, fbdev and evdev paths, DRM leases,
+(2026-12-23). DRM scaled to its 800×480 screen and touches through evdev ran there on 2026-12-27. Not yet: DRM on HDMI, fbdev on a screen, DRM leases,
 and joining a Wi-Fi network through NetworkManager with a real Wi-Fi chip. [reproducibility.md §5](reproducibility.md#5-verification-status)
 keeps the full list.

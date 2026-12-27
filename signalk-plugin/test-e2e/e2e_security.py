@@ -3,7 +3,7 @@
 #   SECURITY=1 [TLS=1] sh reset.sh && SECURITY=1 [TLS=1] python3 e2e_security.py
 import json, os, sys, time, urllib.error, urllib.request
 from playwright.sync_api import sync_playwright
-from sk_env import AUTH, BASE, SECURITY, TLS, login, token, urlopen
+from sk_env import AUTH, BASE, READONLY, SECURITY, TLS, login, token, urlopen
 
 assert SECURITY, 'run with SECURITY=1'
 failed = []
@@ -27,7 +27,7 @@ png = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'publi
 urlopen(urllib.request.Request(BASE + API + '/api/splash', png, {'Content-Type': 'application/octet-stream'}, method='PUT'))
 splash = state()['splash']['hash']
 for who, t in WHO.items():
-    reads, writes, admin = who not in ('nobody', 'bad token'), who in ('crew', 'admin', 'device'), who == 'admin'
+    reads, writes, admin = who != 'bad token' and (READONLY or who != 'nobody'), who in ('crew', 'admin', 'device'), who == 'admin'
     for path, method, value, may in (
             (API + '/api/state', 'GET', None, admin),
             (API + '/api/config', 'PUT', state()['config'], admin),
@@ -114,8 +114,11 @@ with sync_playwright() as p:
     # --- the remote
     ctx, pg = browser(**phone)
     pg.goto(BASE + '/displaysk-remote/')
+    if READONLY:
+        check('remote, nobody, reading allowed: sees the displays', shown(pg, '.disp'))
+        pg.locator('.disp', has=pg.locator('h3', has_text='Mast')).locator('button[title="Next page"]').click()
     ok = shown(pg, '#notice:not(.hidden) a[href*="login"]')
-    pg.screenshot(path='s1_remote_nobody.png')
+    if not READONLY: pg.screenshot(path='s1_remote_nobody.png')
     check('remote, nobody: asks for a login', ok, pg.inner_text('body')[:200])
     login(pg, 'crew')
     pg.reload()

@@ -8,7 +8,7 @@
 //   3. the server gets another certificate: refused, the token is not sent; "Trust new
 //      certificate" by keyboard in Settings, connected again
 //   4. the display's device is deleted in the admin: the 401 drops the stored token, access is
-//      asked for again and approved; a server that is away for a while does not
+//      asked for again and approved; the same when it expires; a server that is away for a while does not
 //   5. ws:// to the http port, which only redirects: the display says that SSL is on
 const { spawn } = require('child_process')
 const crypto = require('crypto')
@@ -106,9 +106,9 @@ async function main () {
   const login = await call('POST', '/signalk/v1/auth/login', { username: 'admin', password })
   const admin = login.body.token
   check(admin, 'admin login')
-  const approve = async () => {
+  const approve = async (expiration = '1y') => {
     const ask = await until('access request', async () => { const r = await call('GET', '/skServer/security/access/requests', null, admin); return Array.isArray(r.body) && r.body[0] })
-    await call('PUT', `/skServer/security/access/requests/${ask.accessIdentifier}/approved`, { permissions: 'readwrite', expiration: '1y' }, admin)
+    await call('PUT', `/skServer/security/access/requests/${ask.accessIdentifier}/approved`, { permissions: 'readwrite', expiration }, admin)
     await saw('access approved')
   }
   await approve()
@@ -151,7 +151,8 @@ async function main () {
   await startServer()
   await saw('the server refused the stored token')
   await saw('access requested as')
-  await approve()
+  await approve('8s')   // for the next step
+  const until8 = Date.now() + 9000
   check(token() && token() !== revoked, 'a new token stored')
   check(log.slice(mark).filter(l => l.includes('refused the stored token')).length === 1, 'refused once')
   mark += log.slice(mark).findIndex(l => l.includes('access approved'))
@@ -159,9 +160,21 @@ async function main () {
   await sleep(1000)
   check(!seen('PUT refused') && !seen('refused the stored token'), 'the new token can write')
 
+  step('the token has expired: the same')
+  const expired = token()
+  await sleep(until8 - Date.now())
+  await stop(server)
+  await startServer()
+  await saw('the server refused the stored token')
+  await saw('access requested as')
+  await approve()
+  check(token() && token() !== expired, 'a new token stored')
+  mark += log.slice(mark).findIndex(l => l.includes('access approved'))
+  await saw('sk: connected')
+
   step('the server is away for a while: the token stays')
   await stop(server)
-  await saw('connect to localhost')
+  await until('a failed connection', () => seen('websocket: connect to') || seen('Error connecting to host'))   // player, firmware
   await startServer()
   await saw('sk: connected')
   await sleep(1000)

@@ -52,6 +52,7 @@ for the computer:
 ```sh
 sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.1.10909125'
 aqt install-qt all_os android 6.8.3 android_arm64_v8a -O ~/Qt      # and the desktop kit
+aqt install-qt all_os android 6.8.3 android_armv7 -O ~/Qt && chmod +x ~/Qt/6.8.3/android_armv7/bin/*   # only for armeabi-v7a
 ./build.sh                       # -> build/displaysk-player-arm64-v8a.apk
 ./build.sh x86_64 --debug        # for an emulator on an Intel computer, takes test arguments
 ```

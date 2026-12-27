@@ -142,3 +142,23 @@ table.grid tr.detected td { background: #2a2410; }
 /* splash screen preview: a 1280x720 panel at 1/4 scale */
 .splash-preview { display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; flex: none; }
 .splash-preview img { display: block; }
+
+/* the editor of the boat's drawings */
+.plan-dialog { width: 96vw; height: 94vh; max-width: none; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.plan-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.plan-top #plan-id { width: 110px; }
+.plan-main { flex: 1; display: flex; gap: 10px; min-height: 0; }
+.plan-center { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.plan-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+.plan-scroll { flex: 1; overflow: auto; background: #050607; border: 1px solid var(--line); border-radius: 6px; min-height: 0; display: flex; }
+.plan-scroll svg { flex: none; margin: auto; touch-action: none; }
+.plan-scroll svg:not(.tool-select) { cursor: crosshair; }
+.plan-shape { cursor: move; }
+.tool-poly .plan-shape, .tool-line .plan-shape, .tool-rect .plan-shape, .tool-circle .plan-shape, .tool-text .plan-shape { pointer-events: none; }
+.plan-pt { fill: #fff; stroke: #0a84ff; cursor: move; }
+.plan-pt.smooth { fill: #30d158; }
+.plan-pt.sel { fill: #0a84ff; stroke: #fff; }
+.plan-mid { fill: #0a84ff66; stroke: none; cursor: copy; }
+.plan-status { font-size: 12px; min-height: 16px; }
+.plan-side { width: 300px; overflow-y: auto; }
+.plan-shapes { max-height: none; }

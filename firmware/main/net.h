@@ -2,6 +2,7 @@
 #include "esp_err.h"
 #include <stdbool.h>
 #include <stdint.h>
+#include "net_ip.h"
 
 /* Start the networks enabled for this board profile (Ethernet and/or Wi-Fi).
    Returns immediately; links come up in the background and reconnect by themselves. */
@@ -22,6 +23,18 @@ bool net_up(void);
    old interface is dead, or stuck on Wi-Fi with no loss counted if Wi-Fi then
    drops, so it should be reopened over the new route. */
 unsigned net_route_changes(void);
+
+/* ------------------------------------------------------- address (UI) --
+ * Each interface gets its address from DHCP or has a fixed one (net_ip.h),
+ * kept in NVS. Safe from the LVGL task. */
+typedef enum { NET_IF_ETH, NET_IF_WIFI, NET_IF_COUNT } net_if_t;
+
+/* False when this display has no such interface, or the operating system
+   manages it (players). cfg: the setting; now: what is in use, "" where
+   nothing is (its fixed is the setting's). Either may be NULL. */
+bool net_ip_get(net_if_t i, net_ip_t *cfg, net_ip_t *now);
+/* Check it, save it and use it at once: the connection moves to the new address. */
+nip_err_t net_ip_set(net_if_t i, const net_ip_t *a);
 
 /* ------------------------------------------------ Wi-Fi settings (UI) --
  * The network name and password live in NVS (namespace "mast"); the

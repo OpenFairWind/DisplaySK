@@ -47,6 +47,7 @@ const fs = require('fs')
 const path = require('path')
 const mdl = require('./public/mdl.js')
 
+const EXAMPLES = ['x362']   // others the editor can start a layout from (GET /api/example?name=)
 const DEFAULT_MDL = fs.readFileSync(path.join(__dirname, 'examples', 'default.mdl'), 'utf8')
 const PROPS = ['text', 'color', 'bg', 'visible', 'value', 'reset']   // reset: minmax, graph, timer
 const DISPLAY_ID = /^[a-z0-9_]{1,15}$/
@@ -576,6 +577,7 @@ module.exports = function (app) {
       if (!Number.isInteger(ev.value) || !(ev.value in sel.vals)) throw new Error(`${ev.id}: no option ${JSON.stringify(ev.value)}`)
       ev = Object.assign({}, ev, { value: mdl.literal(sel.vals[ev.value]) })
     }
+    if (widget && mdl.CONTROLS.includes(widget.t)) ev = Object.assign({}, ev, { value: controlValue(widget, ev) })
     publish(`displays.${id}.event`, { display: id, page: ev.page, id: ev.id, event: ev.event, value: ev.value, time: new Date().toISOString() })
 
     const a = compiledOf(id).actions[ev.id]
@@ -586,11 +588,28 @@ module.exports = function (app) {
       else if (ev.value !== undefined) value = ev.value
       else value = true
     }
-    if (a.emit) publish(a.emit, value)
+    const to = (a.paths && a.paths[ev.event]) || a.put || a.emit   // a dimmer has a path for each event
+    if (a.emit) publish(a.paths ? to : a.emit, value)
     if (a.put) {
-      const err = await putPath(a.put, value)
-      if (err) app.error(`PUT ${a.put}=${JSON.stringify(value)} failed: ${err}`)
+      const put = a.paths ? to : a.put
+      const err = await putPath(put, value)
+      if (err) app.error(`PUT ${put}=${JSON.stringify(value)} failed: ${err}`)
     }
+  }
+
+  // What a switch, a dimmer or a stepper sent, checked: the value for Signal K
+  function controlValue (w, ev) {
+    const v = ev.value
+    const bad = () => new Error(`${ev.id}: ${ev.event} ${JSON.stringify(v)} is not valid`)
+    if (ev.event === 'switch' || (ev.event === 'change' && w.t === 'switch')) {
+      if (![0, 1, true, false].includes(v)) throw bad()
+      return w.vals ? mdl.literal(w.vals[+v]) : !!v
+    }
+    if (ev.event !== 'change') return v
+    if (typeof v !== 'number' || !Number.isFinite(v)) throw bad()
+    const lo = w.t === 'dimmer' ? 0 : mdl.toSI(w.unit || 'raw', w.min)
+    const hi = w.t === 'dimmer' ? 1 : mdl.toSI(w.unit || 'raw', w.max)
+    return Math.max(lo, Math.min(hi, v))
   }
 
   // PUT a path of this vessel; resolves to null, or to why it failed
@@ -858,7 +877,12 @@ module.exports = function (app) {
     })
 
     router.get('/api/state', (req, res) => { if (!need(res)) res.json(stateJson()) })
-    router.get('/api/example', (req, res) => res.type('text/plain').send(DEFAULT_MDL))
+    router.get('/api/example', (req, res) => {
+      const name = req.query && req.query.name
+      if (!name) return res.type('text/plain').send(DEFAULT_MDL)
+      if (!EXAMPLES.includes(name)) return res.status(404).json({ error: 'no such example' })
+      res.type('text/plain').send(fs.readFileSync(path.join(__dirname, 'examples', name + '.mdl'), 'utf8'))
+    })
 
     router.post('/api/compile', (req, res) => {
       try {

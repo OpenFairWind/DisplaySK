@@ -1,0 +1,5 @@
+version: "0.1.0"
+description: Stand-in for the Olimex BSP in QEMU
+dependencies:
+  lvgl/lvgl: "9.6.0~1"        # as in the BSP
+  espressif/usb_host_hid: "^1.2.1"

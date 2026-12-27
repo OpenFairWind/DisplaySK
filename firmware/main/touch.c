@@ -55,10 +55,11 @@ typedef struct {
     volatile bool down;
     volatile uint16_t x, y;      /* 0..65535 */
     volatile int64_t last_ms;
-    touch_debounce_t db;         /* the finger as LVGL sees it */
+    touch_queue_t tq;            /* the finger as LVGL sees it; under s_touch_mux */
 } iface_t;
 
 static iface_t s_if[MAX_IFACES];
+static portMUX_TYPE s_touch_mux = portMUX_INITIALIZER_UNLOCKED;
 static lv_display_t *s_disp;
 
 /* Mouse: movement summed in the USB task, applied to the cursor in the LVGL
@@ -116,7 +117,9 @@ static void iface_cb(hid_host_device_handle_t h, const hid_host_interface_event_
             if (v == 1 && hid_touch_read_xy(&it->field, rep, n, &x, &y)) { it->x = x; it->y = y; }
             if (v >= 0) {
                 it->down = v;
-                touch_debounce_raw(&it->db, v, it->last_ms);
+                portENTER_CRITICAL(&s_touch_mux);
+                touch_queue_feed(&it->tq, v, it->x, it->y, it->last_ms);
+                portEXIT_CRITICAL(&s_touch_mux);
             }
         }
         break;
@@ -162,7 +165,7 @@ static void open_iface(hid_host_device_handle_t h)
         return;
     }
     memset(it, 0, sizeof(*it));
-    touch_debounce_init(&it->db, CONFIG_MAST_TOUCH_RELEASE_MS);
+    touch_queue_init(&it->tq, CONFIG_MAST_TOUCH_RELEASE_MS);
 
     const hid_host_device_config_t cfg = { .callback = iface_cb, .callback_arg = it };
     if (hid_host_device_open(h, &cfg) != ESP_OK) return;
@@ -262,9 +265,15 @@ static void indev_read(lv_indev_t *indev, lv_indev_data_t *data)
     int64_t now = now_ms();
     for (int i = 0; i < MAX_IFACES; i++) {
         iface_t *it = &s_if[i];
-        if (!it->h || !it->field.has_xy || !touch_debounce_state(&it->db, now)) continue;
-        if (now - it->last_ms > RELEASE_LOST_MS) continue;
-        uint32_t nx = it->x, ny = it->y;
+        if (!it->h || !it->field.has_xy) continue;
+        uint16_t qx, qy;
+        bool more;
+        portENTER_CRITICAL(&s_touch_mux);
+        if (it->tq.raw && now - it->last_ms > RELEASE_LOST_MS) touch_queue_feed(&it->tq, false, 0, 0, now);
+        const bool down = touch_queue_read(&it->tq, now, &qx, &qy, &more);
+        portEXIT_CRITICAL(&s_touch_mux);
+        if (!down && !more) continue;
+        uint32_t nx = qx, ny = qy;
 #if CONFIG_MAST_TOUCH_SWAP_XY
         uint32_t t = nx; nx = ny; ny = t;
 #endif
@@ -279,7 +288,8 @@ static void indev_read(lv_indev_t *indev, lv_indev_data_t *data)
         int32_t h = lv_display_get_original_vertical_resolution(s_disp);
         lx = (int32_t)(nx * (uint32_t)(w - 1) / 65535);
         ly = (int32_t)(ny * (uint32_t)(h - 1) / 65535);
-        data->state = LV_INDEV_STATE_PRESSED;
+        data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        data->continue_reading = more;
         break;
     }
     data->point.x = lx;

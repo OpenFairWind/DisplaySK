@@ -60,6 +60,11 @@ certificates from public authorities without a pin (needs a public domain name a
 * Time: on that board a reconnect takes about 0.2 s, handshake included.
 * Stacks: 2 KB more for the Signal K task and 4 KB more for the splash download.
 
+`players/common/test/tls.js` checks all of this end to end, a deleted device and an expired token included: on the players,
+on phones in an emulator or a simulator, and on the firmware in QEMU ([reproducibility.md §3.8](reproducibility.md#38-the-firmware-in-qemu)).
+A server behind a reverse proxy that adds TLS works too; the certificate remembered is then the proxy's
+(`signalk-plugin/test-e2e/tls-proxy.js` is a small one for tests).
+
 Tested on one board, the Olimex + C6 over Wi-Fi. Details: CLAUDE.md section 2.
 
 ## Limits

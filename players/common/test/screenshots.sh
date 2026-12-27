@@ -7,8 +7,10 @@
 #       by test/fake-nmcli: network list, a wrong password, joined
 #   screenshots.sh instruments <player binary> <host:port> <out dir>
 #       the drawn widgets (instruments.sh; needs signalk-plugin/test-e2e/boat.js inst)
+#   screenshots.sh x362 <player binary> <host:port> <out dir>
+#       the switch panel and the boat's drawings (x362.sh; needs demo/run.sh)
 # The server must run the displaysk-editor plugin (signalk-plugin/test-e2e/reset.sh
-# starts one). Needs Python with Pillow to write PNG. docs/reproducibility.md §3.8.
+# starts one). Needs Python with Pillow to write PNG. docs/reproducibility.md §3.9.
 set -eu
 MODE=$1; BIN=$2; SERVER=$3; OUT=$4
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -89,7 +91,12 @@ instruments)
   cp "$WORK/i/wind.ppm" "$WORK/player-instruments.ppm"
   cp "$WORK/i/power_eco.ppm" "$WORK/player-instruments-power.ppm"
   cp "$WORK/i/pilot_refused.ppm" "$WORK/player-autopilot.ppm" ;;
-*) echo "mode: desktop, nm or instruments"; exit 2 ;;
+x362)
+  sh "$HERE/x362.sh" "$BIN" "$WORK/x" "$SERVER"
+  cp "$WORK/x/overview.ppm" "$WORK/player-x362.ppm"
+  cp "$WORK/x/lights.ppm" "$WORK/player-x362-lights.ppm"
+  cp "$WORK/x/power2.ppm" "$WORK/player-x362-power.ppm" ;;
+*) echo "mode: desktop, nm, instruments or x362"; exit 2 ;;
 esac
 python3 - "$WORK" "$OUT" <<'EOF'
 import glob, os, sys

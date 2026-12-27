@@ -3,7 +3,8 @@
  * console): draws straight into a dumb buffer scanned out on an HDMI output.
  *
  *  - the panel is the output's mode closest to --size (1280x720 by default, as
- *    the board drives its HDMI panel); the layout is centred when they differ
+ *    the board drives its HDMI panel); when they differ the display hardware scales
+ *    the panel to fit (a plane), or it is centred where that cannot be done
  *  - dual = mirror: the same picture on two outputs, each with its own buffer
  *  - dual = independent: the supervisor leases each output to its own player
  *    (drm_lease_outputs below) and hands the lease fd down (--drm-fd)
@@ -34,6 +35,7 @@ typedef struct {
     uint32_t pitch;
     size_t size;
     char name[32];
+    int vx, vy, vw, vh;          /* where the scaled panel is on the screen; vw = 0: not scaled */
 } output_t;
 
 static int s_fd = -1;
@@ -162,6 +164,54 @@ static int list_outputs(int fd, drmModeRes *r, const char *want1, const char *wa
     return n;
 }
 
+static bool make_buffer(int fd, output_t *o, int w, int h)
+{
+    struct drm_mode_create_dumb cd = { .width = (uint32_t)w, .height = (uint32_t)h, .bpp = 32 };
+    if (drmIoctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &cd) < 0) { ESP_LOGE(TAG, "dumb buffer: %s", strerror(errno)); return false; }
+    uint32_t handles[4] = { cd.handle }, pitches[4] = { cd.pitch }, offsets[4] = { 0 }, fb;
+    if (drmModeAddFB2(fd, cd.width, cd.height, DRM_FORMAT_XRGB8888, handles, pitches, offsets, &fb, 0) < 0) {
+        ESP_LOGE(TAG, "framebuffer: %s", strerror(errno));
+        return false;
+    }
+    struct drm_mode_map_dumb md = { .handle = cd.handle };
+    if (drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &md) < 0) return false;
+    void *map = mmap(NULL, cd.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)md.offset);
+    if (map == MAP_FAILED) return false;
+    memset(map, 0, cd.size);
+    o->handle = cd.handle;
+    o->pitch = cd.pitch;
+    o->size = cd.size;
+    o->fb = fb;
+    o->map = map;
+    return true;
+}
+
+static uint32_t primary_plane(int fd, uint32_t crtc, drmModeRes *r);
+
+/* The panel in a buffer of its own, scaled by the display hardware to fit the screen.
+   false: the picture stays as it was (this hardware cannot scale it). */
+static bool scale_output(int fd, drmModeRes *r, output_t *o, int pw, int ph)
+{
+    const int sw = o->mode.hdisplay, sh = o->mode.vdisplay;
+    const bool wide = (int64_t)pw * sh >= (int64_t)ph * sw;
+    const int w = wide ? sw : pw * sh / ph, h = wide ? ph * sw / pw : sh;
+    const uint32_t plane = primary_plane(fd, o->crtc, r);
+    output_t p = *o;
+    if (!plane || !make_buffer(fd, &p, pw, ph)) return false;
+    p.vx = (sw - w) / 2; p.vy = (sh - h) / 2; p.vw = w; p.vh = h;
+    if (drmModeSetPlane(fd, plane, o->crtc, p.fb, 0, p.vx, p.vy, (uint32_t)w, (uint32_t)h, 0, 0, (uint32_t)pw << 16, (uint32_t)ph << 16) < 0) {
+        ESP_LOGW(TAG, "%s: cannot scale %dx%d (%s): centred", o->name, pw, ph, strerror(errno));
+        munmap(p.map, p.size);
+        drmModeRmFB(fd, p.fb);
+        struct drm_mode_destroy_dumb dd = { .handle = p.handle };
+        drmIoctl(fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dd);
+        return false;
+    }
+    *o = p;
+    ESP_LOGI(TAG, "%s: %dx%d scaled to %dx%d", o->name, pw, ph, w, h);
+    return true;
+}
+
 static bool setup_output(int fd, drmModeRes *r, uint32_t conn_id, int idx)
 {
     output_t *o = &s_out[idx];
@@ -175,21 +225,7 @@ static bool setup_output(int fd, drmModeRes *r, uint32_t conn_id, int idx)
     drmModeFreeConnector(c);
     if (!o->crtc) { ESP_LOGE(TAG, "%s: no free CRTC", o->name); return false; }
 
-    struct drm_mode_create_dumb cd = { .width = o->mode.hdisplay, .height = o->mode.vdisplay, .bpp = 32 };
-    if (drmIoctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &cd) < 0) { ESP_LOGE(TAG, "dumb buffer: %s", strerror(errno)); return false; }
-    o->handle = cd.handle;
-    o->pitch = cd.pitch;
-    o->size = cd.size;
-    uint32_t handles[4] = { cd.handle }, pitches[4] = { cd.pitch }, offsets[4] = { 0 };
-    if (drmModeAddFB2(fd, cd.width, cd.height, DRM_FORMAT_XRGB8888, handles, pitches, offsets, &o->fb, 0) < 0) {
-        ESP_LOGE(TAG, "framebuffer: %s", strerror(errno));
-        return false;
-    }
-    struct drm_mode_map_dumb md = { .handle = cd.handle };
-    if (drmIoctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &md) < 0) return false;
-    o->map = mmap(NULL, o->size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)md.offset);
-    if (o->map == MAP_FAILED) { o->map = NULL; return false; }
-    memset(o->map, 0, o->size);
+    if (!make_buffer(fd, o, o->mode.hdisplay, o->mode.vdisplay)) return false;
     if (drmModeSetCrtc(fd, o->crtc, o->fb, 0, 0, &o->conn, 1, &o->mode) < 0) {
         ESP_LOGE(TAG, "%s: mode set failed: %s (another program owns the screen? a desktop running?)", o->name, strerror(errno));
         return false;
@@ -229,16 +265,22 @@ lv_display_t *backend_drm_create(void)
         }
         s_nout++;
     }
-    drmModeFreeResources(r);
 
     /* the panel: the wanted size, or the first output's mode */
     int pw = g_cfg.width ? g_cfg.width : s_out[0].mode.hdisplay;
     int ph = g_cfg.height ? g_cfg.height : s_out[0].mode.vdisplay;
     for (int i = 0; i < s_nout; i++) {
         output_t *o = &s_out[i];
+        if ((pw != o->mode.hdisplay || ph != o->mode.vdisplay) && scale_output(s_fd, r, o, pw, ph)) {
+            s_tgt[i] = (fb_target_t){ o->map, (int)o->pitch, pw, ph, 0, 0 };
+            continue;
+        }
         s_tgt[i] = (fb_target_t){ o->map, (int)o->pitch, o->mode.hdisplay, o->mode.vdisplay,
                                   (o->mode.hdisplay - pw) / 2, (o->mode.vdisplay - ph) / 2 };
     }
+    drmModeFreeResources(r);
+    if (s_out[0].vw) input_evdev_view(s_out[0].mode.hdisplay, s_out[0].mode.vdisplay, s_out[0].vx, s_out[0].vy, s_out[0].vw, s_out[0].vh);
+    else input_evdev_view(s_tgt[0].w, s_tgt[0].h, s_tgt[0].ox, s_tgt[0].oy, pw, ph);
     fb_target_t snap = { s_tgt[0].px + (size_t)(s_tgt[0].oy > 0 ? s_tgt[0].oy : 0) * s_tgt[0].stride + (size_t)(s_tgt[0].ox > 0 ? s_tgt[0].ox : 0) * 4,
                          s_tgt[0].stride, pw < s_tgt[0].w ? pw : s_tgt[0].w, ph < s_tgt[0].h ? ph : s_tgt[0].h, 0, 0 };
     snapshot_set_target(&snap);

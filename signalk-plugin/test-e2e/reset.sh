@@ -6,6 +6,7 @@
 #       ... SECURITY=1 python3 e2e_security.py     who may do what (SECURITY=1 only, after a fresh reset)
 # SECURITY=1: security on, with test users and device tokens (secure.js). TLS=1: https and wss on
 # SK_PORT, the redirect on SK_PORT + 1. Both: a CONF of their own, and the same values for the e2e scripts.
+# READONLY=1 (with SECURITY=1): "Allow Readonly Access", nobody needs a login to read.
 # Pass the same SK_PORT and CONF to the e2e scripts. It stops only the server and the fake displays
 # that use this CONF, then starts fresh ones.
 SK=${SK:-signalk-server}
@@ -13,7 +14,8 @@ CONF=${CONF:-/tmp/skconf}
 SK_PORT=${SK_PORT:-3000}
 SECURITY=${SECURITY:-0}
 TLS=${TLS:-0}
-export SK_PORT CONF SECURITY TLS
+READONLY=${READONLY:-0}
+export SK_PORT CONF SECURITY TLS READONLY
 HERE=$(cd "$(dirname "$0")" && pwd)
 pkill -f "node fake_display.js [a-z]* $CONF\$"; pkill -f "signalk-server -c $CONF"; sleep 1
 mkdir -p "$CONF/plugin-config-data"

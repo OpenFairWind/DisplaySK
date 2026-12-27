@@ -16,11 +16,12 @@ flowchart LR
   PAGE["A page"] -- "tap the title or the warning,<br/>F2, or a 3 s hold" --> HOME["Settings<br/>status, networks"]
   HOME -- "a network" --> JOIN["Join<br/>password"]
   HOME -- "Other network" --> OTHER["Name + password"]
+  HOME -- "Address" --> ADDR["Network address<br/>DHCP or Static, for Ethernet and Wi-Fi"]
   HOME -- "Server" --> SRV["Signal K server<br/>address, or Automatic"]
   HOME -- "Display id" --> ID["Display id<br/>new id, or Firmware's"]
   HOME -- "Landscape / Portrait" --> HOME
   HOME -- "Trust new certificate<br/>Request Signal K access again" --> SK[("Signal K")]
-  JOIN & OTHER & SRV & ID -- "Save / Connect / Back" --> HOME
+  JOIN & OTHER & ADDR & SRV & ID -- "Save / Connect / Back" --> HOME
   HOME -- "Close, or 2 minutes" --> PAGE
 ```
 
@@ -35,6 +36,27 @@ flowchart LR
 * **Scan** lists the networks again. Open networks join at once; **Other network** is for a hidden one.
 * The network is kept on the display. **Forget** removes it and goes back to the one in the firmware, if any.
 * On Windows, macOS, Android, iOS and iPadOS the system manages the network: Settings shows the address and no list.
+
+## Network address: DHCP or static
+
+| DHCP | Static |
+|---|---|
+| <img src="settings/settings_dhcp.png" width="230" alt="DHCP: the address, mask, gateway and DNS the router gave"> | <img src="settings/settings_static.png" width="230" alt="Static: address, mask, gateway and DNS typed, with a wrong gateway refused"> |
+
+**Address**, beside the network's status, sets how the display gets its address. Ethernet and Wi-Fi each have their own setting.
+
+* **DHCP** (the default): the router gives the address. The view shows what it gave.
+* **Static**: type the **IP address**, the **network mask**, the **gateway** and the **DNS** server. The fields start with
+  what the router gave. The mask is `255.255.255.0` if left empty. The gateway may be empty when everything is on the
+  boat's own network, and so may the DNS server when the Signal K server is typed as an address.
+* The check mark (or Enter) goes to the next field, and saves on the last one, as **Save** does.
+* A wrong value is refused with the reason: a gateway outside the network, an address that belongs to the network itself, or one the
+  display's other interface already has. The display cannot tell whether another device uses the address: choose one outside
+  the router's DHCP range.
+* The new address is used at once: the display reconnects to Signal K. It is kept after a restart, and shown with
+  `static` beside it.
+* With a wrong but valid address the display loses the server, not its Settings screen: open it again and go back to **DHCP**.
+* Players have no **Address** button: the computer's or phone's own settings do this.
 
 ## Signal K server and display id
 
@@ -62,9 +84,10 @@ flowchart LR
 
 <p>
 <img src="settings/settings_land.png" width="400" alt="Settings in landscape">
-<img src="settings/settings_land_id.png" width="400" alt="Display id in landscape">
+<img src="settings/settings_land_static.png" width="400" alt="A static address in landscape">
 </p>
 <p>
+<img src="settings/settings_land_id.png" width="400" alt="Display id in landscape">
 <img src="settings/settings_land_other.png" width="400" alt="Other network in landscape">
 <img src="settings/settings_turned.png" width="400" alt="Settings turned to landscape on a portrait display">
 </p>

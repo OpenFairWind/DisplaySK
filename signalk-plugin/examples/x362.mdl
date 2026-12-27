@@ -1,0 +1,119 @@
+# A demo boat: an X-Yachts X-362 Sport on four landscape pages, Overview, Lights, Power
+# and Hydraulics, with a side and a top plan. Live values: demo/run.sh (see demo/README.md).
+#
+# The plans are simplified drawings of our own (public/plans.js), 1 unit = 1 cm.
+# From published listings: hull 10.70 m, waterline 9.27 m, beam 3.48 m; tanks 79 l of fuel
+# and 136 l of water. The listings give drafts from 1.94 to 2.25 m: 2.05 m is used here.
+# Estimated: freeboard, mast and sails (chosen to add up to the 62 m2 of sail published),
+# the cabins' shapes, the holding tank, the batteries and every electrical and hydraulic value.
+
+display orientation=landscape swipe=horizontal indicator=off stale=10
+
+plan side "X-Yachts X-362 Sport, side" view=side w=1190 h=1900
+  shape poly points="723,1696 595,1696 568,1835 665,1835" fill=dim
+  shape poly points="509,1846~ 552,1831~ 659,1829~ 723,1844~ 659,1860~ 552,1860~" fill=dim
+  shape poly points="242,1667 167,1661 172,1811 215,1811" fill=dim
+  shape poly points="60,1556 595,1564~ 1130,1542 1069,1655 830,1694~ 542,1701~ 274,1680~ 117,1647 82,1608" fill=line stroke=fg width=6
+  shape line points="117,1655 1073,1655" stroke=accent width=5
+  shape poly points="392,1558 418,1516 649,1510~ 830,1536~ 873,1552" fill=panel stroke=fg width=5
+  shape poly points="445,1540 445,1522 520,1522 520,1540" fill=line state=electrical.switches.galley.state oncolor=#ffe9a8
+  shape poly points="552,1540 552,1522 627,1522 627,1540" fill=line state=electrical.switches.saloon.state oncolor=#ffe9a8
+  shape poly points="659,1540 659,1522 734,1522 734,1540" fill=line state=electrical.switches.saloon.state oncolor=#ffe9a8
+  shape poly points="705,850 1109,1546 766,1546" state=electrical.switches.deck.state oncolor=#5a5330
+  shape poly points="697,1420 222,1432 317,746~ 697,60" fill=line stroke=dim width=4
+  shape poly points="1112,1536 711,1490 735,821~ 713,92" fill=line stroke=dim width=4
+  shape line points="73,1556 705,48" stroke=dim width=3
+  shape line points="705,1530 705,46" stroke=fg width=14
+  shape line points="705,1426 210,1438" stroke=fg width=10
+  shape circle at=705,30 r=20 fill=line state=electrical.switches.anchor.state oncolor=#ffffff
+  shape circle at=719,790 r=16 fill=dim state=electrical.switches.steaming.state oncolor=#ffffff
+  shape circle at=1116,1514 r=18 fill=line state=electrical.switches.navigation.state oncolor=#30d158
+  shape circle at=70,1526 r=18 fill=line state=electrical.switches.navigation.state oncolor=#ffffff
+  shape poly points="110,1669 20,1715 172,1765" state=electrical.switches.underwater.state oncolor=#2f7fd0
+
+plan top "X-Yachts X-362 Sport, top" view=top w=1150 h=428
+  shape poly points="1110,214 950,127~ 736,57~ 489,40~ 254,54~ 40,96 40,332 254,374~ 489,388~ 736,371~ 950,301~" fill=bg stroke=fg width=7
+  shape poly points="147,89 254,68~ 404,57 404,179 147,179" fill=panel stroke=dim width=3 state=electrical.switches.aftPort.state oncolor=#ffe9a8
+  shape poly points="147,339 254,360~ 404,371 404,249 147,249" fill=panel stroke=dim width=3 state=electrical.switches.aftStarboard.state oncolor=#ffe9a8
+  shape poly points="415,57 532,54 532,162 415,162" fill=panel stroke=dim width=3 state=electrical.switches.head.state oncolor=#ffe9a8
+  shape poly points="415,371 554,374 554,266 415,266" fill=panel stroke=dim width=3 state=electrical.switches.galley.state oncolor=#ffe9a8
+  shape poly points="543,54 682,63~ 789,85 789,343 682,365~ 564,374 564,263 415,263 415,165 543,165" fill=panel stroke=dim width=3 state=electrical.switches.saloon.state oncolor=#ffe9a8
+  shape poly points="800,89 939,137~ 1035,188 1035,240 939,291~ 800,339" fill=panel stroke=dim width=3 state=electrical.switches.forecabin.state oncolor=#ffe9a8
+  shape poly points="596,186 746,186 746,242 596,242" stroke=dim width=3
+  shape line points="575,127 778,136" stroke=dim width=3
+  shape line points="575,301 778,292" stroke=dim width=3
+  shape line points="853,127 853,301" stroke=dim width=3
+  shape line points="853,214 1024,214" stroke=dim width=3
+  shape circle at=473,99 r=18,24 stroke=dim width=3
+  shape rect at=441,318 size=34,34 stroke=dim width=3
+  shape rect at=495,318 size=34,34 stroke=dim width=3
+  shape poly points="147,186 404,186 404,242 147,242" fill=line state=electrical.switches.cockpit.state oncolor=#c9b06a
+  shape circle at=1083,184 r=14 fill=line state=electrical.switches.navigation.state oncolor=#ff3b30
+  shape circle at=1083,244 r=14 fill=line state=electrical.switches.navigation.state oncolor=#30d158
+  shape circle at=56,214 r=14 fill=line state=electrical.switches.navigation.state oncolor=#ffffff
+
+page overview "Overview"
+  layout free
+  tabs    tabs1   x=0 y=0 w=1280 h=66
+  battery house   x=10 y=76 w=300 h=214 label=HOUSE path=electrical.batteries.house since=on bg=panel radius=16
+  tank    fuel    x=10 y=300 w=300 h=134 label=FUEL path=tanks.fuel.0 since=on zones="..15:alarm,15..25:warn" bg=panel radius=16
+  tank    water   x=10 y=444 w=300 h=134 label=WATER path=tanks.freshWater.0 since=on zones="..15:alarm,15..25:warn" bg=panel radius=16
+  tank    holding x=10 y=588 w=300 h=122 label=HOLDING path=tanks.blackWater.0 zones="75..90:warn,90..:alarm" bg=panel radius=16
+  boat    side1   plan=side x=320 y=76 w=390 h=634
+  boat    top1    plan=top x=720 y=76 w=550 h=230
+  value   bsp     x=720 y=316 w=178 h=134 label=BSP path=navigation.speedThroughWater unit=kn dec=1 bg=panel radius=16
+  value   depth   x=906 y=316 w=178 h=134 label=DEPTH path=environment.depth.belowTransducer unit=m dec=1 zones="..3:alarm,3..5:warn" bg=panel radius=16
+  value   aws     x=1092 y=316 w=178 h=134 label=AWS path=environment.wind.speedApparent unit=kn dec=1 bg=panel radius=16
+  switch  ov_nav  x=720 y=460 w=178 h=120 label="Nav lights" path=electrical.switches.navigation.state bg=panel radius=16
+  switch  ov_anch x=906 y=460 w=178 h=120 label=Anchor path=electrical.switches.anchor.state bg=panel radius=16
+  switch  ov_pump x=1092 y=460 w=178 h=120 label="Fresh water" path=electrical.switches.waterPump.state bg=panel radius=16
+  alert   bilge   x=720 y=590 w=178 h=120 label=BILGE path=notifications.environment.inside.bilge
+  clock   utc     x=906 y=590 w=364 h=120 label=UTC path=navigation.datetime format=hm bg=panel radius=16
+
+page lights "Lights"
+  layout free
+  tabs    tabs2   x=0 y=0 w=1280 h=66
+  boat    top2    plan=top x=10 y=76 w=800 h=310
+  dimmer  d_sal   x=820 y=76 w=106 h=504 label=Saloon path=electrical.switches.saloon vertical=on bg=panel radius=16
+  dimmer  d_fore  x=934 y=76 w=106 h=504 label=Fore path=electrical.switches.forecabin vertical=on bg=panel radius=16
+  dimmer  d_gal   x=1048 y=76 w=106 h=504 label=Galley path=electrical.switches.galley vertical=on bg=panel radius=16
+  dimmer  d_cock  x=1162 y=76 w=108 h=504 label=Cockpit path=electrical.switches.cockpit vertical=on bg=panel radius=16
+  switch  l_aftp  x=10 y=396 w=193 h=152 label="Aft port" path=electrical.switches.aftPort.state bg=panel radius=16
+  switch  l_afts  x=212 y=396 w=193 h=152 label="Aft starb." path=electrical.switches.aftStarboard.state bg=panel radius=16
+  switch  l_head  x=414 y=396 w=193 h=152 label=Head path=electrical.switches.head.state bg=panel radius=16
+  switch  l_tint  x=616 y=396 w=194 h=152 label=Color path=electrical.switches.saloon.color options="White:white,Red:red" swatch=on offcolor=#ffffff oncolor=#ff3b30 bg=panel radius=16
+  switch  l_nav   x=10 y=558 w=193 h=152 label=Navigation path=electrical.switches.navigation.state bg=panel radius=16
+  switch  l_steam x=212 y=558 w=193 h=152 label=Steaming path=electrical.switches.steaming.state bg=panel radius=16
+  switch  l_anch  x=414 y=558 w=193 h=152 label=Anchor path=electrical.switches.anchor.state bg=panel radius=16
+  switch  l_deck  x=616 y=558 w=194 h=152 label=Deck path=electrical.switches.deck.state bg=panel radius=16
+  switch  l_under x=820 y=590 w=220 h=120 label=Underwater path=electrical.switches.underwater.state bg=panel radius=16
+  button  l_off   "All off" x=1048 y=590 w=222 h=120 font=28 put=electrical.switches.cabinLights.state value=false
+
+page power "Power"
+  layout free
+  tabs    tabs3   x=0 y=0 w=1280 h=66
+  card    shore   x=10 y=90 w=300 h=230 label=SHORE rows="electrical.ac.shore.phase.single.lineNeutralVoltage:V:0,electrical.ac.shore.phase.single.current:A:1,electrical.ac.shore.phase.single.frequency:Hz:0" bg=panel radius=16
+  flow    f_shore x=314 y=180 w=152 h=50 path=electrical.ac.shore.phase.single.current
+  select  inv     x=470 y=90 w=340 h=300 label=INVERTER path=electrical.inverters.main.mode put=electrical.inverters.main.mode options="On:on,Off:off,Charge only:charge" bg=panel radius=16
+  flow    f_ac    x=814 y=180 w=152 h=50 path=electrical.ac.loads.phase.single.realPower idle=5
+  card    acload  x=970 y=90 w=300 h=230 label="AC LOADS" rows="electrical.ac.loads.phase.single.realPower:W:0,electrical.ac.loads.phase.single.current:A:1" bg=panel radius=16
+  flow    f_batt  x=615 y=394 w=50 h=72 path=electrical.batteries.house.current dir=down
+  battery house2  x=470 y=470 w=340 h=240 label="HOUSE BATT" path=electrical.batteries.house since=on bg=panel radius=16
+  stepper limit   x=10 y=340 w=300 h=170 label="SHORE LIMIT" path=electrical.ac.shore.currentLimit unit=A dec=0 step=1 min=4 max=16 bg=panel radius=16
+  battery start   x=10 y=530 w=300 h=180 label=START path=electrical.batteries.start bg=panel radius=16
+  flow    f_dc    x=814 y=565 w=152 h=50 path=electrical.dc.loads.power idle=2
+  card    dcload  x=970 y=470 w=300 h=240 label="DC LOADS" rows="electrical.dc.loads.power:W:0,electrical.dc.loads.current:A:1" bg=panel radius=16
+  value   solar   x=970 y=334 w=300 h=122 label=ALTERNATOR path=electrical.alternators.main.current unit=A dec=1 bg=panel radius=16
+
+page hydraulics "Hydraulics"
+  layout free
+  tabs    tabs4   x=0 y=0 w=1280 h=66
+  boat    side4   plan=side x=10 y=76 w=390 h=634
+  stepper back    x=410 y=76 w=420 h=200 label=BACKSTAY path=rigging.backstay.targetPressure unit=raw dec=0 step=5 min=0 max=200 bg=panel radius=16
+  stepper vang    x=840 y=76 w=430 h=200 label=VANG path=rigging.vang.targetPressure unit=raw dec=0 step=5 min=0 max=200 bg=panel radius=16
+  bar     backp   x=410 y=286 w=420 h=130 label="BACKSTAY bar" path=rigging.backstay.pressure unit=raw dec=0 min=0 max=200 zones="160..180:warn,180..:alarm" bg=panel radius=16
+  bar     vangp   x=840 y=286 w=430 h=130 label="VANG bar" path=rigging.vang.pressure unit=raw dec=0 min=0 max=200 zones="160..180:warn,180..:alarm" bg=panel radius=16
+  switch  pump    x=410 y=426 w=420 h=134 label="Hydraulic pump" path=electrical.switches.hydraulicPump.state bg=panel radius=16
+  card    oil     x=840 y=426 w=430 h=134 label=PUMP rows="electrical.switches.hydraulicPump.state,propulsion.hydraulics.temperature:C:0" bg=panel radius=16
+  button  ease    "Ease all" x=410 y=570 w=420 h=140 font=40 put=rigging.release.state value.press=true value.release=false
+  slider  tilt    x=840 y=570 w=430 h=140 label="VANG SPEED" path=rigging.vang.speed put=rigging.vang.speed unit=% dec=0 min=0 max=100 bg=panel radius=16

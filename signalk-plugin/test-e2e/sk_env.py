@@ -5,6 +5,7 @@ import json, os, ssl, urllib.request
 PORT = os.environ.get('SK_PORT', '3000')
 TLS = os.environ.get('TLS') == '1'
 SECURITY = os.environ.get('SECURITY') == '1'
+READONLY = os.environ.get('READONLY') == '1'      # reading needs no login
 CONF = os.environ.get('CONF', '/tmp/skconf')
 BASE = ('https' if TLS else 'http') + '://localhost:' + PORT
 AUTH = json.load(open(CONF + '/e2e-auth.json')) if SECURITY else None

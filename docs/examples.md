@@ -336,8 +336,8 @@ On start, the supervisor leases one HDMI output to each of two player processes
 plugin sees two new displays, with the board name the player was built for:
 
 ```json
-{ "id": "cockpit", "fw": "0.5.1", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
-{ "id": "helm",    "fw": "0.5.1", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
+{ "id": "cockpit", "fw": "0.6.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
+{ "id": "helm",    "fw": "0.6.0", "w": 1280, "h": 720, "touch": true, "board": "raspberry-pi", "net": "ethernet", "rename": true }
 ```
 
 From here they behave like two boards: give each a layout in the editor, put them in a
@@ -389,3 +389,43 @@ the tanks, Cabin) and AUTOPILOT is cut: shorten such labels when you adapt the l
 The paths name this boat's own devices (`house`, `orionStarter`, `bimini`, `saloon`…).
 Change them to yours, or generate your own layout from your server.
 Individual full-resolution pages are in [`pages/boat/`](pages/boat/).
+
+## 9. A switch panel with the boat's drawings
+
+Source: [`signalk-plugin/examples/x362.mdl`](../signalk-plugin/examples/x362.mdl)
+(firmware or player 0.6.0). It runs on the [demo](../demo/README.md), a pretend X-Yachts
+X-362 Sport: `demo/run.sh`.
+
+```text
+page power "Power"
+  layout free
+  tabs    tabs3   x=0 y=0 w=1280 h=66
+  card    shore   x=10 y=90 w=300 h=230 label=SHORE rows="electrical.ac.shore.phase.single.lineNeutralVoltage:V:0,electrical.ac.shore.phase.single.current:A:1,electrical.ac.shore.phase.single.frequency:Hz:0" bg=panel radius=16
+  flow    f_shore x=314 y=180 w=152 h=50 path=electrical.ac.shore.phase.single.current
+  stepper limit   x=10 y=340 w=300 h=170 label="SHORE LIMIT" path=electrical.ac.shore.currentLimit unit=A dec=0 step=1 min=4 max=16 bg=panel radius=16
+  …
+```
+
+![The demo boat, day palette](display-x362.png)
+
+*Figure 18. Overview, Lights, Power and Hydraulics, with demo values. Pages in
+[`pages/x362/`](pages/x362/).*
+
+![The demo boat, night palette](display-x362-night.png)
+
+*Figure 19. At night. Lit cabins are red too: a drawing's own colors keep only their brightness.*
+
+![The Power page in the editor](screenshots/editor-x362-power.png)
+
+*Figure 20. Power in the editor. The arrows run where the power goes: here from the shore to the
+inverter, and on to the loads and the battery.*
+
+![Drawing the boat](screenshots/editor-boat-plan.png)
+
+*Figure 21. The side view in the editor of the drawings, its hull selected. White points are
+corners, green ones curves ([how to use it](../README.md#boat-drawings)).*
+
+<img src="players/player-x362-lights.png" width="640" alt="The Lights page on a player">
+
+*Figure 22. Lights on a player, after its taps: the demo boat switched on the navigation and deck
+lights, turned the saloon's light red and dimmed the forecabin's.*

@@ -5,7 +5,7 @@
  * displays) and saves it through the plugin's REST API, which validates it,
  * stores it and restarts the plugin so every display gets the new layout.
  */
-/* global MDL */
+/* global MDL, Instruments, Plans, PlanEditor */
 (function () {
   'use strict'
 
@@ -145,6 +145,10 @@
 
   // line numbers only make sense for text; the editor reports errors by page/widget
   function stripLines (d) {
+    for (const p of d.plans || []) {
+      delete p.line
+      for (const s of p.shapes) delete s.line
+    }
     for (const p of d.pages) {
       delete p.line
       delete p.layoutLine
@@ -329,9 +333,11 @@
     if (newLayoutForm) {
       const name = h('input', { id: 'new-layout-name', placeholder: 'Layout name', style: { flex: 1, minWidth: 0 } })
       const orient = h('select', {}, h('option', { value: 'portrait' }, '▯ portrait'), h('option', { value: 'landscape' }, '▭ landscape'))
-      const go = () => createLayout(name.value, orient.value)
+      const start = h('select', { id: 'new-layout-from', title: 'Start from' }, h('option', { value: '' }, 'four values'), h('option', { value: 'x362' }, 'X-362 Sport demo'))
+      start.onchange = () => { orient.disabled = !!start.value; if (start.value) { orient.value = 'landscape'; if (!name.value) name.value = 'X-362 Sport' } }
+      const go = () => createLayout(name.value, orient.value, start.value)
       name.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') { newLayoutForm = false; renderSidebar() } }
-      els.push(h('div', { class: 'row', style: { margin: '4px 0 8px' } }, name, orient, h('button', { class: 'small primary', onclick: go }, 'Create')))
+      els.push(h('div', { class: 'row', style: { margin: '4px 0 8px', flexWrap: 'wrap' } }, name, orient, start, h('button', { class: 'small primary', onclick: go }, 'Create')))
     }
     els.push(h('ul', { class: 'list' }, S.cfg.layouts.map(l => {
       const used = usedBy(l.id)
@@ -383,6 +389,15 @@
       if (!p.widgets.length) els.push(h('p', { class: 'muted' }, 'Add widgets from the bar above the preview.'))
     }
 
+    // drawings of the boat
+    els.push(h('div', { class: 'row' }, h('h3', {}, 'Boat drawings'), h('span', { class: 'spacer' }),
+      h('button', { class: 'small', id: 'plan-new-side', title: 'Draw the boat from the side', onclick: () => editPlan(null, 'side') }, '+ Side'),
+      h('button', { class: 'small', id: 'plan-new-top', title: 'Draw the boat from above', onclick: () => editPlan(null, 'top') }, '+ Top')))
+    if ((d.plans || []).length) {
+      els.push(h('ul', { class: 'list', id: 'plan-list' }, d.plans.map(x => h('li', { title: 'Edit this drawing', onclick: () => editPlan(x.id) },
+        h('span', { class: 'tag' }, x.attrs.view || 'other'), h('span', { class: 'name' }, x.title || x.id), h('span', { class: 'muted' }, '✎')))))
+    }
+
     els.push(h('h3', {}, 'Settings'))
     els.push(h('ul', { class: 'list' },
       h('li', { class: S.sel && S.sel.kind === 'display' ? 'sel' : '', onclick: () => { S.sel = { kind: 'display' }; changed(true) } }, h('span', { class: 'name' }, '⚙ Screen, swipe & colors')),
@@ -391,6 +406,27 @@
   }
 
   /* ------------------------------------------------------- operations -- */
+
+  // the drawings of the boat: PlanEditor works on a copy, Done is one step of undo here
+  function editPlan (id, view, then) {
+    const l = layout()
+    PlanEditor.open({
+      box: $('plan-editor'),
+      doc: l.doc,
+      id,
+      view,
+      h,
+      toast,
+      env: () => drawEnv({ t: 'boat' }),
+      done: (plans, renamed, shown) => {
+        pushUndo()
+        l.doc.plans = plans
+        for (const p of l.doc.pages) for (const w of p.widgets) if (w.type === 'boat' && renamed[w.attrs.plan]) w.attrs.plan = renamed[w.attrs.plan]
+        if (then) then(shown)
+        changed(true)
+      }
+    })
+  }
 
   function freshDoc (orientation) {
     const v = (id, label, path, unit, dec) => ({ type: 'value', id, attrs: { label, path, unit, dec }, flags: [] })
@@ -424,12 +460,21 @@
     if (inp) inp.focus()
   }
 
-  function createLayout (name, orientation) {
+  async function createLayout (name, orientation, from) {
     name = String(name || '').trim()
     if (!name) return toast('Give the layout a name')
+    let d = freshDoc(orientation)
+    if (from) {
+      try {
+        const r = await fetch(`${API}/example?name=${encodeURIComponent(from)}`, { credentials: 'same-origin' })
+        if (!r.ok) throw new Error(r.statusText)
+        d = MDL.parse(await r.text())
+        stripLines(d)
+      } catch (e) { return toast('Cannot load the example: ' + e.message, 5000) }
+    }
     newLayoutForm = false
     pushUndo()
-    const l = { id: layoutId(name), name, doc: freshDoc(orientation) }
+    const l = { id: layoutId(name), name, doc: d }
     S.cfg.layouts.push(l)
     S.layoutId = l.id
     S.pageIdx = 0
@@ -801,11 +846,19 @@
     timer: { label: 'START', minutes: '5' },
     battery: { label: 'BATTERY', path: 'electrical.batteries.house' },
     alert: { label: 'ANCHOR', path: 'notifications.navigation.anchor' },
-    autopilot: { label: 'AUTOPILOT', options: 'Auto:auto,Wind:wind' }
+    autopilot: { label: 'AUTOPILOT', options: 'Auto:auto,Wind:wind' },
+    tabs: {},
+    switch: { label: 'Light', path: 'electrical.switches.light.state' },
+    dimmer: { label: 'Saloon', path: 'electrical.switches.saloon' },
+    stepper: { label: 'LIMIT', path: 'electrical.ac.shore.currentLimit', unit: 'A', dec: '0', step: '1', min: '4', max: '16' },
+    card: { label: 'SHORE', rows: 'electrical.ac.shore.phase.single.lineNeutralVoltage:V:0,electrical.ac.shore.phase.single.current:A:1' },
+    flow: { path: 'electrical.batteries.house.current', dir: 'right' },
+    tank: { label: 'FUEL', path: 'tanks.fuel.0', zones: '..15:alarm,15..25:warn' },
+    boat: {}
   }
   // instruments that are as wide as high; the others that need room
   const ROUND = ['dial', 'compass', 'wind', 'horizon']
-  const LARGE = { graph: [480, 300], heel: [480, 360], timer: [400, 300], battery: [400, 260], position: [480, 220], select: [480, 160], autopilot: [560, 500] }
+  const LARGE = { graph: [480, 300], heel: [480, 360], timer: [400, 300], battery: [400, 260], position: [480, 220], select: [480, 160], autopilot: [560, 500], tabs: [640, 66], switch: [220, 150], dimmer: [480, 130], stepper: [420, 170], card: [300, 230], flow: [160, 50], tank: [320, 160], boat: [560, 300] }
 
   function addWidget (type) {
     const p = page()
@@ -821,9 +874,18 @@
       const b = S.paths.map(x => /^electrical\.batteries\.[^.]+/.exec(x)).find(Boolean)
       if (b) w.attrs.path = b[0]
     }
+    if (type === 'tank') {
+      const t = S.paths.map(x => /^tanks\.[^.]+\.[^.]+/.exec(x)).find(Boolean)
+      if (t) w.attrs.path = t[0]
+    }
+    if (type === 'boat') {   // the first drawing, or one to start from
+      const d = doc()
+      if (!(d.plans || []).length) d.plans = [Plans.make('top', Plans.BOATS.sloop)]
+      w.attrs.plan = d.plans[0].id
+    }
     if ((p.layout || {}).mode === 'free') {
       const size = ROUND.includes(type) ? [480, 480] : LARGE[type] || [320, 200]
-      Object.assign(w.attrs, { x: '40', y: String(60 + (p.widgets.length % 8) * 40), w: String(size[0]), h: String(size[1]) })
+      Object.assign(w.attrs, type === 'tabs' ? { x: '0', y: '0', w: String(S.compiled ? S.compiled.layout.w : 720), h: '66' } : { x: '40', y: String(60 + (p.widgets.length % 8) * 40), w: String(size[0]), h: String(size[1]) })
     }
     const idx = typeof S.sel === 'string' ? p.widgets.findIndex(x => x.id === S.sel) : -1
     p.widgets.splice(idx >= 0 ? idx + 1 : p.widgets.length, 0, w)
@@ -924,9 +986,14 @@
       fg: colorOf(w.color, 'fg'),
       accent: colorOf(w.color, 'accent'),
       now: Date.now(),
+      color: (c, slot) => colorOf(c, slot),
+      pages: S.compiled ? S.compiled.layout.pages : [],
+      page: S.pageIdx,
+      plans: S.compiled ? S.compiled.layout.plans || [] : [],
       get: p => {
         if (live(p)) return S.values[p]
         if (w.t === 'select') return MDL.literal(w.vals[0])
+        if (w.t === 'switch' && w.vals) return MDL.literal(w.vals[0])
         const d = Instruments.demo(p)
         if (w.t === 'autopilot') return d
         return d !== undefined || /\.message$/.test(p) ? d : MDL.toSI(w.unit || 'raw', w.unit === 'angle' ? -42 : w.unit === 'bearing' ? 212 : 14.8)
@@ -992,7 +1059,8 @@
       el.style.background = on ? T.accent : colorOf(w.bg, 'panel')
       el.style.border = `3px solid ${T.line}`
       el.style.borderRadius = (w.radius || 16) + 'px'
-      el.append(h('div', { class: 'center', style: { fontSize: (w.font || (w.h >= 150 ? 40 : 28)) + 'px', color: fg } }, w.text || w.label || ''))
+      const just = w.align === 'right' ? 'flex-end' : w.align === 'left' ? 'flex-start' : 'center'
+      el.append(h('div', { class: 'center', style: { justifyContent: just, padding: '0 24px', fontSize: (w.font || (w.h >= 150 ? 40 : 28)) + 'px', color: fg } }, w.text || w.label || ''))
     } else if (w.t === 'bar' || w.t === 'slider') {
       const { v } = sample(w)
       const f = fmt(w, v)
@@ -1004,10 +1072,12 @@
       el.append(h('div', { class: 'lbl', style: Object.assign({ fontSize: lp + 'px', color: fill(z) }, mid) }, w.label || ''))
       el.append(h('div', { class: 'unit', style: Object.assign({ fontSize: lp + 'px', color: z === 3 ? T.bg : fg }, mid, narrow ? { top: 10 + lp * 1.15 + 'px' } : {}) }, f.text))
       if (w.vert) {
-        const bw = Math.min(160, Math.max(24, Math.floor(w.w / 3)))
-        const len = Math.max(bw + 2, w.h - 28 - lp * 1.15 * (narrow ? 2 : 1) - 8)
-        el.append(h('div', { class: 'track', style: { left: (w.w - bw) / 2 + 'px', right: 'auto', width: bw + 'px', height: len + 'px', background: T.line } },
+        const bw = Math.min(w.t === 'slider' ? 60 : 160, Math.max(24, Math.floor(w.w / 3)))
+        const len = Math.max(bw + 2, w.h - 28 - lp * 1.15 * (narrow ? 2 : 1) - 8 - (w.t === 'slider' ? bw / 2 : 0))
+        const low = 14 + (w.t === 'slider' ? bw / 4 : 0)
+        el.append(h('div', { class: 'track', style: { left: (w.w - bw) / 2 + 'px', right: 'auto', width: bw + 'px', height: len + 'px', bottom: low + 'px', background: T.line } },
           h('div', { class: 'fill', style: { position: 'absolute', bottom: 0, width: '100%', height: frac * 100 + '%', background: barColor } })))
+        if (w.t === 'slider') el.append(h('div', { class: 'knob', style: { width: bw * 1.5 + 'px', height: bw * 1.5 + 'px', left: (w.w - bw * 1.5) / 2 + 'px', bottom: low + frac * len - bw * 0.75 + 'px', background: fg } }))
         if (w.zones) el.append(layer(Instruments.zoneBar(w, drawEnv(w).T, (w.w - bw) / 2 - 20, w.h - 14 - len, 12, len)))
         if (w.ev || w.goto) el.append(badge(w))
         return el
@@ -1254,6 +1324,9 @@
       case 'path': return bound(A, key, { list: 'sk-paths', placeholder: 'e.g. navigation.speedOverGround' })
       case 'int': case 'number': return bound(A, key, { type: 'number' })
       case 'page': return selectBound(A, key, [['next', 'next page'], ['prev', 'previous page'], ...doc().pages.map(p => [p.id, 'page: ' + (p.title || p.id)])], { empty: '(none)' })
+      case 'plan': return h('div', { class: 'colorpick' },
+        selectBound(A, key, (doc().plans || []).map(p => [p.id, p.title || p.id]), { empty: false }),
+        h('button', { class: 'small', id: 'plan-edit', title: 'Edit this drawing', onclick: () => editPlan(A[key], undefined, id => { if (id) A[key] = id }) }, '✎ Edit'))
       default: return bound(A, key)
     }
   }
@@ -1346,6 +1419,11 @@
       els.push(h('p', { class: 'muted' }, 'START / PAUSE, SYNC (to the nearest minute) and RESET work on the display; nothing is sent.'), buttons)
       return els
     }
+    if (w.type === 'tabs') {
+      els.push(h('p', { class: 'muted' }, 'A tap on a name opens that page on this display.'), buttons)
+      return els
+    }
+    const control = MDL.CONTROLS.includes(w.type)   // sends its own values, to its own path unless told otherwise
     els.push(h('h3', {}, 'Touch'))
     let compiledW = null
     if (S.compiled) for (const pp of S.compiled.layout.pages) for (const cw of pp.widgets) if (cw.id === w.id) compiledW = cw
@@ -1366,7 +1444,7 @@
       })
       return h('label', {}, cb, ev)
     }))
-    els.push(field('Events', evBox, explicit ? 'Sent as displays.<id>.event' : 'Default for this widget (tick to customise)'))
+    if (!control) els.push(field('Events', evBox, explicit ? 'Sent as displays.<id>.event' : 'Default for this widget (tick to customise)'))
 
     const action = A.put !== undefined ? 'put' : A.emit !== undefined ? 'emit' : ''
     const actSel = h('select', {
@@ -1378,12 +1456,12 @@
         else { w.flags = []; delete A.value; delete A['value.press']; delete A['value.release']; delete A.trigger }
         changed(true)
       }
-    }, h('option', { value: '' }, 'none (event only)'),
+    }, h('option', { value: '' }, control ? 'PUT its own path' : 'none (event only)'),
     h('option', { value: 'put', selected: action === 'put' }, 'PUT a path'),
     h('option', { value: 'emit', selected: action === 'emit' }, 'publish a delta'))
     els.push(field('Action', actSel, 'What the plugin does on the trigger event'))
     if (action) els.push(field('Path', bound(A, action, { list: 'sk-paths', keepEmpty: true })))
-    if (action && w.type !== 'select') {   // a select sends the value of its option
+    if (action && w.type !== 'select' && !control) {   // a select sends the value of its option
       const toggle = h('input', {
         type: 'checkbox',
         checked: (w.flags || []).includes('toggle'),
@@ -1575,7 +1653,7 @@
   }
 
   function renderPalette () {
-    const icons = { value: '123', text: 'Aa', button: '▢', bar: '▬', dial: '◔', slider: '⊸', led: '●', position: '⌖', clock: '◷', compass: '✥', wind: '➢', heel: '⌒', horizon: '◒', graph: '⩘', select: '☰', timer: '⏱', battery: '▮', alert: '⚠', autopilot: '⎈' }
+    const icons = { value: '123', text: 'Aa', button: '▢', bar: '▬', dial: '◔', slider: '⊸', led: '●', position: '⌖', clock: '◷', compass: '✥', wind: '➢', heel: '⌒', horizon: '◒', graph: '⩘', select: '☰', timer: '⏱', battery: '▮', alert: '⚠', autopilot: '⎈', tabs: '▔', switch: '◖◗', dimmer: '☼', stepper: '±', card: '▤', flow: '➝', tank: '◫', boat: '⛵' }
     $('palette').replaceChildren(h('span', { class: 'muted' }, 'Add:'),
       ...MDL.TYPES.map(t => h('button', { class: 'small', title: 'Add a ' + t, onclick: () => addWidget(t) }, icons[t] + ' ' + t)))
   }
@@ -1585,9 +1663,10 @@
   // widget types of a layout that a display's firmware is too old to draw
   function tooNew (lay, fw) {
     const num = v => (/^(\d+)\.(\d+)\.(\d+)/.exec(v || '') || []).slice(1).reduce((a, x) => a * 1000 + +x, 0)
-    if (!lay || !num(fw) || num(fw) >= num(MDL.NEW_TYPES.since)) return ''
-    const used = MDL.NEW_TYPES.types.filter(t => lay.doc.pages.some(p => p.widgets.some(w => w.type === t)))
-    return used.length ? `⚠ firmware ${fw} does not show: ${used.join(', ')} (needs ${MDL.NEW_TYPES.since})` : ''
+    if (!lay || !num(fw)) return ''
+    const used = MDL.NEW_TYPES.filter(g => num(fw) < num(g.since))
+      .map(g => [g.since, g.types.filter(t => lay.doc.pages.some(p => p.widgets.some(w => w.type === t)))]).filter(g => g[1].length)
+    return used.length ? `⚠ firmware ${fw} does not show: ` + used.map(([v, t]) => `${t.join(', ')} (needs ${v})`).join('; ') : ''
   }
 
   function renderDisplays () {

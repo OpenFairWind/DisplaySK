@@ -6,7 +6,10 @@
  *   Instruments.zoneArcs / zoneBar -> the zones of a dial or a bar
  *   Instruments.demo(path) -> a plausible value for a path (SI), or undefined
  *
- * env: { T: theme colors, night, get(path), hist(path) -> [{ t, v }] or null, now, fg, accent }
+ *   Instruments.plan(P, env) -> the shapes of a compiled plan (the drawing of a boat)
+ *
+ * env: { T: theme colors, night, get(path), hist(path) -> [{ t, v }] or null, now, fg, accent,
+ *        color(c, slot): a color of the layout, or the theme's slot; pages, page (index), plans }
  * Everything that comes from the layout or from Signal K is escaped (esc) or a number.
  */
 (function () {
@@ -312,7 +315,10 @@
       }
       const left = env.get(w.p[3])
       if (typeof left === 'number' && left > 0 && left < 360000) cells.push([`${Math.floor(left / 3600)} h ${String(Math.floor(left / 60) % 60).padStart(2, '0')}`, env.fg])
-      const h = b.h - head.h - 6; const y = b.y + head.h + 6
+      const since = sinceText(w, env, w.path, 100, '%')
+      let sh = since ? lineH(T(20)) + 4 : 0
+      if (b.h - head.h - 6 - sh < 60) sh = 0
+      const h = b.h - head.h - 6 - sh; const y = b.y + head.h + 6
       const fh = h >= 200 ? 52 : h >= 90 ? 36 : 0
       let rows = cells.length > 2 && b.w < 520 ? 2 : 1
       if (!cells.length || h - fh * rows < 40) rows = h - fh < 40 || !cells.length ? 0 : 1
@@ -324,6 +330,14 @@
       const id = 'clip-' + esc(w.id)
       o += `<clipPath id="${id}"><rect x="${n(b.x)}" y="${n(y)}" width="${n(edge - b.x)}" height="${n(bh)}"/></clipPath>`
       o += text(t, fp, soc.ok ? env.fg : th.line, b.x + bw / 2, y + bh / 2) + `${f ? rect(Math.max(b.x + 9, b.x + bw / 2 - bw * 0.4), y + 14, Math.max(0, Math.min(edge, b.x + bw / 2 + bw * 0.4) - Math.max(b.x + 9, b.x + bw / 2 - bw * 0.4)), bh - 28, zoneColor(th, z, th.stbd)) : ''}<g clip-path="url(#${id})">${text(t, fp, th.bg, b.x + bw / 2, y + bh / 2)}</g>`
+      if (sh) o += text(since, T(20), th.dim, b.x + b.w / 2, b.y + b.h - sh / 2)
+      const amps = num(env, w.p[1], 'A', 1)
+      if (amps.ok && amps.v > 0.05 && bh >= 40) {   // charging
+        const u = Math.min(34, bh * 0.3); const x = b.x + bw - 16 - u * 0.5; const m = y + bh / 2
+        const bolt = c => poly([[x + u * 0.15, m - u], [x - u * 0.45, m + u * 0.18], [x + u * 0.1, m + u * 0.18]], c) + poly([[x - u * 0.15, m + u], [x + u * 0.45, m - u * 0.18], [x - u * 0.1, m - u * 0.18]], c)
+        // two colors, where the charge is behind it and where it is not
+        o += `<clipPath id="${id}-r"><rect x="${n(edge)}" y="${n(y)}" width="${n(Math.max(0, b.x + bw - edge))}" height="${n(bh)}"/></clipPath><g clip-path="url(#${id}-r)">${bolt(th.warn)}</g><g clip-path="url(#${id})">${bolt(th.bg)}</g>`
+      }
       if (!rows || !fh) return o
       const per = Math.ceil(cells.length / rows); const cw = b.w / per
       const fc = TEXT_PX.slice(fh >= 52 ? 1 : 2).map(T).find(ff => cells.every(c => width(c[0], ff) + 10 <= cw)) || T(20)
@@ -382,8 +396,169 @@
       }
       lines.forEach((l, i) => { o += text(l, f, th.bg, b.x + b.w / 2, b.y + b.h - pad - mh / 2 + (i - (lines.length - 1) / 2) * lineH(f)) })
       return o
+    },
+
+    tabs (w, b, env, th) {
+      const names = w.pages.map(i => (env.pages[i] || {}).title || '')
+      const bw = b.w / names.length
+      const f = T(Math.min(40, ...names.map(t => fitText(t, bw - 12, b.h - 8).px)))
+      let o = line(b.x, b.y + b.h - 2, b.x + b.w, b.y + b.h - 2, th.line, 2)
+      names.forEach((t, i) => {
+        const x = b.x + i * bw; const on = w.pages[i] === env.page
+        if (on) o += rect(x + 4, b.y + b.h - 6, bw - 8, 6, th.accent, 3)
+        o += text(t, f, on ? th.fg : th.dim, x + bw / 2, b.y + (b.h - 6) / 2)
+      })
+      return o
+    },
+
+    switch (w, b, env, th) {
+      const cur = MDL.switchState(w, env.get(w.path)); const on = cur === 1
+      const label = w.label || ''; const t = cur < 0 ? '--' : w.opts ? w.opts[cur] : on ? 'ON' : 'OFF'
+      let ph; let pw; let px; let py; let o
+      if (b.h < 90) {
+        ph = Math.min(64, b.h); pw = Math.min(b.w * 0.5, ph * 2.4)
+        px = label ? b.x + b.w - pw : b.x + (b.w - pw) / 2; py = b.y + (b.h - ph) / 2
+        o = text(label, fitText(label, b.w - pw - 12, Math.min(34, b.h)), th.fg, b.x, b.y + b.h / 2, 0)
+      } else {
+        const lh = label ? (b.h >= 160 ? 40 : 28) : 0; const room = b.h - lh - (lh ? 8 : 0)
+        ph = Math.min(90, room); pw = Math.min(b.w, ph * 2.4)
+        px = b.x + (b.w - pw) / 2; py = b.y + b.h - room + (room - ph) / 2
+        o = text(label, fitText(label, b.w, lh), th.fg, b.x + b.w / 2, b.y + lh / 2)
+      }
+      const c = [env.color(w.offcolor, w.swatch ? 'fg' : 'panel'), env.color(w.oncolor, w.swatch ? 'port' : 'accent')]
+      if (w.swatch) {
+        const r = Math.min(ph / 2, pw / 4 - 4)
+        for (let i = 0; i < 2; i++) {
+          const cx = px + pw * (i ? 0.75 : 0.25); const cy = py + ph / 2; const q = r - 9
+          if (i === cur) o += rect(cx - r, cy - r, 2 * r, 2 * r, 'none', r, 4, th.fg)
+          o += rect(cx - q, cy - q, 2 * q, 2 * q, c[i], q, 2, th.line)
+        }
+        return o
+      }
+      o += rect(px, py, pw, ph, on ? c[1] : c[0], ph / 2, 3, on ? c[1] : th.line)
+      if (cur < 0) return o + text(t, fitText(t, pw, ph), th.line, px + pw / 2, py + ph / 2)
+      const k = ph - 14
+      return o + rect(on ? px + pw - 7 - k : px + 7, py + 7, k, k, on ? th.on : th.dim, k / 2) +
+        text(t, fitText(t, pw - k - 34, ph - 6), on ? th.on : th.dim, on ? px + (pw - k) / 2 : px + (pw + k) / 2, py + ph / 2)
+    },
+
+    stepper (w, b, env, th, head) {
+      const q = num(env, w.path, w.unit || 'raw', w.dec === undefined ? 1 : w.dec)
+      const lh = w.label ? head.h + 4 : 0; const room = b.h - lh
+      const h = Math.min(110, room); const y = b.y + lh + (room - h) / 2; const bw = Math.min(b.w * 0.28, h * 1.2)
+      let o = head.svg
+      for (const x of [b.x, b.x + b.w - bw]) {
+        const l = Math.min(bw, h) * 0.22; const cx = x + bw / 2; const cy = y + h / 2; const c = q.ok ? th.fg : th.line
+        o += rect(x, y, bw, h, th.panel, 14, 3, th.line) + line(cx - l, cy, cx + l, cy, c, 6) + (x > b.x ? line(cx, cy - l, cx, cy + l, c, 6) : '')
+      }
+      const u = MDL.UNIT_LABELS[w.unit || 'raw'] || ''; const fu = T(h >= 70 ? 28 : 20); const uw = u ? width(u, fu) + 8 : 0
+      const f = fitNum(q.text, b.w - 2 * bw - 20 - uw, h); const nw = width(q.text, f); const x0 = b.x + (b.w - nw - uw) / 2
+      return o + text(q.text, f, q.ok ? env.fg : th.line, x0, y + h / 2, 0) + text(u, fu, th.dim, x0 + nw + 8, y + h / 2 + lineH(f) * 0.2, 0)
+    },
+
+    dimmer (w, b, env, th, head) {
+      const q = num(env, w.path, '%', 0); let cur = MDL.switchState(null, env.get(w.p[0]))
+      if (cur < 0 && q.ok) cur = q.v > 0 ? 1 : 0
+      const on = cur === 1; const lh = w.label ? head.h + 4 : 0; const hh = b.h - lh; const top = b.y + lh
+      let o; let s; let t
+      if (w.vert) {
+        const f = b.w < 130 ? 20 : labelFont(w.h).px
+        o = text(w.label || '', T(Math.min(f, fitText(w.label || '', b.w, lineH(T(f)) + 1).px)), th.dim, b.x + b.w / 2, b.y + lineH(T(f)) / 2)
+        const bh = clamp(hh * 0.2, 44, 72); const tw = Math.min(160, b.w); const x = b.x + (b.w - tw) / 2
+        s = [x, top + hh - bh, tw, bh]; t = [x, top, tw, hh - bh - 10]
+      } else {
+        const h = Math.min(110, hh); const y = top + (hh - h) / 2; const bw = Math.min(130, b.w * 0.28)
+        o = head.svg
+        s = [b.x, y, bw, h]; t = [b.x + bw + 10, y, b.w - bw - 10, h]
+      }
+      o += rect(...s, on ? th.accent : th.panel, 14, 3, on ? th.accent : th.line)
+      o += text(cur < 0 ? '--' : on ? 'ON' : 'OFF', fitText('OFF', s[2] - 12, s[3] - 4), on ? th.on : cur < 0 ? th.line : th.fg, s[0] + s[2] / 2, s[1] + s[3] / 2)
+      const f = q.ok ? clamp(q.v / 100, 0, 1) : 0; const iw = t[2] - 16; const ih = t[3] - 16
+      o += rect(...t, th.panel, 14, 3, th.line)
+      o += w.vert ? rect(t[0] + 8, t[1] + 8 + ih * (1 - f), iw, ih * f, on ? th.accent : th.line, 8) : rect(t[0] + 8, t[1] + 8, iw * f, ih, on ? th.accent : th.line, 8)
+      return o + text(q.ok ? q.text + '%' : '--', fitText('100%', t[2] - 16, t[3] - 8), q.ok ? env.fg : th.line, t[0] + t[2] / 2, t[1] + t[3] / 2)
+    },
+
+    card (w, b, env, th, head) {
+      const hh = head.h ? head.h + 4 : 0
+      const rows = [w.path, ...(w.p || [])].map((p, i) => {
+        const v = env.get(p); const u = MDL.UNIT_LABELS[w.units[i]] || ''
+        if (typeof v === 'boolean') return [v ? 'ON' : 'OFF', true]
+        if (typeof v === 'string' && v) return [v.slice(0, 31), true]
+        const q = num(env, p, w.units[i], w.decs[i])
+        return [q.ok && u ? q.text + (u === '%' ? '' : ' ') + u : q.text, q.ok]
+      })
+      const rh = (b.h - hh) / rows.length
+      const f = T(Math.min(...rows.map(r => fitText(r[0], b.w, rh).px)))
+      return head.svg + rows.map((r, i) => text(r[0], f, r[1] ? env.fg : th.line, b.x + b.w / 2, b.y + hh + rh * (i + 0.5))).join('')
+    },
+
+    flow (w, b, env, th) {
+      const q = num(env, w.path, 'raw', 0); const cur = q.ok && q.v !== 0 && Math.abs(q.v) >= w.idle ? Math.sign(q.v) : 0
+      const vert = ['up', 'down'].includes(w.dir); const cx = b.x + b.w / 2; const cy = b.y + b.h / 2; const r = 7
+      const len = (vert ? b.h : b.w) - 2 * r - 2; const a0 = (vert ? b.y : b.x) + r + 1; const c = cur ? env.accent : th.line
+      if (len < 4) return ''
+      const at = (p, q2) => vert ? [cx + q2, p] : [p, cy + q2]
+      let o = line(...at(a0, 0), ...at(a0 + len, 0), c, 4)
+      for (const p of [a0, a0 + len]) o += rect(at(p, 0)[0] - r, at(p, 0)[1] - r, 2 * r, 2 * r, c, r)
+      if (!cur) return o
+      const way = (['right', 'down', undefined].includes(w.dir) ? 1 : -1) * cur; const hw = Math.min(11, (vert ? b.w : b.h) / 2)
+      const k = Math.floor(len / 48) + 1; const seq = Math.floor(env.now / 200) % 5
+      for (let i = 0; i < k; i++) {
+        let p = (i * len / k + seq * (len / k) / 5) % len
+        p = a0 + (way < 0 ? len - p : p)
+        if (p >= a0 + 14 && p <= a0 + len - 14) o += poly([at(p + way * 10, 0), at(p - way * 8, -hw), at(p - way * 8, hw)], th.fg)
+      }
+      return o
+    },
+
+    tank (w, b, env, th) {
+      const q = num(env, w.path, '%', 0); const z = q.ok ? MDL.zoneOf(w.zones, q.v) : 0
+      const path = (w.p || [])[0]; const m3 = path ? env.get(path) : undefined
+      const cap = w.cap || (typeof m3 === 'number' && m3 > 0 ? m3 * 1000 : 0)
+      const fl = labelFont(w.h); const hh = lineH(fl)
+      let o = text(w.label || '', fl, th.dim, b.x, b.y + hh / 2, 0) + text(q.ok ? q.text + '%' : '--', fl, !q.ok ? th.line : z >= 2 ? zoneColor(th, z) : env.fg, b.x + b.w, b.y + hh / 2, 2)
+      let y = b.y + hh + 4; const room = b.h - hh - 4; const fs = T(room >= 130 ? 28 : 20); const lh = lineH(fs) + 2
+      const litres = cap > 0 && room >= lh + 12
+      const st = sinceText(w, env, w.path, cap || 100, cap ? ' l' : '%'); const since = st && room >= lh * (litres ? 2 : 1) + 12
+      const bh = Math.min(48, room - lh * (litres + !!since) - 6)
+      if (litres) { o += text(`${q.ok ? Math.round(q.v / 100 * cap) : '--'} / ${Math.round(cap)} l`, fs, env.fg, b.x, y + lh / 2, 0); y += lh }
+      const r = bh / 2 > 8 ? 8 : bh / 2
+      o += rect(b.x, y, b.w, bh, th.line, r) + rect(b.x, y, b.w * (q.ok ? clamp(q.v / 100, 0, 1) : 0), bh, zoneColor(th, z, env.accent), r)
+      return since ? o + text(st, fs, th.dim, b.x, y + bh + 4 + lh / 2, 0) : o
+    },
+
+    boat (w, b, env, th, head) {
+      const P = (env.plans || []).find(p => p.id === w.plan)
+      if (!P) return head.svg + text('--', T(48), th.line, b.x + b.w / 2, b.y + b.h / 2)
+      const k = Math.min(b.w / P.w, (b.h - head.h) / P.h)
+      const x = b.x + (b.w - P.w * k) / 2; const y = b.y + head.h + (b.h - head.h - P.h * k) / 2
+      return head.svg + `<svg x="${n(x)}" y="${n(y)}" width="${n(P.w * k)}" height="${n(P.h * k)}" viewBox="0 0 ${n(P.w)} ${n(P.h)}">${plan(P, env, k)}</svg>`
     }
   }
+
+  /* used or added since the start: the display remembers its first value, the editor what it has heard */
+  function sinceText (w, env, path, scale, unit) {
+    if (!w.since) return ''
+    const h = env.hist(path); const v = env.get(path)
+    if (h && (!h.length || typeof v !== 'number')) return ''
+    const d = h ? (v - h[0].v) * scale : -0.12 * scale
+    return `Since start ${Math.abs(d) < 0.5 ? '0' : (d > 0 ? '+' : '') + d.toFixed(0)}${unit}`
+  }
+
+  /* one shape of a compiled plan, in plan units; k: pixels per unit (for the size of texts) */
+  function shapeSvg (s, env, k) {
+    const on = s.state ? MDL.switchState(null, env.get(s.state)) === 1 : false
+    if (s.k === 'text') return text(s.text, T((s.font || 20) / k), env.color(on ? s.on : s.fill, 'dim'), s.pts[0], s.pts[1], s.align === 'left' ? 0 : s.align === 'right' ? 2 : 1)
+    const closed = s.k === 'poly'
+    const xy = MDL.planFlatten(s.pts, s.s || '', closed)
+    let p = ''
+    for (let i = 0; i < xy.length; i += 2) p += `${n(xy[i])},${n(xy[i + 1])} `
+    const fill = closed && (on || s.fill) ? env.color(on ? s.on : s.fill, 'accent') : 'none'
+    const stroke = !closed ? env.color(on ? s.on : s.stroke, 'fg') : s.stroke ? env.color(s.stroke, 'fg') : 'none'
+    return `<${closed ? 'polygon' : 'polyline'} points="${p.trim()}" fill="${fill}" stroke="${stroke}" stroke-width="${n(s.sw || 0)}" stroke-linejoin="round" stroke-linecap="round"/>`
+  }
+  const plan = (P, env, k = 1) => P.shapes.map(s => shapeSvg(s, env, k)).join('')
 
   function corner (b, th, env, cy, r, q, label, right, bottom) {
     if (!q.has) return ''
@@ -422,25 +597,27 @@
   function draw (w, env) {
     const pad = w.h >= 140 ? 14 : 8
     const b = { x: pad, y: pad, w: w.w - 2 * pad, h: w.h - 2 * pad }
-    if (b.w < 40 || b.h < 24) return ''
+    if (w.t === 'flow' || w.t === 'boat') Object.assign(b, { x: 0, y: 0, w: w.w, h: w.h })   // these fill their box
+    else if (b.w < 40 || b.h < 24) return ''
     const f = labelFont(w.h); const hh = w.label ? lineH(f) : 0
     const head = { h: hh, svg: w.label ? text(w.label, f, env.T.dim, b.x, b.y + hh / 2, 0) : '' }
     return DRAW[w.t] ? DRAW[w.t](w, b, env, env.T, head) : ''
   }
 
   const DEMO = [
+    ['.capacity', 0.12], ['.currentLevel', 0.62], ['.dimmingLevel', 0.7], ['.lineNeutralVoltage', 231], ['.frequency', 50], ['.realPower', 840], ['.single.current', 3.7],
     ['autopilot.state', 'auto'], ['autopilot.target.headingMagnetic', 215 * D], ['autopilot.target.windAngleApparent', -35 * D], ['autopilot.target', 215 * D],
     ['angleApparent', -34 * D], ['angleTrueWater', -52 * D], ['angleTrueGround', -52 * D], ['wind.speedApparent', 9.4], ['wind.speedTrue', 7.6],
     ['headingMagnetic', 212 * D], ['headingTrue', 212 * D], ['courseOverGroundTrue', 221 * D], ['courseOverGroundMagnetic', 221 * D], ['earingTrue', 254 * D],
     ['.latitude', 40.853333], ['.longitude', 14.26812], ['.roll', 14 * D], ['.pitch', 4 * D],
     ['tateOfCharge', 0.84], ['.voltage', 13.2], ['.current', -6.4], ['.temperature', 295.15], ['.timeRemaining', 51000],
-    ['datetime', '2026-07-14T10:42:07.000Z']
+    ['datetime', '2026-07-14T10:42:07.000Z'], ['.state', true]
   ]
   function demo (path) {
+    if (/^notifications\..*\.state$/.test(path)) return 'normal'
     const e = DEMO.find(([end]) => String(path).endsWith(end))
     if (e) return e[1]
-    if (/^notifications\..*\.state$/.test(path)) return 'normal'
   }
 
-  window.Instruments = { draw, palette, spark, zoneArcs, zoneBar, zoneColor, demo, types: Object.keys(DRAW) }
+  window.Instruments = { draw, plan, shapeSvg, palette, spark, zoneArcs, zoneBar, zoneColor, demo, types: Object.keys(DRAW) }
 })()

@@ -15,18 +15,22 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict'
 
-  const UNITS = ['raw', 'kn', 'm/s', 'km/h', 'deg', 'angle', 'bearing', 'm', 'ft', 'nm', 'C', 'V', 'A', '%']
-  const UNIT_LABELS = { raw: '', kn: 'kn', 'm/s': 'm/s', 'km/h': 'km/h', deg: '', angle: '', bearing: '', m: 'm', ft: 'ft', nm: 'nm', C: '°C', V: 'V', A: 'A', '%': '%' }
+  const UNITS = ['raw', 'kn', 'm/s', 'km/h', 'deg', 'angle', 'bearing', 'm', 'ft', 'nm', 'C', 'V', 'A', '%', 'W', 'Hz', 'l']
+  const UNIT_LABELS = { raw: '', kn: 'kn', 'm/s': 'm/s', 'km/h': 'km/h', deg: '', angle: '', bearing: '', m: 'm', ft: 'ft', nm: 'nm', C: '°C', V: 'V', A: 'A', '%': '%', W: 'W', Hz: 'Hz', l: 'l' }
   const TYPES = ['value', 'text', 'button', 'bar', 'dial', 'slider', 'led',
-    'position', 'clock', 'compass', 'wind', 'heel', 'horizon', 'graph', 'select', 'timer', 'battery', 'alert', 'autopilot']
-  /* widget types that displays older than firmware 0.5.0 do not draw (they skip them) */
-  const NEW_TYPES = { since: '0.5.0', types: TYPES.slice(7) }
+    'position', 'clock', 'compass', 'wind', 'heel', 'horizon', 'graph', 'select', 'timer', 'battery', 'alert', 'autopilot',
+    'tabs', 'switch', 'dimmer', 'stepper', 'card', 'flow', 'tank', 'boat']
+  /* widget types that displays older than a firmware version do not draw (they skip them) */
+  const NEW_TYPES = [{ since: '0.5.0', types: TYPES.slice(7, 19) }, { since: '0.6.0', types: TYPES.slice(19) }]
+  /* widgets that send "change" when touched, and PUT their own path unless told otherwise */
+  const CONTROLS = ['switch', 'dimmer', 'stepper']
+  const DIRS = ['right', 'left', 'up', 'down']
   const ZONE_STATES = ['nominal', 'warn', 'alarm']
   const CLOCK_FORMATS = ['time', 'hm', 'date', 'datetime']
   const EVENTS = ['click', 'long', 'press', 'release', 'change']
   const SLOTS = ['bg', 'fg', 'dim', 'accent', 'panel', 'port', 'stbd', 'line']
   const FONTS = [20, 28, 40, 48]
-  const LIMITS = { pages: 16, widgets: 160, perPage: 32, paths: 128, id: 15, text: 31, label: 15, path: 95, history: 16, selects: 16, options: 6, zones: 4 }
+  const LIMITS = { pages: 16, widgets: 160, perPage: 32, paths: 128, id: 15, text: 31, label: 15, path: 95, history: 16, selects: 16, options: 6, zones: 4, tabs: 8, rows: 4, plans: 4, shapes: 160, points: 2000, shapePoints: 64 }
   const DISPLAY_DEFAULTS = { orientation: 'portrait', w: 720, h: 1280, swipe: 'horizontal', indicator: 'top', tapnext: false, stale: 5 }
   /* logical sizes for the 1280x720 HDMI output, by orientation */
   const SIZES = { portrait: { w: 720, h: 1280 }, landscape: { w: 1280, h: 720 } }
@@ -52,11 +56,20 @@
     labels: { kind: 'bool', help: 'Numbers on the dial' },
     minmax: { kind: 'bool', help: 'Show the lowest and highest value since start (command .reset=1 clears them)' },
     minutes: { kind: 'number', min: 1, max: 1440, help: 'Time shown by the graph (value: a small graph behind the number); timer: start length' },
-    vertical: { kind: 'bool', help: 'Bar grows upwards' },
+    vertical: { kind: 'bool', help: 'Bar, slider or dimmer that goes upwards' },
+    pages: { kind: 'text', help: 'Pages in the tab bar, e.g. overview,lights (default: all, up to 8)' },
+    swatch: { kind: 'bool', help: 'Two color dots instead of ON and OFF (offcolor, oncolor), e.g. white and red light' },
+    step: { kind: 'number', min: 0, help: 'What − and + add (display units)' },
+    rows: { kind: 'text', help: 'Values as path:unit:decimals, separated by commas (up to 4)' },
+    dir: { kind: 'enum', values: DIRS, help: 'Where the arrows go when the value is positive' },
+    idle: { kind: 'number', min: 0, help: 'No arrows below this value (Signal K units, default 0.1)' },
+    capacity: { kind: 'number', min: 0, help: 'Tank size in litres (default: the capacity path of the tank)' },
+    since: { kind: 'bool', help: 'Show how much was used or added since the display started (command .reset=1 starts again)' },
+    plan: { kind: 'plan', help: 'The drawing to show: a plan of this layout' },
     zones: { kind: 'text', help: 'Colored ranges in display units, e.g. ..3:alarm,3..5:warn (nominal, warn, alarm)' },
     format: { kind: 'enum', values: CLOCK_FORMATS, help: 'time 14:05:09, hm 14:05, date, or datetime' },
     tz: { kind: 'number', min: -12, max: 14, help: 'Hours added to UTC (e.g. 2, -3.5)' },
-    options: { kind: 'text', help: 'Choices as Label:value, e.g. Off:0,On:1,Charge:2 (up to 6; autopilot: its modes, up to 4)' },
+    options: { kind: 'text', help: 'Choices as Label:value, e.g. Off:0,On:1,Charge:2 (up to 6; autopilot: its modes, up to 4; switch: two, off first)' },
     tacks: { kind: 'bool', help: 'Buttons that tack to port and to starboard (if the autopilot can)' },
     aws: { kind: 'path', help: 'Apparent wind speed' },
     twa: { kind: 'path', help: 'True wind angle' },
@@ -96,7 +109,7 @@
     button: ['state'],
     bar: ['min', 'max', 'vertical', 'zones'],
     dial: ['min', 'max', 'sweep', 'rotation', 'ticks', 'major', 'labels', 'zones'],
-    slider: ['min', 'max'],
+    slider: ['min', 'max', 'vertical'],
     led: ['oncolor', 'offcolor'],
     position: [],
     clock: ['format', 'tz'],
@@ -107,9 +120,17 @@
     graph: ['minutes', 'min', 'max', 'zones'],
     select: ['options'],
     timer: ['minutes'],
-    battery: ['soc', 'zones'],
+    battery: ['soc', 'zones', 'since'],
     alert: [],
-    autopilot: ['options', 'heading', 'tacks']
+    autopilot: ['options', 'heading', 'tacks'],
+    tabs: ['pages'],
+    switch: ['options', 'swatch', 'oncolor', 'offcolor'],
+    dimmer: ['vertical'],
+    stepper: ['step', 'min', 'max'],
+    card: ['rows'],
+    flow: ['dir', 'idle'],
+    tank: ['capacity', 'since', 'zones'],
+    boat: ['plan']
   }
   /* the path a new widget of these types starts from, when path= is left out */
   const DEFAULT_PATH = {
@@ -128,7 +149,7 @@
     button: ['text', 'state', 'font'],
     bar: ['label', 'path', 'unit', 'dec', 'min', 'max', 'vertical', 'zones'],
     dial: ['label', 'path', 'unit', 'dec', 'min', 'max', 'sweep', 'rotation', 'ticks', 'major', 'labels', 'zones'],
-    slider: ['label', 'path', 'unit', 'dec', 'min', 'max'],
+    slider: ['label', 'path', 'unit', 'dec', 'min', 'max', 'vertical'],
     led: ['label', 'path', 'oncolor', 'offcolor'],
     position: ['label', 'path'],
     clock: ['label', 'path', 'format', 'tz'],
@@ -139,14 +160,33 @@
     graph: ['label', 'path', 'unit', 'dec', 'minutes', 'min', 'max', 'zones'],
     select: ['label', 'path', 'options'],
     timer: ['label', 'minutes'],
-    battery: ['label', 'path', 'soc', 'zones'],
+    battery: ['label', 'path', 'soc', 'zones', 'since'],
     alert: ['label', 'path'],
-    autopilot: ['label', 'options', 'heading', 'tacks']
+    autopilot: ['label', 'options', 'heading', 'tacks'],
+    tabs: ['pages'],
+    switch: ['label', 'path', 'options', 'swatch', 'offcolor', 'oncolor'],
+    dimmer: ['label', 'path', 'vertical'],
+    stepper: ['label', 'path', 'unit', 'dec', 'step', 'min', 'max'],
+    card: ['label', 'rows'],
+    flow: ['path', 'dir', 'idle'],
+    tank: ['label', 'path', 'capacity', 'since', 'zones'],
+    boat: ['label', 'plan']
   }
-  const ATTR_ORDER = ['label', 'path', 'aws', 'twa', 'tws', 'heading', 'cog', 'waypoint', 'pitch', 'soc', 'state', 'options', 'unit', 'dec',
-    'min', 'max', 'minutes', 'minmax', 'vertical', 'zones', 'format', 'tz', 'tack', 'tacks', 'sweep', 'rotation', 'ticks', 'major', 'labels',
+  const ATTR_ORDER = ['label', 'path', 'aws', 'twa', 'tws', 'heading', 'cog', 'waypoint', 'pitch', 'soc', 'plan', 'pages', 'rows', 'state', 'options', 'unit', 'dec',
+    'min', 'max', 'step', 'dir', 'idle', 'capacity', 'since', 'swatch', 'minutes', 'minmax', 'vertical', 'zones', 'format', 'tz', 'tack', 'tacks', 'sweep', 'rotation', 'ticks', 'major', 'labels',
     'x', 'y', 'w', 'h', 'weight', 'span', 'rowspan', 'font', 'align', 'color', 'bg', 'oncolor', 'offcolor',
     'radius', 'events', 'put', 'emit', 'value', 'trigger', 'goto']
+
+  /* Drawings of the boat (side and top plans), shown by boat widgets */
+  const VIEWS = ['side', 'top', 'other']
+  const SHAPES = {
+    poly: ['points', 'fill', 'stroke', 'width', 'state', 'oncolor'],
+    line: ['points', 'stroke', 'width', 'state', 'oncolor'],
+    rect: ['at', 'size', 'fill', 'stroke', 'width', 'state', 'oncolor'],
+    circle: ['at', 'r', 'fill', 'stroke', 'width', 'state', 'oncolor'],
+    text: ['at', 'color', 'font', 'align', 'state', 'oncolor']
+  }
+  const PLAN_ORDER = ['view', 'w', 'h', 'at', 'size', 'r', 'points', 'color', 'fill', 'stroke', 'width', 'font', 'align', 'state', 'oncolor']
 
   class MdlError extends Error {}
 
@@ -189,8 +229,9 @@
   /* ------------------------------------------------------------- parse -- */
 
   function parse (src) {
-    const doc = { display: {}, themes: { day: {}, night: {} }, pages: [] }
+    const doc = { display: {}, themes: { day: {}, night: {} }, plans: [], pages: [] }
     let page = null
+    let plan = null
     String(src).split(/\r?\n/).forEach((raw, idx) => {
       const lineNo = idx + 1
       const toks = tokenize(raw, lineNo)
@@ -221,6 +262,21 @@
         if (!words[0]) throw new MdlError(`${where}: page needs an id, e.g. page sail "Sail"`)
         page = { id: words[0], title: strs[0], layout: { mode: 'stack' }, widgets: [], line: lineNo }
         doc.pages.push(page)
+        plan = null
+        return
+      }
+      if (kw === 'plan') {
+        if (!words[0]) throw new MdlError(`${where}: plan needs an id, e.g. plan side "Side view" view=side`)
+        plan = Object.assign({ id: words[0], title: strs[0], attrs, shapes: [], line: lineNo })
+        doc.plans.push(plan)
+        page = null
+        return
+      }
+      if (kw === 'shape') {
+        if (!plan) throw new MdlError(`${where}: "shape" must come after a plan line`)
+        const s = { kind: (words[0] || '').toLowerCase(), attrs, line: lineNo }
+        if (strs[0] !== undefined) s.text = strs[0]
+        plan.shapes.push(s)
         return
       }
       if (!page) throw new MdlError(`${where}: "${kw}" must come after a page line`)
@@ -268,6 +324,15 @@
     for (const t of ['day', 'night']) {
       const s = kvs((doc.themes || {})[t] || {})
       if (s) out.push(`theme ${t} ${s}`)
+    }
+    for (const P of doc.plans || []) {
+      if (out.length) out.push('')
+      const a = kvs(P.attrs || {}, PLAN_ORDER)
+      out.push(`plan ${P.id}${P.title ? ' ' + quote(P.title) : ''}${a ? ' ' + a : ''}`)
+      for (const s of P.shapes || []) {
+        const k = kvs(s.attrs || {}, PLAN_ORDER)
+        out.push(`  shape ${s.kind}${s.text ? ' ' + quote(s.text) : ''}${k ? ' ' + k : ''}`)
+      }
     }
     for (const p of doc.pages || []) {
       if (out.length) out.push('')
@@ -358,6 +423,154 @@
 
   function utf8Len (s) { return unescape(encodeURIComponent(s)).length }
 
+  /* "a.b:V:1,c.d:A" -> the rows of a card; unit raw and 1 decimal when left out */
+  function parseRows (v, where) {
+    const rows = []
+    for (const part of String(v).split(',').map(s => s.trim()).filter(Boolean)) {
+      const [path, unit, dec, more] = part.split(':').map(s => s.trim())
+      if (!path || more !== undefined) throw new MdlError(`${where}: row "${part}": use path:unit:decimals`)
+      if (unit && !UNITS.includes(unit)) throw new MdlError(`${where}: unit "${unit}" unknown (${UNITS.join(' ')})`)
+      rows.push({ path, unit: unit || 'raw', dec: dec ? num(dec, where, { min: 0, max: 3, int: true }) : dec === undefined ? 1 : 0 })
+    }
+    if (!rows.length || rows.length > LIMITS.rows) throw new MdlError(`${where}: rows needs 1 to ${LIMITS.rows} values, e.g. rows="electrical.ac.shore.voltage:V:0"`)
+    return rows
+  }
+
+  /* ------------------------------------------------------------- plans -- */
+
+  /* "10,20 30,40~" -> { pts: [10, 20, 30, 40], s: '01' }; ~ marks a point the outline goes
+     through as a curve. Coordinates are whole plan units. */
+  function parsePoints (v, where) {
+    const pts = []
+    let s = ''
+    for (const part of String(v || '').trim().split(/\s+/).filter(Boolean)) {
+      const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(~?)$/.exec(part)
+      if (!m) throw new MdlError(`${where}: point "${part}": use x,y or x,y~ (a curve through the point)`)
+      for (const c of [m[1], m[2]]) pts.push(num(c, where, { min: -4096, max: 8192, int: true }))
+      s += m[3] ? '1' : '0'
+    }
+    return { pts, s }
+  }
+
+  /* The outline as straight segments: [x, y, ...]. A stretch next to a smooth point is a cubic
+     Hermite curve in 8 steps. Same numbers as plan.c plan_flatten(). */
+  function planFlatten (pts, s, closed) {
+    const n = pts.length / 2
+    const out = []
+    if (!n) return out
+    out.push(pts[0], pts[1])
+    const at = (i, c) => pts[((i % n + n) % n) * 2 + c]
+    const smooth = i => s[(i + n) % n] === '1' && (closed || (i > 0 && i < n - 1))
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      const j = i + 1
+      const a = smooth(i)
+      const b = smooth(j % n)
+      if (!a && !b) { out.push(at(j, 0), at(j, 1)); continue }
+      for (let k = 1; k <= 8; k++) {
+        const t = k / 8
+        const h1 = t * t * t - 2 * t * t + t
+        const h2 = 3 * t * t - 2 * t * t * t
+        const h3 = t * t * t - t * t
+        for (let c = 0; c < 2; c++) {
+          const p0 = at(i, c)
+          const p1 = at(j, c)
+          const m0 = a ? (p1 - at(i - 1, c)) / 2 : p1 - p0
+          const m1 = b ? (at(j + 1, c) - p0) / 2 : p1 - p0
+          out.push(p0 * (1 - h2) + p1 * h2 + m0 * h1 + m1 * h3)
+        }
+      }
+    }
+    return out
+  }
+
+  function pair (v, where, what, opt) {
+    const p = String(v === undefined ? '' : v).split(',').map(x => x.trim())
+    if (p.length !== 2) throw new MdlError(`${where}: ${what}, got "${v === undefined ? '' : v}"`)
+    return p.map(x => num(x, where, Object.assign({ int: true }, opt)))
+  }
+
+  /* one shape of a plan -> what the display draws: poly, line or text */
+  function compileShape (S, where) {
+    const kind = S.kind
+    if (!SHAPES[kind]) throw new MdlError(`${where}: unknown shape "${kind}" (${Object.keys(SHAPES).join(', ')})`)
+    const A = {}
+    for (const [k, v] of Object.entries(S.attrs || {})) {
+      if (v === undefined || v === '') continue
+      if (!SHAPES[kind].includes(k)) throw new MdlError(`${where}: "${k}" is not an attribute of a ${kind}`)
+      A[k] = String(v)
+    }
+    const o = { k: kind === 'line' || kind === 'text' ? kind : 'poly' }
+    const box = { min: -4096, max: 8192 }
+    if (kind === 'text') {
+      o.pts = pair(A.at, where, 'text needs at=x,y', box)
+      o.text = String(S.text || '').slice(0, 15)
+      if (!o.text) throw new MdlError(`${where}: a text needs its words, e.g. shape text "SALOON" at=100,50`)
+      if (utf8Len(o.text) > 23) throw new MdlError(`${where}: text too long`)
+      o.fill = color(A.color || 'dim', where)
+      o.font = A.font === undefined ? 20 : num(A.font, where, { int: true })
+      if (!FONTS.includes(o.font)) throw new MdlError(`${where}: font must be one of ${FONTS.join(', ')}`)
+      if (A.align !== undefined) {
+        if (!['left', 'center', 'right'].includes(A.align)) throw new MdlError(`${where}: align must be left, center or right`)
+        o.align = A.align
+      }
+    } else {
+      if (kind === 'rect') {
+        const [x, y] = pair(A.at, where, 'rect needs at=x,y', box)
+        const [w, h] = pair(A.size, where, 'rect needs size=w,h', { min: 1, max: 4096 })
+        o.pts = [x, y, x + w, y, x + w, y + h, x, y + h]
+      } else if (kind === 'circle') {
+        const [x, y] = pair(A.at, where, 'circle needs at=x,y (its center)', box)
+        const [rx, ry] = pair(A.r !== undefined && !A.r.includes(',') ? A.r + ',' + A.r : A.r, where, 'circle needs r=radius or r=rx,ry', { min: 1, max: 4096 })
+        o.pts = []
+        for (let i = 0; i < 12; i++) o.pts.push(Math.round(x + rx * Math.cos(i * Math.PI / 6)), Math.round(y + ry * Math.sin(i * Math.PI / 6)))
+        o.s = '1'.repeat(12)
+      } else {
+        const p = parsePoints(A.points, where)
+        const least = kind === 'line' ? 2 : 3
+        if (p.s.length < least || p.s.length > LIMITS.shapePoints) throw new MdlError(`${where}: a ${kind} needs ${least} to ${LIMITS.shapePoints} points`)
+        o.pts = p.pts
+        if (p.s.includes('1')) o.s = p.s
+      }
+      if (A.fill !== undefined && A.fill !== 'none') o.fill = color(A.fill, where)
+      if (A.stroke !== undefined && A.stroke !== 'none') o.stroke = color(A.stroke, where)
+      if (kind === 'line' || (!o.fill && !o.stroke && !A.state)) o.stroke = o.stroke || 'fg'
+      if (o.stroke) o.sw = A.width === undefined ? 3 : num(A.width, where, { min: 1, max: 100, int: true })
+    }
+    if (A.state) {
+      if (utf8Len(A.state) > LIMITS.path) throw new MdlError(`${where}: path too long`)
+      o.state = A.state
+      o.on = color(A.oncolor || 'accent', where)
+    } else if (A.oncolor) throw new MdlError(`${where}: oncolor needs state=, the path that lights the shape`)
+    return o
+  }
+
+  /* the drawings of a document: { id: compiled plan } */
+  function compilePlans (doc) {
+    const out = {}
+    for (const P of doc.plans || []) {
+      const where = P.line ? `line ${P.line} (plan)` : `plan "${P.id}"`
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(P.id || '') || P.id.length > LIMITS.id) throw new MdlError(`${where}: bad plan id "${P.id}" (letters, digits, _; max ${LIMITS.id})`)
+      if (Object.prototype.hasOwnProperty.call(out, P.id)) throw new MdlError(`${where}: duplicate plan id "${P.id}"`)
+      const A = P.attrs || {}
+      for (const k of Object.keys(A)) if (!['view', 'w', 'h'].includes(k)) throw new MdlError(`${where}: unknown key "${k}"`)
+      if (A.view !== undefined && !VIEWS.includes(A.view)) throw new MdlError(`${where}: view must be ${VIEWS.join(', ')}`)
+      const size = (v, def) => v === undefined || v === '' ? def : num(v, where, { min: 10, max: 4096, int: true })
+      out[P.id] = {
+        id: P.id, w: size(A.w, 1000), h: size(A.h, A.view === 'side' ? 1200 : 400),
+        shapes: (P.shapes || []).map((S, i) => compileShape(S, S.line ? `line ${S.line} (shape)` : `plan "${P.id}" shape ${i + 1}`))
+      }
+    }
+    return out
+  }
+
+  /* Is a switch on? 1, 0, or -1 when its state is not known. Same as layout.c layout_switch(). */
+  function switchState (w, v) {
+    if (v === undefined || v === null || typeof v === 'object') return -1
+    if (w && w.vals) return selectIndex(w, v)
+    if (typeof v === 'string') return ['', '0', 'off', 'false', 'standby', 'disabled'].includes(v.toLowerCase()) ? 0 : 1
+    return v && !Number.isNaN(v) ? 1 : 0
+  }
+
   /* Widgets that show several values: w.path is the first, w.p the others, in the order
      layout.c / widgets.c expects ('' = not set). Every entry is one scalar path. */
   function expandPaths (w, kv, where) {
@@ -389,6 +602,23 @@
         w.path = base + '.state'
         w.p = ['.target', '.target.headingMagnetic', '.target.windAngleApparent', '.mode', '.engaged'].map(x => base + x).concat(kv.heading || 'navigation.headingMagnetic')
         break
+      case 'switch': need('electrical.switches.cabin.state'); break
+      case 'stepper': need('electrical.ac.shore.currentLimit'); break
+      case 'flow': need('electrical.batteries.house.current'); break
+      case 'dimmer': {
+        need('electrical.switches.cabin')
+        const b = base.replace(/\.(state|dimmingLevel)$/, '')
+        w.path = b + '.dimmingLevel'
+        w.p = [b + '.state']
+        break
+      }
+      case 'tank': {
+        need('tanks.fuel.0')
+        const b = base.replace(/\.currentLevel$/, '')
+        w.path = b + '.currentLevel'
+        w.p = [w.cap === undefined ? b + '.capacity' : '']
+        break
+      }
       case 'graph': need('environment.wind.speedTrue'); break
       case 'select': need('electrical.chargers.main.mode'); break
     }
@@ -406,6 +636,8 @@
     let nwidgets = 0
     let nhistory = 0
     let nselects = 0
+    const plans = compilePlans(doc)
+    const usedPlans = new Set()
 
     // display + themes
     const D = doc.display || {}
@@ -560,7 +792,44 @@
           if (w.max < 5 || w.max > 90) throw new MdlError(`${where}: max must be 5 to 90 degrees`)
         }
         if (w.mins !== undefined && kw !== 'timer' && ++nhistory > LIMITS.history) throw new MdlError(`${where}: max ${LIMITS.history} graphs (graph, or value with minutes=)`)
+        if (kw === 'slider' && w.vert && w.max === undefined) w.max = 100
+        if (kw === 'switch') {
+          if (kv.options) {
+            Object.assign(w, parseOptions(kv.options, where))
+            if (w.opts.length !== 2) throw new MdlError(`${where}: a switch has two options, off first, e.g. options="Off:0,On:1"`)
+            if (++nselects > LIMITS.selects) throw new MdlError(`${where}: max ${LIMITS.selects} select and autopilot widgets, and switches with options=`)
+          }
+          if (kv.swatch !== undefined && bool(kv.swatch)) w.swatch = true
+        }
+        if (kw === 'stepper') {
+          if (w.min === undefined) w.min = 0
+          if (w.max === undefined) w.max = 100
+          w.step = kv.step === undefined ? 1 : num(kv.step, where, { min: 0.001, max: 1e6 })
+        }
+        if (kw === 'card') {
+          const rows = parseRows(kv.rows || (w.path ? [w.path, w.unit || 'raw', w.dec === undefined ? 1 : w.dec].join(':') : ''), where)
+          delete w.unit
+          delete w.dec
+          w.path = rows[0].path
+          w.p = rows.slice(1).map(r => r.path)
+          w.units = rows.map(r => r.unit)
+          w.decs = rows.map(r => r.dec)
+        }
+        if (kw === 'flow') {
+          w.dir = kv.dir || 'right'
+          if (!DIRS.includes(w.dir)) throw new MdlError(`${where}: dir must be ${DIRS.join(', ')}`)
+          w.idle = kv.idle === undefined ? 0.1 : num(kv.idle, where, { min: 0 })
+        }
+        if (kw === 'tank' && kv.capacity !== undefined && kv.capacity !== '') w.cap = num(kv.capacity, where, { min: 0.1, max: 1e6 })
+        if (['tank', 'battery'].includes(kw) && kv.since !== undefined && bool(kv.since)) w.since = true
+        if (kw === 'boat') {
+          if (!kv.plan) throw new MdlError(`${where}: boat needs plan=, the id of a plan of this layout`)
+          if (!Object.prototype.hasOwnProperty.call(plans, kv.plan)) throw new MdlError(`${where}: no plan "${kv.plan}"`)
+          w.plan = kv.plan
+          usedPlans.add(kv.plan)
+        }
         expandPaths(w, kv, where)
+        if (CONTROLS.includes(kw) && !kv.put && !kv.emit) kv.put = kw === 'dimmer' ? kv.path : w.path
 
         let events = kv.events !== undefined ? kv.events.split(',').map(s => s.trim()).filter(Boolean) : null
         if (events) for (const e of events) if (!EVENTS.includes(e)) throw new MdlError(`${where}: unknown event "${e}" (${EVENTS.join(', ')})`)
@@ -568,11 +837,15 @@
         if (!events && Object.keys(perEvent).length) events = Object.keys(perEvent)
         if (!events) {
           if (kw === 'button') events = ['click']
-          else if (kw === 'slider' || kw === 'select') events = ['change']
+          else if (kw === 'dimmer') events = ['change', 'switch']
+          else if (['slider', 'select', 'switch', 'stepper'].includes(kw)) events = ['change']
           else events = doesSomething ? ['click'] : []
         }
         if (events.length) w.ev = events
-        if (['slider', 'select'].includes(kw) && !events.includes('change')) throw new MdlError(`${where}: a ${kw} must send "change"`)
+        if (kw === 'dimmer' && kv.events !== undefined) throw new MdlError(`${where}: a dimmer always sends "change" and "switch"`)
+        if (kw === 'tabs' && (kv.put || kv.emit || kv.goto || events.length)) throw new MdlError(`${where}: tabs change the page: no events, action or goto`)
+        if (CONTROLS.includes(kw) && (flags.length || kv.value !== undefined || kv.trigger !== undefined || Object.keys(perEvent).length)) throw new MdlError(`${where}: a ${kw} sends its own values: no toggle, value= or trigger=`)
+        if (['slider', 'select', 'switch', 'stepper'].includes(kw) && !events.includes('change')) throw new MdlError(`${where}: a ${kw} must send "change"`)
         if (kw === 'timer' && (kv.put || kv.emit || kv.goto || events.length)) throw new MdlError(`${where}: a timer runs on the display: no events, action or goto`)
 
         if (kw === 'autopilot' && (kv.put || kv.emit || kv.goto || events.length)) throw new MdlError(`${where}: an autopilot has its own buttons: no events, action or goto`)
@@ -588,7 +861,7 @@
         if (w.min !== undefined && w.max !== undefined && w.max <= w.min) throw new MdlError(`${where}: max must be greater than min`)
         if (kw === 'value' && !w.path) warnings.push(`${where}: value widget "${id}" has no path (set it with commands)`)
 
-        const trigger = kv.trigger || (['slider', 'select'].includes(kw) ? 'change' : events[0] || 'click')
+        const trigger = kv.trigger || (['slider', 'select', ...CONTROLS].includes(kw) ? 'change' : events[0] || 'click')
         if (kv.trigger !== undefined && !EVENTS.includes(kv.trigger)) throw new MdlError(`${where}: unknown trigger "${kv.trigger}"`)
         const triggers = {}
         if (Object.keys(perEvent).length) Object.assign(triggers, perEvent)
@@ -604,6 +877,13 @@
             toggle: flags.includes('toggle'),
             state: kv.state || kv.put || kv.emit,
             triggers
+          }
+          if (kw === 'dimmer') {   // two paths: the level and the switch
+            const b = (kv.put || kv.emit).replace(/\.(state|dimmingLevel)$/, '')
+            const a = actions[id]
+            a.paths = { change: b + '.dimmingLevel', switch: b + '.state' }
+            a.triggers = { change: undefined, switch: undefined }
+            a.state = b + '.state'
           }
         } else if (flags.includes('toggle') || kv.value !== undefined || Object.keys(perEvent).length) {
           throw new MdlError(`${where}: toggle/value need put= or emit=`)
@@ -682,6 +962,17 @@
       }
     }
 
+    // tab bars: the pages they show, by index
+    for (const p of pages) {
+      for (const it of p.items) {
+        if (it.w.t !== 'tabs') continue
+        const names = it.kv.pages ? it.kv.pages.split(',').map(s => s.trim()).filter(Boolean) : pages.map(x => x.id)
+        for (const g of names) if (!pageIds.has(g)) throw new MdlError(`${it.where}: pages: "${g}" is not a page of this layout`)
+        if (names.length > LIMITS.tabs) throw new MdlError(`${it.where}: max ${LIMITS.tabs} tabs: choose the pages with pages=`)
+        it.w.pages = pages.map((x, i) => i).filter(i => names.includes(pages[i].id))
+      }
+    }
+
     // goto targets, path budget
     const paths = new Set()
     for (const p of pages) {
@@ -695,6 +986,13 @@
         if (it.w.state) paths.add(it.w.state)
       }
     }
+    const drawn = Object.values(plans).filter(P => usedPlans.has(P.id))   // the others stay in the editor
+    for (const P of drawn) for (const S of P.shapes) if (S.state) paths.add(S.state)
+    if (drawn.length > LIMITS.plans) throw new MdlError(`max ${LIMITS.plans} plans in boat widgets`)
+    const nshapes = drawn.reduce((a, P) => a + P.shapes.length, 0)
+    const npoints = drawn.reduce((a, P) => a + P.shapes.reduce((b, S) => b + S.pts.length / 2, 0), 0)
+    if (nshapes > LIMITS.shapes) throw new MdlError(`too many shapes in the plans (${nshapes}, max ${LIMITS.shapes})`)
+    if (npoints > LIMITS.points) throw new MdlError(`too many points in the plans (${npoints}, max ${LIMITS.points})`)
     if (paths.size > LIMITS.paths) throw new MdlError(`too many different Signal K paths (${paths.size}, max ${LIMITS.paths})`)
 
     const layout = {
@@ -702,6 +1000,7 @@
       themes: out.themes,
       pages: pages.map(p => ({ id: p.id, title: p.title, widgets: p.items.map(it => it.w) }))
     }
+    if (drawn.length) layout.plans = drawn
     return { layout, actions, warnings, paths: [...paths] }
   }
 
@@ -762,6 +1061,7 @@
       case 'nm': return v / 1852
       case 'C': return v - 273.15
       case '%': return v * 100
+      case 'l': return v * 1000
       default: return v
     }
   }
@@ -775,6 +1075,7 @@
       case 'nm': return v * 1852
       case 'C': return v + 273.15
       case '%': return v / 100
+      case 'l': return v / 1000
       default: return v
     }
   }
@@ -1780,7 +2081,7 @@
     splashHash, splashSniff, SPLASH,
     parse, print, compile, fromSimplePages, format, toDisplay, toSI, uniqueId, suggest, generate, groupsOf, defaultGroups, kipInfo, importKip,
     objectOf, subscriptions, storeValue, zoneOf, coord, clock, selectIndex, alertLevel, literal, zonesFromMeta,
-    pilotState, pilotOff, NEW_TYPES, ZONE_STATES, CLOCK_FORMATS, DEFAULT_PATH, MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
+    pilotState, pilotOff, switchState, planFlatten, parsePoints, compilePlans, compileShape, VIEWS, SHAPES, PLAN_ORDER, CONTROLS, DIRS, NEW_TYPES, ZONE_STATES, CLOCK_FORMATS, DEFAULT_PATH, MdlError, UNITS, UNIT_LABELS, TYPES, EVENTS, SLOTS, FONTS, LIMITS, ATTRS, COMMON, PER_TYPE, TYPE_MAIN,
     DISPLAY_DEFAULTS, DEFAULT_THEMES, SIZES, orientationOf
   }
 })

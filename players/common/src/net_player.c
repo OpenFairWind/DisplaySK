@@ -418,26 +418,38 @@ static void refresh_links(void)
     plat_mutex_unlock(&s_m);
 }
 
+#ifdef HAS_NM
+static void nm_look(bool first)
+{
+    bool ok = nm_available(), was = s_nm;
+    if (ok) nm_find_wifi();
+    if (!ok && first && g_cfg.net == PN_NM) ESP_LOGW(TAG, "NetworkManager (nmcli) not available yet: Wi-Fi from the operating system");
+    plat_mutex_lock(&s_m);
+    s_nm = was || (ok && (g_cfg.net == PN_NM || s_wifi_if[0]));
+    plat_mutex_unlock(&s_m);
+    if (s_nm && (!was || s_wifi_if[0]))
+        ESP_LOGI(TAG, "Wi-Fi on the Settings screen via NetworkManager (%s)", s_wifi_if[0] ? s_wifi_if : "no Wi-Fi device");
+}
+#endif
+
 static void net_thread(void *arg)
 {
     (void)arg;
 #ifdef HAS_NM
-    if (g_cfg.net == PN_NM || g_cfg.net == PN_AUTO) {
-        bool ok = nm_available();
-        if (ok) nm_find_wifi();
-        if (!ok && g_cfg.net == PN_NM) ESP_LOGW(TAG, "NetworkManager (nmcli) not available: Wi-Fi from the operating system");
-        plat_mutex_lock(&s_m);
-        s_nm = ok && (g_cfg.net == PN_NM || s_wifi_if[0]);
-        plat_mutex_unlock(&s_m);
-        if (s_nm) ESP_LOGI(TAG, "Wi-Fi on the Settings screen via NetworkManager (%s)", s_wifi_if[0] ? s_wifi_if : "no Wi-Fi device");
-    }
-#endif
-#ifdef HAS_NM
+    int64_t began = plat_mono_us(), next_look = 0;
+    bool look = g_cfg.net == PN_NM || g_cfg.net == PN_AUTO;
     int64_t next_status = 0;
 #endif
     for (;;) {
         refresh_links();
 #ifdef HAS_NM
+        if (look && plat_mono_us() >= next_look) {
+            /* at power-up the player is often there before NetworkManager, or before the Wi-Fi chip */
+            bool first = next_look == 0, early = plat_mono_us() - began < 60 * 1000000LL;
+            nm_look(first);
+            look = !s_wifi_if[0] && (early || g_cfg.net == PN_NM);
+            next_look = plat_mono_us() + (early ? 3 : 30) * 1000000LL;
+        }
         if (s_nm) {
             plat_mutex_lock(&s_m);
             bool scan = s_scan_req, set = s_set_req, forget = s_forget_req;
@@ -546,6 +558,10 @@ void net_wifi_status(net_wifi_status_t *st)
     if (s_set_req) st->state = NET_WIFI_CONNECTING;
     plat_mutex_unlock(&s_m);
 }
+
+/* The operating system sets the computer's addresses: no Address button on the Settings screen. */
+bool net_ip_get(net_if_t i, net_ip_t *cfg, net_ip_t *now) { (void)i; (void)cfg; (void)now; return false; }
+nip_err_t net_ip_set(net_if_t i, const net_ip_t *a) { (void)i; (void)a; return NIP_UNAVAILABLE; }
 
 esp_err_t net_wifi_scan_start(void)
 {

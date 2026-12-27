@@ -98,6 +98,16 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../firmware/main test_pin.c ../firmware/main/sk_pin.c -o test_pin
           ./test_pin
+      - name: DHCP or a fixed address (Settings screen)
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_net_ip.c ../firmware/main/net_ip.c -o test_net_ip
+          ./test_net_ip
+      - name: Drawings of the boat
+        working-directory: host-test
+        run: |
+          gcc -Wall -Wextra -Werror -I../firmware/main test_plan.c ../firmware/main/plan.c -lm -o test_plan
+          ./test_plan
       - name: Splash screen (config, header, image checks)
         working-directory: host-test
         run: |
@@ -153,6 +163,15 @@ jobs:
           export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"
           sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
           python e2e_remote.py
+      - name: Boat drawings, and the demo
+        working-directory: signalk-plugin/test-e2e
+        run: |
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server"
+          export SK_PORT=3400 CONF="$RUNNER_TEMP/democonf"
+          nohup ../../demo/run.sh < /dev/null > demo.log 2>&1 &
+          for i in $(seq 90); do curl -sf http://localhost:3400/signalk > /dev/null && break; sleep 1; done
+          sleep 5
+          python e2e_plan.py || { cat demo.log "$CONF/sk.log"; exit 1; }
       - name: Server and display logs
         if: always()
         working-directory: signalk-plugin/test-e2e
@@ -209,6 +228,10 @@ jobs:
             sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
             python "$t"
           done
+          echo "== e2e_security.py, reading allowed without a login"
+          export READONLY=1
+          sh reset.sh < /dev/null > reset.log 2>&1 || { cat reset.log "$CONF/sk.log"; exit 1; }
+          python e2e_security.py
       - name: Server and display logs
         if: always()
         working-directory: signalk-plugin/test-e2e
@@ -251,6 +274,46 @@ jobs:
             firmware/build/${{ matrix.profile }}/partition_table/partition-table.bin
             firmware/build/${{ matrix.profile }}/flasher_args.json
             firmware/dependencies.lock
+
+  # The same firmware running on an emulated ESP32-P4 (host-test/qemu): boots, gets its pages from a
+  # Signal K server over Ethernet, is touched and typed on, over ws:// and wss://. HDMI, USB and
+  # Wi-Fi are not emulated: the boards' own builds are in the job above.
+  firmware-qemu:
+    name: Firmware in QEMU (ESP32-P4)
+    runs-on: ubuntu-24.04
+    container: espressif/idf:release-v5.5
+    needs: unit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: esp_lvgl_port of the Olimex BSP, signalk-server, libraries of QEMU
+        run: |
+          git clone --depth 1 https://github.com/OLIMEX/ESP32-P4-PC.git "$GITHUB_WORKSPACE/../ESP32-P4-PC"
+          mkdir -p "$RUNNER_TEMP/sk" && cd "$RUNNER_TEMP/sk"
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund signalk-server@2.38.0 ws
+          apt-get update -q && apt-get install -yq --no-install-recommends curl procps xz-utils libpixman-1-0 libsdl2-2.0-0 libslirp0 libglib2.0-0
+      - name: Build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          host-test/qemu/run.sh build
+      - name: Test
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" WS_MODULE="$RUNNER_TEMP/sk/node_modules/ws"
+          host-test/qemu/run.sh test "$RUNNER_TEMP/qemu"
+          cat "$RUNNER_TEMP/qemu/memory.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: firmware-qemu-log
+          path: |
+            ${{ runner.temp }}/qemu/*.txt
+            ${{ runner.temp }}/qemu/*/*.ppm
 
   # Players (players/): the firmware's UI on computers, phones and tablets. One Qt C++ application
   # (players/qt) for Linux, Windows, macOS, Android, iOS and iPadOS; C with DRM, fbdev and SDL for the
@@ -323,6 +386,17 @@ jobs:
       - name: TLS (its own signalk-server with SSL and security on)
         if: matrix.server
         run: node players/common/test/tls.js players/linux/build/displaysk-player "$RUNNER_TEMP/sk/node_modules/.bin/signalk-server" smoke/tls
+      - name: Switches and boat drawings, on the demo
+        if: matrix.server
+        env:
+          CONF: ${{ runner.temp }}/democonf
+          SK_PORT: '3400'
+        run: |
+          export SK="$RUNNER_TEMP/sk/node_modules/.bin/signalk-server"
+          nohup demo/run.sh < /dev/null > demo.log 2>&1 &
+          i=0; until curl -sf http://localhost:3400/signalk > /dev/null || [ $i -gt 90 ]; do i=$((i + 1)); sleep 1; done
+          sleep 5
+          sh players/common/test/x362.sh players/linux/build/displaysk-player smoke/x362 localhost:3400 || { cat demo.log "$CONF/sk.log"; exit 1; }
       - name: Release packages
         run: |
           sh players/common/package.sh linux ${{ matrix.arch }} dist
@@ -545,7 +619,7 @@ jobs:
     name: Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    needs: [unit, host, e2e, e2e-security, firmware, players-linux, players-windows, players-macos, players-android, players-ios]
+    needs: [unit, host, e2e, e2e-security, firmware, firmware-qemu, players-linux, players-windows, players-macos, players-android, players-ios]
     permissions:
       contents: write
     steps:

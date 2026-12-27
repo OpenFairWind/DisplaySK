@@ -37,7 +37,7 @@ The system combines three ideas:
 | Layout model | `firmware/main/layout.c` | Portable C + cJSON | Parses layout JSON v2, converts units, formats values, applies commands (host-testable) |
 | Signal K plugin | `signalk-plugin/index.js` | Node.js | Configuration, multiple displays, PUT handlers, event actions, scenes, REST API |
 | MDL compiler | `signalk-plugin/public/mdl.js` | UMD JavaScript (Node and browser) | MDL parse, print and compile; unit formatting identical to `layout.c`; pages and widgets generated from Signal K paths (`suggest`, `generate`) or imported from KIP and SKip dashboards (`kipInfo`, `importKip`) |
-| Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, live preview, display management, layouts generated from the server's paths or imported from KIP/SKip (a file, or their configurations in the server's applicationData) |
+| Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, drawings of the boat (`plan-editor.js`, starting from `plans.js`), live preview, display management, layouts generated from the server's paths or imported from KIP/SKip (a file, or their configurations in the server's applicationData) |
 | DisplaySK Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
 | Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
 | Players | `players/` | C + LVGL 9.6; Qt 6 (C++) on computers, phones and tablets; DRM/KMS, fbdev, SDL2 on the Raspberry Pi | The firmware's display code, unmodified, on Raspberry Pi, Linux, Windows, macOS, Android, iOS and iPadOS, on an ESP-IDF shim ([players.md](players.md)) |
@@ -232,11 +232,32 @@ otherwise the widget shows `--` in the `line` colour. This makes a dead sensor
 visible, where a frozen number would look current.
 
 The instruments that LVGL has no widget for (`wind`, `compass`, `heel`, `horizon`, `graph`,
-`battery`, `autopilot`…) are drawn by `widgets.c`: one LVGL object with a draw callback. On each refresh it
+`battery`, `autopilot`, `switch`, `tank`, `flow`…) are drawn by `widgets.c`: one LVGL object with a draw callback. On each refresh it
 takes a snapshot of its values, rounded to what can be seen, and redraws only when the
 snapshot changed; the callback draws from that snapshot and never touches `g_layout`. The
 editor draws the same geometry as SVG (`public/instruments.js`). Graphs, extremes and
 the timer live in the layout model, so they go on while another page shows.
+
+A `boat` widget shows a *plan*: up to 160 polygons, lines and words. Filling them on every
+frame would be too slow for the ESP32-P4's software renderer, so `plan.c` paints them once into
+a picture in PSRAM, with smooth edges, and paints it again only when a light in it changes, or
+the palette:
+
+```mermaid
+flowchart LR
+  PE["plan-editor.js<br/>drawing, points, lights"] --> MDL["plan / shape<br/>in the MDL text"]
+  PL["plans.js<br/>yachts from measures"] --> PE
+  MDL --> C["mdl.js compilePlans()<br/>rect and circle → points"]
+  C --> J["plans[] in the layout JSON<br/>only the ones shown"]
+  J --> L["layout.c<br/>shapes and points"]
+  L --> P["plan.c<br/>curves, fill, outline"]
+  P --> B["picture in PSRAM"] --> W["widgets.c<br/>boat widget"]
+  SK["state paths"] -- "a light changed" --> P
+  J --> SVG["instruments.js<br/>the same curves as SVG"]
+```
+
+*Figure 6. A drawing's way from the editor to the screen. `planFlatten()` in `mdl.js` and
+`plan_flatten()` in `plan.c` compute the same curves; `test.js` and `test_plan.c` compare them.*
 
 Portrait and landscape share one code path. The plugin sends a screen rotation
 `rot` with every layout: 90° for portrait, 0° for landscape, plus 180° for a display
@@ -258,6 +279,8 @@ degraded operation to stopping:
 | Stale or non-finite value | `--` (NaN, ±Infinity and absurd magnitudes cannot hang the formatter) |
 | Malformed or oversized layout | Rejected; the previous layout stays |
 | Unknown widget type in a newer layout | Skipped; the rest of the page renders |
+| No memory for a boat drawing's picture | The drawing is left out; the rest of the page works |
+| A switch, dimmer or stepper gets no answer | It shows what Signal K reports; a value asked for goes back after 2 s |
 | Touch controller without X/Y | Tap = next page, long press = previous page |
 | Splash image damaged in flash, or cannot be decoded | The built-in logo; a download that fails is tried again a minute later, and the image only shows from the next start, so the display never waits for it |
 | No Signal K data at start | The splash screen closes after its timeout (15 s by default) and the built-in page shows |
@@ -281,7 +304,7 @@ flowchart LR
   ACTIONS --> HANDLE["handleEvent()<br/>event → PUT or delta"]
 ```
 
-*Figure 6. The MDL compilation pipeline (`public/mdl.js`) and how the plugin
+*Figure 7. The MDL compilation pipeline (`public/mdl.js`) and how the plugin
 uses its two outputs.*
 
 The compiler is *isomorphic*: the same file runs in Node inside the plugin, in the
@@ -318,7 +341,7 @@ erDiagram
   }
 ```
 
-*Figure 7. The stored configuration. A scene names pages by id, so renaming a page breaks the scenes that use it.*
+*Figure 8. The stored configuration. A scene names pages by id, so renaming a page breaks the scenes that use it.*
 
 The **DisplaySK Remote** web app deliberately uses only standard Signal K paths
 (`displays.list`, `displays.scenes`, `displays.scene`, `displays.activeScene`) and
@@ -348,6 +371,7 @@ open to any other Signal K client.
 * TLS (`wss://`) checks that the server's certificate is the one seen first, not an
   authority, a name or an expiry date; see [tls.md](tls.md). It has run on the players and on one board
   (Olimex + C6, Wi-Fi), not yet on the Waveshare kit or over Ethernet.
+* A static address is not checked for another device using it.
 * Wi-Fi is set on the Settings screen and stored in NVS unencrypted; there is no OTA update yet.
 * Command overrides (text, colour, visibility) are not kept across a layout
   change or a display reboot.

@@ -21,6 +21,7 @@
 
 #include "esp_log.h"
 #include "hid_boot.h"
+#include "hid_touch_desc.h"
 #include "player.h"
 #include "player_config.h"
 
@@ -30,14 +31,13 @@ static const char *TAG = "sdl";
 static int s_nw;
 static SDL_Window *s_win[MAXW];
 static SDL_Renderer *s_ren[MAXW];
+static touch_queue_t s_touch;
 static SDL_Texture *s_tex[MAXW];
 static uint8_t *s_shadow;                /* the panel (or the view), XRGB8888 */
 static int s_pw, s_ph;                   /* panel */
 static int s_vw, s_vh;                   /* what the windows show: the panel, or the turned view */
 static lv_area_t s_dirty;
 static bool s_has_dirty;
-static int32_t s_px, s_py;
-static bool s_down;
 static lv_display_t *s_disp;
 
 static void present(void)
@@ -108,8 +108,10 @@ static void flush_cb(lv_display_t *d, const lv_area_t *area, uint8_t *px)
 static void pointer_cb(lv_indev_t *i, lv_indev_data_t *data)
 {
     (void)i;
-    int32_t x = s_px, y = s_py;
-    bool down = s_down;
+    uint16_t tx, ty;
+    bool more, down = touch_queue_read(&s_touch, 0, &tx, &ty, &more);
+    int32_t x = tx, y = ty;
+    data->continue_reading = more;
     if (g_cfg.turn_window) {
         /* view (as seen) -> panel frame, which LVGL rotates back */
         int rot = 0;
@@ -119,7 +121,7 @@ static void pointer_cb(lv_indev_t *i, lv_indev_data_t *data)
         case LV_DISPLAY_ROTATION_270: rot = 270; break;
         default: break;
         }
-        hid_screen_to_panel(rot, s_pw, s_ph, s_px, s_py, &x, &y);
+        hid_screen_to_panel(rot, s_pw, s_ph, tx, ty, &x, &y);
     }
     test_pointer(&x, &y, &down);
     data->point.x = x;
@@ -232,6 +234,14 @@ static uint32_t sdl_key(const SDL_KeyboardEvent *k)
     }
 }
 
+/* Queued: a quick tap goes down and up between two reads. */
+static void pointer_event(bool down, int32_t x, int32_t y, uint32_t ms)
+{
+    x = x < 0 ? 0 : x >= s_vw ? s_vw - 1 : x;
+    y = y < 0 ? 0 : y >= s_vh ? s_vh - 1 : y;
+    touch_queue_feed(&s_touch, down, (uint16_t)x, (uint16_t)y, ms);
+}
+
 /* A touch with a window also arrives as mouse events (SDL makes them). On the Linux
  * console (SDL_VIDEODRIVER=kmsdrm) SDL reads the touchscreen itself, names no window
  * and makes no mouse events: use the finger. x and y are 0..1 of the view, letterbox
@@ -250,10 +260,8 @@ static void finger_event(const SDL_TouchFingerEvent *f)
     } else if (!active || f->touchId != touch || f->fingerId != finger) {
         return;
     }
-    s_px = (int32_t)(f->x * (float)(s_vw - 1) + 0.5f);
-    s_py = (int32_t)(f->y * (float)(s_vh - 1) + 0.5f);
-    s_down = f->type != SDL_FINGERUP;
-    if (!s_down) active = false;
+    if (f->type == SDL_FINGERUP) active = false;
+    pointer_event(f->type != SDL_FINGERUP, (int32_t)(f->x * (float)(s_vw - 1) + 0.5f), (int32_t)(f->y * (float)(s_vh - 1) + 0.5f), f->timestamp);
 }
 
 bool backend_sdl_poll(void)
@@ -270,13 +278,12 @@ bool backend_sdl_poll(void)
             }
             break;
         case SDL_MOUSEMOTION:
-            s_px = e.motion.x; s_py = e.motion.y;
+            if (s_touch.raw) pointer_event(true, e.motion.x, e.motion.y, e.motion.timestamp);
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
             if (e.button.button != SDL_BUTTON_LEFT) break;
-            s_px = e.button.x; s_py = e.button.y;
-            s_down = e.type == SDL_MOUSEBUTTONDOWN;
+            pointer_event(e.type == SDL_MOUSEBUTTONDOWN, e.button.x, e.button.y, e.button.timestamp);
             break;
         case SDL_FINGERDOWN:
         case SDL_FINGERMOTION:

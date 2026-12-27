@@ -99,6 +99,14 @@ page <id> ["Title"]
 | `battery` | State of charge, volts, amps, temperature and time left of one battery | `soc=` (another state of charge path) `zones=` (on the %) | none |
 | `alert` | A notification: OK, or its state and message | | none |
 | `autopilot` | The autopilot's state, target and heading, with buttons to correct it, let it go, change its mode and tack. See [Autopilot](#autopilot). | `options="Auto:auto,Wind:wind"` (its modes, 2 to 4) `tacks=on` `heading=` (default `navigation.headingMagnetic`) | its own |
+| `tabs` | A bar with the names of the pages. A tap opens one; the page on screen is underlined. | `pages=overview,lights` (default: all, up to 8) | none (it changes the page) |
+| `switch` | ON or OFF, for a light or a pump. A tap asks for the other one. | `options="White:white,Red:red"` (exactly two, off first) `swatch=on` (two color dots) `oncolor=` `offcolor=` | `change` |
+| `dimmer` | A light: its level, by dragging, and its switch | `vertical=on` | `change`, `switch` |
+| `stepper` | A number between − and + | `step=` (default 1) `min=` `max=` (0 to 100) | `change` |
+| `card` | A box with up to 4 values, one under the other | `rows="path:unit:decimals,…"` | none |
+| `flow` | Arrows that run while `path` is not zero, and turn round when it is negative | `dir=right\|left\|up\|down` (for a positive value) `idle=` (still below this, Signal K units, default 0.1) | none |
+| `tank` | Level, percentage and litres of a tank | `capacity=` (litres; default: the tank's own capacity path) `since=on` `zones=` (on the %) | none |
+| `boat` | A drawing of the boat, whose lamps and cabins light up. See [Boat drawings](#boat-drawings). | `plan=` (its id) | none |
 
 These keys work on all widgets:
 
@@ -119,7 +127,8 @@ More keys for the first widgets:
 | `zones="..3:alarm,3..5:warn"` | `value` `bar` `dial` `heel` `graph` `battery` | Up to 4 ranges `FROM..TO:state`, in display units; leave out `FROM` or `TO` for an open end. States: `nominal` (green), `warn` (amber), `alarm` (red). `value` and `bar` turn amber in `warn`, and in `alarm` the whole box turns red. Bars, dials, heel gauges and graphs also draw the ranges. |
 | `minmax=on` | `value` | The lowest and highest value since the display started |
 | `minutes=5` | `value` | A small graph behind the number |
-| `vertical=on` | `bar` | Grows upwards, for tanks |
+| `vertical=on` | `bar` `slider` `dimmer` | Grows upwards |
+| `since=on` | `battery` `tank` | What was used or added since the display started. The command `<id>.reset=1` starts again |
 
 About the new widgets:
 
@@ -128,7 +137,7 @@ About the new widgets:
 * **`select`** sends the chosen value with `put=` or `emit=`. It shows the state the server reports, not the last tap.
 * **Graphs, extremes and timers** are kept on the display's memory: they survive page changes and layout edits that keep the widget, but not a restart. Every graph has 120 points, whatever its length.
 * **Alerts only show** the notification. They make no sound and cannot silence it.
-* They need **firmware 0.5.0** (or player 0.5.0). Older displays skip widgets they don't know; the editor's Displays tab says so.
+* `position` to `autopilot` need **firmware 0.5.0** (or player 0.5.0), `tabs` to `boat` **0.6.0**. Older displays skip widgets they don't know; the editor's Displays tab says so.
 
 ### Autopilot
 
@@ -153,6 +162,55 @@ autopilot ap label=AUTOPILOT options="Auto:auto,Wind:wind,Route:route" tacks=on
 
 > **Safety**: this is a convenience, not the autopilot's own control head. It depends on the network, the Signal K server and the plugin. Keep the real control within reach, and try every button in open water first.
 
+### Switches, dimmers and steppers
+
+![The demo's Lights page](docs/pages/x362/page2_lights.png)
+
+```
+switch  nav   label=Navigation path=electrical.switches.navigation.state
+switch  tint  label=Color path=electrical.switches.saloon.color options="White:white,Red:red" swatch=on
+dimmer  sal   label=Saloon path=electrical.switches.saloon vertical=on
+stepper limit label="SHORE LIMIT" path=electrical.ac.shore.currentLimit unit=A step=1 min=4 max=16
+```
+
+* **They send to their own path**: a PUT to `path`, unless you give another one with `put=` or `emit=`. The device that owns the path must accept it.
+* **They show what Signal K reports**, never the tap. A `stepper` and a `dimmer` show the value you asked for, for 2 seconds; if the device doesn't take it, they go back.
+* A `switch` reads `true`, any number but 0, `on` or any other word as ON, and `false`, 0, `off` or `standby` as OFF. With `options=` it compares with the two values instead. It never turns stale: many switches only report when they change.
+* A `dimmer` takes the switch itself, `path=electrical.switches.saloon`, and uses its `dimmingLevel` and `state`.
+* On a `stepper`, quick taps add up. The plugin keeps the value between `min` and `max`, too.
+* They take no `toggle`, `value=` or `trigger=`; use a `button` for those.
+
+### Boat drawings
+
+![The demo's Overview page](docs/pages/x362/page1_overview.png)
+
+A `plan` is a drawing: a side view, a top view, or anything else. It comes before the pages, and `boat` widgets show it, scaled to fit. The editor draws them for you ([Boat drawings](README.md#boat-drawings)); this is the text it writes:
+
+```
+plan top "Our boat" view=top w=1190 h=460
+  shape poly points="60,90 700,40~ 1130,230 700,420~ 60,370" fill=bg stroke=fg width=6
+  shape rect at=430,120 size=250,220 fill=panel stroke=dim state=electrical.switches.saloon.state oncolor=#ffe9a8
+  shape circle at=1110,200 r=12 fill=line state=electrical.switches.navigation.state oncolor=port
+  shape text "SALOON" at=555,230
+
+page lights "Lights"
+  layout free
+  boat b plan=top x=10 y=76 w=800 h=310
+```
+
+| Shape | Its place | Style |
+|---|---|---|
+| `poly` | `points="x,y x,y …"`, closed. `~` after a point makes the outline curve through it | `fill` `stroke` `width` |
+| `line` | `points=`, open | `stroke` `width` |
+| `rect` | `at=x,y` (top left) `size=w,h` | `fill` `stroke` `width` |
+| `circle` | `at=x,y` (center) `r=` one radius, or two: `r=20,10` | `fill` `stroke` `width` |
+| `text` | `at=x,y`, up to 15 characters | `color` `font` `align` |
+
+* **Lights**: with `state=` (a path) and `oncolor=`, a shape takes that color while the path is on, read as a `switch` reads it.
+* Shapes are painted in order: the last one is in front. Coordinates are whole numbers, in units of your choice (1 cm in the demo).
+* At night everything is red, a color of your own too.
+* Only the drawings a page shows are sent to the display.
+
 **Units** convert the Signal K SI value for display:
 
 | Unit | Shows |
@@ -164,7 +222,8 @@ autopilot ap label=AUTOPILOT options="Auto:auto,Wind:wind,Route:route" tacks=on
 | `bearing` | 0–359° |
 | `m`, `ft`, `nm` | Distance or depth |
 | `C` | Degrees Celsius |
-| `V`, `A` | Volts, amps |
+| `V`, `A`, `W`, `Hz` | Volts, amps, watts, hertz |
+| `l` | Litres (Signal K has m³) |
 | `%` | A 0–1 ratio shown as a percentage |
 
 A widget's `min` and `max` are in the units it displays.
@@ -178,7 +237,8 @@ Any widget becomes **active** when it has `events=`, an action, or `goto=`.
 | `click` | Tap and release. It isn't sent if the finger swiped. |
 | `long` | Held for the long-press time (1 s by default) |
 | `press` / `release` | Finger down / finger up. A release is always sent after a press, even if the finger slides away. |
-| `change` | A slider was released (the value is in Signal K SI units), or a choice of a `select` was tapped (its value). |
+| `change` | A slider was released (the value is in Signal K SI units), or a choice of a `select` was tapped (its value). Also a tap on a `switch` or a `stepper`, and the end of a drag on a `dimmer`. |
+| `switch` | The ON/OFF button of a `dimmer` was tapped |
 | `standby`, `mode`, `adjust`, `tack` | A button of an `autopilot` (value: the mode; the degrees; −1 port, 1 starboard). It always sends these; they are not for `events=`. |
 
 Each event reaches the plugin as `{page, id, event, value}`. The plugin re-publishes
@@ -193,7 +253,7 @@ widget's action:
 | `toggle` | The value sent is the opposite of the current one (read from `state=`, or from `put`/`emit`) |
 | `value=X` | Sends this value (`true`, `false`, a number or a string). Without it, the event's value is sent, or `true`. |
 | `value.press=X value.release=Y` | A different value for each event. This also sets `events=`. |
-| `trigger=event` | Which event runs the action (default: `click`, or `change` for sliders and selects) |
+| `trigger=event` | Which event runs the action (default: `click`, or `change` for sliders, selects, switches, dimmers and steppers) |
 | `goto=next\|prev\|<page id>` | Changes page on the display itself, so it reacts instantly |
 
 ## Commands to the display (Nextion style)
@@ -205,7 +265,7 @@ bsp.text="hi"          # text of a text or button widget
 dpt.visible=0          # hide or show a widget
 soc.color=port         # color, or bg=, as a slot name or #rrggbb
 soc.value=0.5          # value for a widget without a path (SI units)
-bsp.reset=1            # clears minmax and the graph, sets a timer back
+bsp.reset=1            # clears minmax, the graph and "since start", sets a timer back
 page wind              # page id, index, next or prev
 night on
 ```
@@ -231,9 +291,13 @@ See `signalk-plugin/examples/default.mdl`. It has four pages:
 
 `signalk-plugin/examples/boat-data.mdl` is a full-size one: 16 grid pages and 80 values from a real boat, made with the editor's **⚡ From Signal K** and edited by hand ([docs/examples.md §8](docs/examples.md#8-a-real-boats-data-made-with-from-signal-k)).
 
+`signalk-plugin/examples/x362.mdl` is the [demo boat](demo/README.md): tabs, switches, dimmers, tanks, power flow, and a side and a top drawing.
+
 ## Limits
 
 * 16 pages, 160 widgets (32 per page) and 128 different Signal K paths
-* 16 graphs (`graph`, or `value` with `minutes=`) and 16 `select` and `autopilot` widgets
+* 16 graphs (`graph`, or `value` with `minutes=`) and 16 `select`, `autopilot` and `switch` widgets with `options=`
+* 8 tabs in a bar, 4 values on a card
+* 4 drawings in use, 160 shapes and 2000 points in all of them, 64 points a shape
 * Ids: 15 characters. Text: 31 characters. Labels: 15 characters. `select` option labels and values: 15 characters each.
 * Large numbers use a digits-only font. A `value` widget that receives a string (for example `ON`) switches to a text font.

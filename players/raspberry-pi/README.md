@@ -1,15 +1,18 @@
 # DisplaySK player: Raspberry Pi 4 and Raspberry Pi 5
 
-Pi 4 and Pi 5 have two micro-HDMI outputs, and you can run the player in one of six set-ups:
+Pi 4 and Pi 5 have two micro-HDMI outputs, and you can run the player in one of seven set-ups:
 
 | Set-up | Config (`conf/`) | What you get |
 |---|---|---|
 | console, one screen | `console-single.conf` | as on [`raspberry-pi-lite`](../raspberry-pi-lite/): full screen through DRM, `/dev/input`, Wi-Fi on the Settings screen |
+| console, one small touchscreen (800×480) | `console-small.conf` | the same, on a 1280×768 panel scaled to the screen |
 | console, two screens mirrored | `console-mirror.conf` | one DisplaySK, the same picture on HDMI-A-1 and HDMI-A-2 |
 | console, two independent screens | `console-independent.conf` | two DisplaySKs (e.g. `cockpit` and `helm`), each with its own layout, page and Settings; each HDMI output is leased (DRM lease) to its own player process |
 | desktop, one screen | `desktop.conf` | a full-screen window, started with the desktop |
 | desktop, mirrored | `desktop-mirror.conf` | one window per monitor, the same picture (or use the desktop's own mirroring) |
 | desktop, independent | `desktop-independent.conf` | two full-screen windows, one DisplaySK each |
+
+For a console player from an empty SD card, follow [the guide](../../docs/raspberry-pi-image.md) with this folder's player.
 
 ## Install
 
@@ -30,10 +33,10 @@ sudo systemctl start displaysk-player
 
 ## A small display (DSI, 800×480), or no `sudo`
 
-Keep `size = 1280x720` in the desktop set-up: the window is scaled to the screen. With
-`size = 800x480`, Settings and the 1280×720 layouts do not fit. The console (DRM) back-end
-does not scale: use the desktop for such a display, or SDL on the console (below). This also
-suits a Raspberry Pi 3 with the desktop image.
+Every set-up scales the picture to the screen. Keep `size = 1280x720`, or use `1280x768`, which has
+the shape of an 800×480 display and leaves no black borders. With `size = 800x480`, Settings and the
+usual layouts do not fit. The [demo](../../demo/README.md#on-a-small-touchscreen) has pages made for such a
+display, with large targets. All this also suits a Raspberry Pi 3.
 
 `install.sh desktop` needs `sudo` only to copy the player to `/usr/local/bin`. Without it,
 from this folder:
@@ -50,7 +53,7 @@ the player for good, stop `lwrespawn` first. The log is in `~/.xsession-errors`.
 
 ### Without the desktop
 
-SDL can draw on the console too, and scales the picture there. Compared with the desktop, a
+Use `conf/console-small.conf` (DRM). SDL can draw on the console too, also scaled. Compared with the desktop, a
 Pi 3 B+ booted in 44 s instead of 53 s and used 221 MB of memory instead of 377 MB. It is the
 console set-up (`displaysk-player.service`) with two changes:
 
@@ -60,6 +63,24 @@ console set-up (`displaysk-player.service`) with two changes:
 The Pi must start without the desktop, which otherwise holds the screen:
 `sudo systemctl set-default multi-user.target`. Touch needs a player newer than 0.5.1, which
 ignores the touchscreen in this mode.
+
+## Switching off by cutting the power
+
+On a boat the display usually loses its power with the breaker, and a write cut short can damage the SD card's file
+system. Once everything is installed and working (console set-up; with the desktop, the player's own settings in the home folder are not kept):
+
+```sh
+sudo sh ../common/protect-sd.sh on      # restarts the Pi
+```
+
+* The card becomes read-only (`overlayroot`, as raspi-config's *Overlay File System*, and `/boot/firmware`). The system runs on a copy in memory.
+* What you change on the display is kept: its settings, the Signal K token and the Wi-Fi network. They are written to the card within about 10 seconds, and at a proper shutdown; only then is it writable. **Wait half a minute after changing a setting** before you cut the power.
+* Any other change on the Pi is gone at the next start, and automatic update checks are off. To update the player, unpack the new release and run `sudo displaysk-protect-sd update` with its `raspberry-pi…` folder: it tries the new player on the screen, goes back if it does not keep running, and then writes it to the card. No restart of the Pi. `sudo displaysk-protect-sd update back` returns to the one before.
+* For system updates: `sudo displaysk-protect-sd off` (restarts), update, then `sudo displaysk-protect-sd on`.
+* `displaysk-protect-sd status` shows the state. A Pi has no clock: without a network it starts at the time of the last saved change.
+* If it does not start any more: put the card in a computer and delete `overlayroot=tmpfs ` from `cmdline.txt`.
+
+This lowers the risk, but nothing protects a poor card or a weak supply: `vcgencmd get_throttled` should say `0x0`.
 
 ## Two independent screens
 

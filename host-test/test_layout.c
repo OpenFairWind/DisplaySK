@@ -238,6 +238,87 @@ static void test_widgets(void)
     assert(!layout_clock_text("yesterday", 0, CF_HM, s, sizeof s, d, sizeof d) && !layout_clock_text(NULL, 0, CF_HM, s, sizeof s, d, sizeof d));
 }
 
+/* 0.6.0: switches, tanks, drawings; the same cases as test.js */
+static void test_panel(void)
+{
+#define BOX "\"x\":0,\"y\":0,\"w\":300,\"h\":100"
+    layout_t *M = parse("{\"id\":\"s\",\"t\":\"switch\"," BOX ",\"path\":\"s.state\",\"ev\":[\"change\"]},"
+        "{\"id\":\"c\",\"t\":\"switch\"," BOX ",\"path\":\"c.color\",\"opts\":[\"White\",\"Red\"],\"vals\":[\"white\",\"red\"],\"swatch\":true,\"ev\":[\"change\"]},"
+        "{\"id\":\"d\",\"t\":\"dimmer\"," BOX ",\"path\":\"d.dimmingLevel\",\"p\":[\"d.state\"],\"vert\":true,\"ev\":[\"change\",\"switch\"]},"
+        "{\"id\":\"st\",\"t\":\"stepper\"," BOX ",\"path\":\"a.limit\",\"unit\":\"A\",\"dec\":0,\"step\":2,\"min\":4,\"max\":16},"
+        "{\"id\":\"k\",\"t\":\"card\"," BOX ",\"path\":\"a.v\",\"p\":[\"a.p\"],\"units\":[\"V\",\"W\"],\"decs\":[0,1]},"
+        "{\"id\":\"f\",\"t\":\"flow\"," BOX ",\"path\":\"a.i\",\"dir\":\"up\",\"idle\":0.5},"
+        "{\"id\":\"t\",\"t\":\"tank\"," BOX ",\"path\":\"t.currentLevel\",\"p\":[\"t.capacity\"],\"since\":true},"
+        "{\"id\":\"t2\",\"t\":\"tank\"," BOX ",\"path\":\"t.currentLevel\",\"cap\":200},"
+        "{\"id\":\"tb\",\"t\":\"tabs\"," BOX ",\"pages\":[0,3,-1,99]},"
+        "{\"id\":\"b\",\"t\":\"boat\"," BOX ",\"plan\":\"nope\"}");
+    assert(M->nwidgets == 9 && layout_find_widget(M, "b") < 0);   /* no such drawing: left out */
+    lwidget_t *w = M->wd;
+    assert(w[0].type == WT_SWITCH && w[1].swatch && w[2].type == WT_DIMMER && w[2].vert && w[3].step == 2 && w[4].nrows == 2);
+    assert(w[4].runit[0] == U_V && w[4].runit[1] == U_W && w[4].rdec[1] == 1 && w[5].dir == DIR_UP && w[5].idle == 0.5f && w[7].cap == 200);
+    assert(w[8].tabs == 1);   /* only pages that exist */
+    /* a switch is never stale; objects and text count as mdl.js switchState() says */
+    assert(layout_switch(M, &w[0], w[0].path) == -1);
+    setj(M, "s.state", "true", 1);
+    assert(layout_switch(M, &w[0], w[0].path) == 1 && layout_switch(M, &w[0], w[0].path) == 1);
+    const char *off[] = { "false", "0", "\"off\"", "\"OFF\"", "\"0\"", "\"standby\"" }, *on[] = { "1", "\"on\"", "0.4", "\"charge\"" };
+    for (int i = 0; i < 6; i++) { setj(M, "s.state", off[i], 2); assert(layout_switch(M, &w[0], w[0].path) == 0); }
+    for (int i = 0; i < 4; i++) { setj(M, "s.state", on[i], 2); assert(layout_switch(M, &w[0], w[0].path) == 1); }
+    setj(M, "c.color", "\"red\"", 1);   assert(layout_switch(M, &w[1], w[1].path) == 1);
+    setj(M, "c.color", "\"white\"", 1); assert(layout_switch(M, &w[1], w[1].path) == 0);
+    setj(M, "c.color", "\"blue\"", 1);  assert(layout_switch(M, &w[1], w[1].path) == -1);
+    /* steps: on their grid, inside the limits */
+    assert(layout_step(&w[3], 10, 1) == 12 && layout_step(&w[3], 9.5, 1) == 10 && layout_step(&w[3], 9.5, -1) == 8);
+    assert(layout_step(&w[3], 16, 1) == 16 && layout_step(&w[3], 4, -1) == 4 && layout_step(&w[3], 400, 1) == 16);
+    assert(isfinite(layout_step(&w[3], NAN, 1)) || isnan(layout_step(&w[3], NAN, 1)));   /* returns */
+    /* a tank: litres from its capacity path or its own; the change since the start, and reset */
+    double v;
+    assert(layout_tank_litres(M, &w[6]) == 0 && layout_tank_litres(M, &w[7]) == 200);
+    setj(M, "t.capacity", "0.136", 1);
+    assert(fabs(layout_tank_litres(M, &w[6]) - 136) < 1e-9);
+    assert(!layout_since(M, &w[6], 1000, &v));
+    setj(M, "t.currentLevel", "0.8", 1000);
+    layout_tick(M, 1000);
+    setj(M, "t.currentLevel", "0.5", 2000);
+    layout_tick(M, 2000);
+    assert(layout_since(M, &w[6], 2000, &v) && fabs(v + 0.3) < 1e-6 && !layout_since(M, &w[7], 2000, &v));
+    cJSON *one = cJSON_CreateNumber(1);
+    assert(layout_command(M, "t", "reset", one));
+    cJSON_Delete(one);
+    layout_tick(M, 2100);
+    assert(layout_since(M, &w[6], 2100, &v) && fabs(v) < 1e-6);
+
+    /* the demo boat: its drawings, as the compiler made them */
+    if (fopen("sim/.build/x362.json", "rb")) {
+        char err[80], *json = slurp("sim/.build/x362.json");
+        cJSON *j = cJSON_Parse(json);
+        assert(layout_parse(M, j, err, sizeof err));
+        assert(M->npages == 4 && M->nplans == 2 && M->nshapes > 30 && M->nshapes <= L_MAX_SHAPES && M->npoints <= L_MAX_POINTS);
+        assert(M->wd[layout_find_widget(M, "side1")].plan == 0 && M->wd[layout_find_widget(M, "tabs1")].tabs == 0xF);
+        int lit = 0;
+        for (int i = 0; i < M->nshapes; i++) { assert(M->shapes[i].first + M->shapes[i].n <= M->npoints); lit += M->shapes[i].state >= 0; }
+        assert(lit > 10);
+        cJSON_Delete(j);
+        free(json);
+    }
+    /* hostile drawings: skipped or cut, never past the arrays */
+    static char big[400000];
+    int k = snprintf(big, sizeof big, "{\"v\":2,\"w\":1280,\"h\":720,\"pages\":[{\"id\":\"a\",\"widgets\":[{\"id\":\"b\",\"t\":\"boat\"," BOX ",\"plan\":\"p\"}]}],"
+                         "\"plans\":[7,{\"id\":\"q\"},{\"id\":\"p\",\"w\":0,\"h\":-4,\"shapes\":[null,{\"k\":\"blob\"},{\"k\":\"poly\",\"pts\":[1]},{\"k\":\"line\",\"pts\":[1,2,\"x\",4],\"s\":7}");
+    for (int i = 0; i < 300; i++) {
+        k += snprintf(big + k, sizeof big - k, ",{\"k\":\"poly\",\"s\":\"1\",\"pts\":[1e9,-1e9");
+        for (int q = 0; q < 70; q++) k += snprintf(big + k, sizeof big - k, ",%d,2", q);
+        k += snprintf(big + k, sizeof big - k, "]}");
+    }
+    snprintf(big + k, sizeof big - k, "]},{\"id\":\"r\"},{\"id\":\"s\"},{\"id\":\"t\"},{\"id\":\"u\"}]}");
+    cJSON *j = cJSON_Parse(big);
+    char err[80];
+    assert(j);
+    if (layout_parse(M, j, err, sizeof err)) assert(M->nplans <= L_MAX_PLANS && M->nshapes <= L_MAX_SHAPES && M->npoints <= L_MAX_POINTS);
+    cJSON_Delete(j);
+#undef BOX
+}
+
 int main(void)
 {
     /* units */
@@ -248,6 +329,7 @@ int main(void)
     assert(!strcmp(fmt(U_BEARING, 0, D2R(359.7)), "0\xC2\xB0"));
     assert(!strcmp(fmt(U_C, 1, 293.15), "20.0"));
     assert(!strcmp(fmt(U_RAW, 1, -0.01), "0.0"));
+    assert(!strcmp(fmt(U_W, 0, 840.4), "840") && !strcmp(fmt(U_L, 0, 0.136), "136"));
     assert(fabs(unit_to_display(U_ANGLE, D2R(-30)) + 30) < 1e-9);
     /* hostile values from a delta: must return (no hang) and show "--" */
     assert(strstr(fmt(U_ANGLE, 0, 1e20), "\xC2\xB0"));   /* nonsense, but it returns */
@@ -257,7 +339,7 @@ int main(void)
     assert(!strcmp(fmt(U_ANGLE, 0, D2R(-42 - 3600)), "42\xC2\xB0P"));   /* large but sane: still wraps */
     assert(!strcmp(fmt(U_ANGLE, 0, D2R(540)), "180\xC2\xB0"));
     assert(fabs(unit_to_display(U_ANGLE, D2R(181)) + 179) < 1e-9);
-    for (int u = U_RAW; u <= U_PCT; u++) {
+    for (int u = U_RAW; u <= U_L; u++) {
         if (u == U_ANGLE || u == U_BEARING) continue;
         assert(fabs(unit_to_si(u, unit_to_display(u, 12.5)) - 12.5) < 1e-9);
     }
@@ -342,6 +424,7 @@ int main(void)
 
     test_pilot();
     test_widgets();
+    test_panel();
 
     /* bad input */
     cJSON *bad = cJSON_Parse("{\"v\":1,\"pages\":[]}");

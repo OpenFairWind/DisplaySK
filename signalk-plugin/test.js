@@ -186,6 +186,72 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   assert.strictEqual(mdl.generate(entries, { groups: [] }).pages, 0)
 }
 
+/* --------------------------- switch panel widgets, the boat's drawings (0.6.0) -- */
+{
+  const PLAN = '\nplan p "Boat" view=top w=200 h=100\n  shape poly points="0,0 100,0~ 100,50 0,50" fill=panel stroke=fg width=4 state=a.state oncolor=#ffe9a8\n  shape circle at=50,50 r=10,20\n  shape rect at=1,2 size=3,4 fill=line\n  shape line points="0,0 9,9"\n  shape text "SALOON" at=10,20 align=left state=a.state\n'
+  const page = (line, plan = '') => mdl.compile(`display orientation=landscape\n${plan}\npage a "A"\n  layout stack\n  ${line}\npage b "B"\n  layout stack\n  value other path=x.y\n`)
+  const one = (line, plan) => page(line, plan).layout.pages[0].widgets[0]
+  const bad = (line, re, plan) => assert.throws(() => page(line, plan), re, line)
+  // the demo boat uses every one of them, without warnings, and survives print and parse
+  const X = fs.readFileSync(__dirname + '/examples/x362.mdl', 'utf8')
+  const xc = mdl.compile(X)
+  assert.deepStrictEqual(xc.warnings, [])
+  assert.deepStrictEqual(mdl.NEW_TYPES[1].types.filter(t => !xc.layout.pages.some(p => p.widgets.some(w => w.t === t))), [], 'every new type is in the example')
+  assert.deepStrictEqual(mdl.compile(mdl.print(mdl.parse(X))).layout, xc.layout)
+  assert.ok(JSON.stringify(xc.layout).length < 40000, 'well under the 96 KB the firmware receives')
+  assert.deepStrictEqual(xc.layout.plans.map(p => p.id), ['side', 'top'])
+  for (const p of ['electrical.switches.steaming.state', 'electrical.switches.deck.state']) assert.ok(xc.paths.includes(p), 'the lights of a drawing are subscribed: ' + p)
+  // the same boat on a small screen: large targets, inside the panel, nothing on top of anything
+  const small = mdl.compile(fs.readFileSync(__dirname + '/examples/x362-small.mdl', 'utf8'))
+  assert.deepStrictEqual([small.warnings, small.layout.w, small.layout.h, small.layout.pages.length], [[], 1280, 768, 5])
+  assert.deepStrictEqual(small.layout.plans, xc.layout.plans.filter(p => p.id === 'top'))
+  for (const p of small.layout.pages) {
+    for (const w of p.widgets) {
+      assert.ok(w.x >= 0 && w.y >= 0 && w.x + w.w <= 1280 && w.y + w.h <= 768 && w.h >= 96, w.id)
+      for (const o of p.widgets) assert.ok(o === w || o.x >= w.x + w.w || w.x >= o.x + o.w || o.y >= w.y + w.h || w.y >= o.y + o.h, w.id + ' ' + o.id)
+    }
+  }
+  // its drawings are what plans.js makes of the measures
+  const Plans = require('./public/plans.js')
+  for (const v of ['side', 'top']) {
+    assert.deepStrictEqual(mdl.compilePlans({ plans: [Plans.make(v, Plans.BOATS.x362)] })[v], xc.layout.plans.find(p => p.id === v))
+    for (const b of Object.values(Plans.BOATS)) assert.ok(mdl.compilePlans({ plans: [Plans.make(v, b)] })[v].shapes.length > 10)
+  }
+  // compiled keys
+  assert.deepStrictEqual([one('tabs t').pages, one('tabs t pages=b').pages, one('tabs t').ev], [[0, 1], [1], undefined])
+  assert.deepStrictEqual([one('switch s path=a.state').ev, one('switch s path=a.state').vals], [['change'], undefined])
+  const tint = one('switch s path=a.color options="White:white,Red:red" swatch=on')
+  assert.deepStrictEqual([tint.opts, tint.vals, tint.swatch], [['White', 'Red'], ['white', 'red'], true])
+  const dm = one('dimmer d path=electrical.switches.x vertical=on')
+  assert.deepStrictEqual([dm.path, dm.p, dm.ev, dm.vert], ['electrical.switches.x.dimmingLevel', ['electrical.switches.x.state'], ['change', 'switch'], true])
+  const st = one('stepper s path=a.b unit=A step=0.5')
+  assert.deepStrictEqual([st.step, st.min, st.max], [0.5, 0, 100])
+  const cd = one('card c rows="a.v:V:0,a.p:W,a.s"')
+  assert.deepStrictEqual([cd.path, cd.p, cd.units, cd.decs.length], ['a.v', ['a.p', 'a.s'], ['V', 'W', 'raw'], 3])
+  assert.deepStrictEqual([one('flow f path=a.b').dir, one('flow f path=a.b').idle], ['right', 0.1])
+  assert.deepStrictEqual([one('tank t path=tanks.fuel.0').path, one('tank t path=tanks.fuel.0').p, one('tank t path=tanks.fuel.0 capacity=80 since=on').cap], ['tanks.fuel.0.currentLevel', ['tanks.fuel.0.capacity'], 80])
+  bad('tabs t pages=zz', /zz/); bad('tabs t goto=b', /tabs/); bad('switch s', /needs path/); bad('switch s path=a options="A:1,B:2,C:3"', /two|2/)
+  bad('dimmer d path=a events=click', /dimmer/); bad('switch s path=a toggle', /own values/); bad('switch s path=a value=1', /own values/); bad('stepper s path=a step=0', /range/)
+  bad('flow f path=a dir=sideways', /dir/); bad('card c rows="a:V,b:V,c:V,d:V,e:V"', /4/); bad('boat b', /plan=/); bad('boat b plan=zz', /no plan/)
+  // drawings
+  const P = page('boat b plan=p', PLAN).layout.plans[0]
+  assert.deepStrictEqual([P.w, P.h, P.shapes.map(s => s.k)], [200, 100, ['poly', 'poly', 'poly', 'line', 'text']])
+  assert.deepStrictEqual(P.shapes[0], { k: 'poly', pts: [0, 0, 100, 0, 100, 50, 0, 50], s: '0100', fill: 'panel', stroke: 'fg', sw: 4, state: 'a.state', on: '#ffe9a8' })
+  assert.deepStrictEqual([P.shapes[1].pts.length, P.shapes[1].s, P.shapes[1].stroke, P.shapes[2].pts], [24, '111111111111', 'fg', [1, 2, 4, 2, 4, 6, 1, 6]])
+  assert.strictEqual(page('value v path=x.y', PLAN).layout.plans, undefined, 'a drawing nobody shows is not sent')
+  const shp = s => `plan p "P"\n  shape ${s}\n`
+  bad('boat b plan=p', /points/, shp('poly points="0,0 1,1"')); bad('boat b plan=p', /unknown shape/, shp('blob at=1,1')); bad('boat b plan=p', /not an attribute|unknown/, shp('line points="0,0 1,1" fill=fg'))
+  bad('boat b plan=p', /state=/, shp('rect at=1,1 size=2,2 oncolor=fg')); bad('boat b plan=p', /words/, shp('text at=1,1')); bad('boat b plan=p', /points/, shp(`line points="${'1,1 '.repeat(65)}"`))
+  bad('boat b plan=p', /max 160/, 'plan p "P"\n' + '  shape line points="0,0 1,1"\n'.repeat(161))
+  bad('boat b plan=p', /duplicate/, shp('line points="0,0 1,1"').repeat(2))
+  // the same numbers as test_plan.c and test_layout.c
+  const f = mdl.planFlatten([0, 0, 100, 0, 100, 50, 0, 50], '0100', false)
+  assert.deepStrictEqual([f.length / 2, f[8], f[9], f[16], f[17]], [18, 56.25, -3.125, 100, 0])
+  assert.deepStrictEqual([undefined, true, false, 0, 'off', 'OFF', '0', 'standby', 1, 'on', 0.4, 'charge', {}].map(v => mdl.switchState(null, v)), [-1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, -1])
+  assert.deepStrictEqual(['white', 'red', 'blue'].map(v => mdl.switchState(tint, v)), [0, 1, -1])
+  assert.deepStrictEqual([mdl.format('W', 0, 840.4).text, mdl.format('l', 0, 0.136).text], ['840', '136'])
+}
+
 /* ----------------------------------------- drawn widgets, zones, graphs -- */
 {
   const one = (line, extra = '') => mdl.compile(`display orientation=landscape\npage a "A"\n  layout stack\n  ${line}\n${extra}`).layout.pages[0].widgets[0]
@@ -194,7 +260,7 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
   const INST = fs.readFileSync(__dirname + '/examples/instruments.mdl', 'utf8')
   const ic = mdl.compile(INST)
   assert.deepStrictEqual(ic.warnings, [])
-  assert.deepStrictEqual(mdl.NEW_TYPES.types.filter(t => !ic.layout.pages.some(p => p.widgets.some(w => w.t === t))), [], 'every new type is in the example')
+  assert.deepStrictEqual(mdl.NEW_TYPES[0].types.filter(t => !ic.layout.pages.some(p => p.widgets.some(w => w.t === t))), [], 'every new type is in the example')
   assert.deepStrictEqual(mdl.compile(mdl.print(mdl.parse(INST))).layout, ic.layout)
   // paths: one scalar per entry, in the order widgets.c expects
   assert.deepStrictEqual([one('position p').path, one('position p').p], ['navigation.position.latitude', ['navigation.position.longitude']])
@@ -457,9 +523,9 @@ function harness (opts, extra) {
     const r = h.puts[p]('vessels.self', p, v, resolve)
     if (r.state !== 'PENDING') resolve(r)
   })
-  h.call = (route, body, params) => new Promise(resolve => {
+  h.call = (route, body, params, query) => new Promise(resolve => {
     const res = { code: 200, headers: {}, status (c) { this.code = c; return this }, json (j) { resolve({ code: this.code, body: j }) }, type (t) { this.headers.type = t; return this }, set (k, v) { this.headers[k] = v; return this }, send (s) { resolve({ code: this.code, body: s, type: this.headers.type }) }, sendFile (f) { resolve({ code: this.code, file: f }) } }
-    h.routes[route]({ body, params: params || {}, get: () => undefined }, res)
+    h.routes[route]({ body, params: params || {}, query: query || {}, get: () => undefined }, res)
   })
   return h
 }
@@ -761,6 +827,26 @@ function harness (opts, extra) {
     const ho = harness({}, { dir: hs.dir })
     assert.ok(ho.routes['GET /splash/:hash'])
     ho.plugin.stop()
+  }
+
+  /* ---------------------------------- switches, dimmers, steppers (0.6.0) -- */
+  {
+    const PM = 'page p "P"\n  switch lamp path=e.lamp.state\n  switch tint path=e.tint options="White:white,Red:red"\n  dimmer dim path=e.dim\n  dimmer pub path=e.pub emit=x.pub.dimmingLevel\n  stepper lim path=e.lim unit=A min=4 max=16\n  stepper temp path=e.temp unit=C min=5 max=30\n'
+    const hc = harness({ layouts: [{ id: 'l', mdl: PM }], displays: [{ id: 'mast', layout: 'l' }] })
+    const send = (id, event, value) => hc.put('displays.mast.event', { page: 'p', id, event, value })
+    for (const [id, e, v] of [['lamp', 'change', 1], ['lamp', 'change', 0], ['tint', 'change', 1], ['dim', 'change', 0.4], ['dim', 'change', 7], ['dim', 'switch', 0], ['lim', 'change', 11], ['lim', 'change', 99], ['lim', 'change', -1]]) assert.strictEqual((await send(id, e, v)).statusCode, 200, `${id} ${v}`)
+    assert.deepStrictEqual(hc.putSelf, [['e.lamp.state', true], ['e.lamp.state', false], ['e.tint', 'red'], ['e.dim.dimmingLevel', 0.4], ['e.dim.dimmingLevel', 1], ['e.dim.state', false], ['e.lim', 11], ['e.lim', 16], ['e.lim', 4]])
+    assert.strictEqual(hc.last('displays.mast.event').value, 4, 'others hear the checked value')
+    hc.putSelf.length = 0
+    await send('temp', 'change', 400)
+    assert.ok(Math.abs(hc.putSelf[0][1] - 303.15) < 1e-9, 'limits are display units, values SI')
+    // nonsense reaches nothing
+    hc.putSelf.length = 0
+    for (const [id, e, v] of [['lamp', 'change', 2], ['lamp', 'change', 'on'], ['lamp', 'change'], ['tint', 'change', 'red'], ['dim', 'change', null], ['dim', 'change', '0.4'], ['dim', 'switch', 0.5], ['lim', 'change', {}]]) assert.strictEqual((await send(id, e, v)).statusCode, 400, `${id} ${JSON.stringify(v)}`)
+    assert.deepStrictEqual(hc.putSelf, [])
+    // an example to start a layout from: only the names we ship
+    assert.strictEqual((await hc.call('GET /api/example', null, {}, { name: '../index' })).code, 404)
+    hc.plugin.stop()
   }
 
   /* ------------------------------------------------------- autopilot -- */

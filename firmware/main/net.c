@@ -44,6 +44,128 @@ static SemaphoreHandle_t s_mtx;
 bool net_up(void) { return s_eth_ip || s_wifi_ip; }
 unsigned net_route_changes(void) { return s_route_changes; }
 
+/* -------------------------------------------------------------- address -- */
+/* DHCP or a fixed address for each interface. A change is made in the event
+   task, where the link events are handled too: the interface goes down, gets
+   its new setting and comes up again, as after a cable or Wi-Fi drop. */
+#define NVS_NS "mast"
+static const char *const k_ip_key[NET_IF_COUNT] = { "ip_eth", "ip_wifi" };
+static const char *const k_if_name[NET_IF_COUNT] = { "ethernet", "wifi" };
+static esp_netif_t *s_netif[NET_IF_COUNT];
+static net_ip_t s_ip_cfg[NET_IF_COUNT];      /* under s_mtx */
+static bool s_link[NET_IF_COUNT];            /* cable in, Wi-Fi associated (event task only) */
+ESP_EVENT_DEFINE_BASE(NET_IP_CHANGED);
+
+static void ip_configure(net_if_t i)
+{
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    const net_ip_t a = s_ip_cfg[i];
+    xSemaphoreGive(s_mtx);
+    esp_netif_t *nif = s_netif[i], *def = esp_netif_get_default_netif();
+    /* the calls below clear the DNS servers of every interface: keep the one in use */
+    esp_netif_dns_info_t keep;
+    const bool other = def && def != nif && esp_netif_get_dns_info(def, ESP_NETIF_DNS_MAIN, &keep) == ESP_OK;
+    if (a.fixed) {
+        esp_netif_ip_info_t ip = { 0 };
+        esp_netif_dns_info_t dns = { .ip.type = ESP_IPADDR_TYPE_V4 };
+        esp_netif_dhcpc_stop(nif);      /* "already stopped" is fine */
+        ip.ip.addr = esp_ip4addr_aton(a.ip);
+        ip.netmask.addr = esp_ip4addr_aton(a.mask);
+        if (a.gw[0]) ip.gw.addr = esp_ip4addr_aton(a.gw);
+        esp_err_t err = esp_netif_set_ip_info(nif, &ip);
+        if (a.dns[0]) dns.ip.u_addr.ip4.addr = esp_ip4addr_aton(a.dns);
+        if (err == ESP_OK) err = esp_netif_set_dns_info(nif, ESP_NETIF_DNS_MAIN, &dns);
+        if (err != ESP_OK) ESP_LOGE(TAG, "%s: address refused (%s)", k_if_name[i], esp_err_to_name(err));
+        ESP_LOGI(TAG, "%s: fixed address %s, mask %s, gateway %s, DNS %s", k_if_name[i], a.ip, a.mask,
+                 a.gw[0] ? a.gw : "none", a.dns[0] ? a.dns : "none");
+    } else {
+        ESP_LOGI(TAG, "%s: address from DHCP", k_if_name[i]);
+        esp_netif_dhcpc_start(nif);     /* the interface is down: DHCP starts with the link */
+    }
+    if (other) esp_netif_set_dns_info(def, ESP_NETIF_DNS_MAIN, &keep);
+}
+
+static void ip_changed(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    const net_if_t i = (net_if_t)id;
+    volatile bool *up = i == NET_IF_ETH ? &s_eth_ip : &s_wifi_ip;
+    if (*up && (i == NET_IF_ETH || !s_eth_ip)) s_route_changes++;   /* it carried the traffic: connect again */
+    *up = false;
+    if (s_link[i]) esp_netif_action_disconnected(s_netif[i], base, id, NULL);
+    ip_configure(i);
+    if (s_link[i]) esp_netif_action_connected(s_netif[i], base, id, NULL);
+}
+
+/* The interface exists: use its saved setting. */
+static void ip_start(net_if_t i, esp_netif_t *nif)
+{
+    char t[NIP_SAVED_MAX] = "";
+    size_t n = sizeof t;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_str(h, k_ip_key[i], t, &n) != ESP_OK) t[0] = 0;
+        nvs_close(h);
+    }
+    nip_load(t, &s_ip_cfg[i]);
+    s_netif[i] = nif;
+    if (s_ip_cfg[i].fixed) ip_configure(i);
+    ESP_ERROR_CHECK(esp_event_handler_register(NET_IP_CHANGED, i, ip_changed, NULL));
+}
+
+bool net_ip_get(net_if_t i, net_ip_t *cfg, net_ip_t *now)
+{
+    if (!s_mtx || !s_netif[i]) return false;
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    const net_ip_t a = s_ip_cfg[i];
+    xSemaphoreGive(s_mtx);
+    if (cfg) *cfg = a;
+    if (now) {
+        memset(now, 0, sizeof *now);
+        now->fixed = a.fixed;
+        esp_netif_ip_info_t ip;
+        esp_netif_dns_info_t dns;
+        if ((i == NET_IF_ETH ? s_eth_ip : s_wifi_ip) && esp_netif_get_ip_info(s_netif[i], &ip) == ESP_OK) {
+            snprintf(now->ip, sizeof now->ip, IPSTR, IP2STR(&ip.ip));
+            snprintf(now->mask, sizeof now->mask, IPSTR, IP2STR(&ip.netmask));
+            if (ip.gw.addr) snprintf(now->gw, sizeof now->gw, IPSTR, IP2STR(&ip.gw));
+            if (esp_netif_get_dns_info(s_netif[i], ESP_NETIF_DNS_MAIN, &dns) == ESP_OK
+                && dns.ip.type == ESP_IPADDR_TYPE_V4 && dns.ip.u_addr.ip4.addr)
+                snprintf(now->dns, sizeof now->dns, IPSTR, IP2STR(&dns.ip.u_addr.ip4));
+        }
+    }
+    return true;
+}
+
+nip_err_t net_ip_set(net_if_t i, const net_ip_t *in)
+{
+    if (!s_mtx || !s_netif[i]) return NIP_UNAVAILABLE;
+    net_ip_t a;
+    const nip_err_t e = nip_check(in, &a);
+    if (e != NIP_OK) return e;
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    const net_ip_t *o = &s_ip_cfg[i == NET_IF_ETH ? NET_IF_WIFI : NET_IF_ETH];
+    const bool taken = a.fixed && o->fixed && !strcmp(a.ip, o->ip);
+    const bool same = !memcmp(&a, &s_ip_cfg[i], sizeof a);
+    if (!taken) s_ip_cfg[i] = a;
+    xSemaphoreGive(s_mtx);
+    if (taken) return NIP_IP_TAKEN;
+    if (same) return NIP_OK;
+
+    char t[NIP_SAVED_MAX];
+    nip_save(&a, t, sizeof t);
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = t[0] ? nvs_set_str(h, k_ip_key[i], t) : nvs_erase_key(h, k_ip_key[i]);
+        if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    if (err != ESP_OK) ESP_LOGE(TAG, "address not saved (%s)", esp_err_to_name(err));
+    esp_event_post(NET_IP_CHANGED, i, NULL, 0, pdMS_TO_TICKS(100));
+    return err == ESP_OK ? NIP_OK : NIP_NOT_SAVED;
+}
+
 const char *net_active(void)
 {
     if (s_eth_ip) return "ethernet";
@@ -55,9 +177,13 @@ const char *net_active(void)
 #if CONFIG_MAST_NET_ETH
 static void eth_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) ESP_LOGI(TAG, "ethernet link up");
+    if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) {
+        ESP_LOGI(TAG, "ethernet link up");
+        s_link[NET_IF_ETH] = true;
+    }
     if (base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) {
         ESP_LOGW(TAG, "ethernet link down");
+        s_link[NET_IF_ETH] = false;
         if (s_eth_ip) s_route_changes++;   /* Ethernet has the higher route priority: it carried the traffic */
         s_eth_ip = false;
     }
@@ -117,6 +243,7 @@ static esp_err_t eth_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, eth_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, eth_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_LOST_IP, eth_event, NULL));
+    ip_start(NET_IF_ETH, netif);
     return esp_eth_start(eth);
 }
 #endif
@@ -171,7 +298,6 @@ static QueueHandle_t s_ctl_q;
 typedef enum { CTL_SCAN, CTL_APPLY, CTL_CP_RESTARTED } ctl_t;
 
 /* NVS keys; the password is stored in plain text, like the menuconfig one */
-#define NVS_NS "mast"
 #define NVS_SSID "wifi_ssid"
 #define NVS_PASS "wifi_pass"
 
@@ -220,7 +346,12 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         if (have_ssid()) esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        s_link[NET_IF_WIFI] = true;
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
+        s_link[NET_IF_WIFI] = false;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        s_link[NET_IF_WIFI] = false;
         wifi_event_sta_disconnected_t *d = data;
         if (s_wifi_ip && !s_eth_ip) s_route_changes++;   /* Wi-Fi carried the traffic */
         s_wifi_ip = false;
@@ -385,7 +516,7 @@ static void ctl_task(void *arg)
 static esp_err_t wifi_start(void)
 {
     load_settings();
-    esp_netif_create_default_wifi_sta();
+    esp_netif_t *netif = esp_netif_create_default_wifi_sta();
 #if CONFIG_ESP_HOSTED_ENABLED
     /* before esp_wifi_init(), which brings the C6 up: its boot event is counted */
     ESP_ERROR_CHECK(esp_event_handler_register(ESP_HOSTED_EVENT, ESP_HOSTED_EVENT_CP_INIT, cp_event, NULL));
@@ -401,6 +532,7 @@ static esp_err_t wifi_start(void)
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, wifi_event, NULL));
+    ip_start(NET_IF_WIFI, netif);
 
     wifi_config_t wc;
     fill_config(&wc);
