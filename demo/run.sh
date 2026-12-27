@@ -33,7 +33,7 @@ node -e '
   const mdl = f => fs.readFileSync(here + "/../signalk-plugin/examples/" + f + ".mdl", "utf8")
   const w = (f, o) => fs.writeFileSync(conf + "/" + f, JSON.stringify(o, null, 2))
   w("settings.json", { interfaces: {}, pipedProviders: [], mdns: mdns === "1" })
-  w("defaults.json", { vessels: { self: { name: "X-362 Sport demo", uuid: "urn:mrn:signalk:uuid:5b0f2f6e-1c5d-4b6a-9f0e-3620362036ab", design: { length: { value: { overall: 10.7, waterline: 9.27 } }, beam: { value: 3.48 } } } } })
+  w("defaults.json", { vessels: { self: { name: "X-362 Sport demo", uuid: "urn:mrn:signalk:uuid:5b0f2f6e-1c5d-4b6a-9f0e-3620362036ab", design: { length: { value: { overall: 10.73, waterline: 9.27 } }, beam: { value: 3.48 } } } } })
   w("plugin-config-data/displaysk-demo-boat.json", { enabled: true, configuration: {} })
   if (!fs.existsSync(conf + "/plugin-config-data/displaysk-editor.json")) {   // later runs keep your changes
     w("plugin-config-data/displaysk-editor.json", { enabled: true, configuration: { layouts: [{ id: "x362", name: "X-362 Sport", mdl: mdl("x362") }, { id: "x362small", name: "X-362 Sport, small screen", mdl: mdl("x362-small") }],

@@ -37,7 +37,7 @@ The system combines three ideas:
 | Layout model | `firmware/main/layout.c` | Portable C + cJSON | Parses layout JSON v2, converts units, formats values, applies commands (host-testable) |
 | Signal K plugin | `signalk-plugin/index.js` | Node.js | Configuration, multiple displays, PUT handlers, event actions, scenes, REST API |
 | MDL compiler | `signalk-plugin/public/mdl.js` | UMD JavaScript (Node and browser) | MDL parse, print and compile; unit formatting identical to `layout.c`; pages and widgets generated from Signal K paths (`suggest`, `generate`) or imported from KIP and SKip dashboards (`kipInfo`, `importKip`) |
-| Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, drawings of the boat (`plan-editor.js`, starting from `plans.js`), live preview, display management, layouts generated from the server's paths or imported from KIP/SKip (a file, or their configurations in the server's applicationData) |
+| Layout editor | `signalk-plugin/public/` | Vanilla JS web app | Visual page and widget editing, drawings of the boat (`plan-editor.js`, starting from `plans.js` or traced from a picture by `plan-import.js` and `trace.js`), live preview, display management, layouts generated from the server's paths or imported from KIP/SKip (a file, or their configurations in the server's applicationData) |
 | DisplaySK Remote | `signalk-remote/` | Vanilla JS web app | Phone-first page control and scenes; standard paths and PUT only |
 | Host simulator | `host-test/sim/` | C + LVGL 9.6 on the PC | Runs the unmodified `ui.c` and `layout.c` for tests and figures |
 | Players | `players/` | C + LVGL 9.6; Qt 6 (C++) on computers, phones and tablets; DRM/KMS, fbdev, SDL2 on the Raspberry Pi | The firmware's display code, unmodified, on Raspberry Pi, Linux, Windows, macOS, Android, iOS and iPadOS, on an ESP-IDF shim ([players.md](players.md)) |
@@ -247,6 +247,7 @@ the palette:
 flowchart LR
   PE["plan-editor.js<br/>drawing, points, lights"] --> MDL["plan / shape<br/>in the MDL text"]
   PL["plans.js<br/>yachts from measures"] --> PE
+  PI["plan-import.js, trace.js<br/>a picture, traced in the browser"] --> PE
   MDL --> C["mdl.js compilePlans()<br/>rect and circle → points"]
   C --> J["plans[] in the layout JSON<br/>only the ones shown"]
   J --> L["layout.c<br/>shapes and points"]

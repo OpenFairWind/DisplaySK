@@ -1,14 +1,14 @@
 /*
  * The editor of a boat's drawings (side plan, top plan): shapes drawn, moved and bound to
- * Signal K switches with the mouse or a finger. Browser only; needs mdl.js, plans.js, instruments.js.
+ * Signal K switches with the mouse or a finger. Browser only; needs mdl.js, plans.js, instruments.js, plan-import.js.
  *
  *   PlanEditor.open({ box, doc, id, view, paths, env, h, toast, done })
  *     box: the overlay element; doc: the layout's document (not changed);
- *     id: the plan to edit, or null with view: 'side' | 'top' to start a new one;
+ *     id: the plan to edit, or null with view: 'side' | 'top' to start a new one, or 'import' to trace a picture;
  *     env: colors and values, as Instruments wants them;
  *     done(plans, renamed): the new plans; renamed: { old id: new id }
  */
-/* global MDL, Plans, Instruments */
+/* global MDL, Plans, Instruments, PlanImport */
 (function () {
   'use strict'
 
@@ -50,7 +50,9 @@
     let sel = -1; let pt = -1                          // selected shape and point
     let draft = null                                   // the shape being drawn
     let zoom = 1; let lit = false; let grid = 10
-    let trace = null                                   // { url, op }: a picture to draw over, never saved
+    let trace = null                                   // { url, op, x, y, w, h, id }: a picture to draw over, never saved; id: its drawing
+    let picture = null                                 // the last one imported: a sheet often has several views
+    let importing = false
     let undo = []; let redo = []
     let drag = null
 
@@ -86,12 +88,12 @@
     }
     if (!cur) {
       if (plans.length && !o.view) cur = plans[0]
-      else addPlan(o.view || 'side', 'sloop')
+      else if (o.view !== 'import') addPlan(o.view || 'side', 'sloop')
     }
 
     /* ---- keys: only while the dialog is open ---- */
     function onKey (e) {
-      if (box.classList.contains('hidden')) return
+      if (importing || box.classList.contains('hidden')) return
       e.stopPropagation()
       const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox'
       const mod = e.ctrlKey || e.metaKey; const k = e.key.toLowerCase()
@@ -126,6 +128,42 @@
       window.addEventListener('pointerup', () => setTimeout(() => { if (!closed) render() }, 0), { once: true })
     }
     const close = () => { closed = true; window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('pointerup', onUp, true); window.removeEventListener('pointercancel', onUp, true); window.removeEventListener('keydown', onKey, true); if (trace) URL.revokeObjectURL(trace.url); box.classList.add('hidden'); box.replaceChildren() }
+
+    /* ---- a drawing traced from a picture ---- */
+    const behind = () => trace && (!trace.id || (cur && trace.id === cur.id)) ? trace : null
+    function setTrace (t) {
+      if (trace) URL.revokeObjectURL(trace.url)
+      trace = t
+    }
+    const layer = h('div', { class: 'overlay hidden', id: 'plan-import' })
+    function importPicture () {
+      const L = MDL.LIMITS
+      const used = plans.flatMap(p => p.shapes)
+      const room = { shapes: L.shapes - used.length, points: L.points - used.reduce((a, s) => { try { return a + MDL.compileShape(s, '').pts.length / 2 } catch (e) { return a } }, 0) }
+      if (room.shapes < 1 || room.points < 8) return toast('The drawings are full: delete shapes or a drawing first')
+      draft = null
+      importing = true
+      PlanImport.open({
+        box: layer,
+        h,
+        toast,
+        room,
+        picture,
+        closed: () => { importing = false },
+        done: r => {
+          importing = false
+          mark()
+          const p = { id: MDL.uniqueId(r.view, new Set(plans.map(x => x.id))), title: r.view[0].toUpperCase() + r.view.slice(1) + ' view', attrs: { view: r.view, w: String(r.plan.w), h: String(r.plan.h) }, shapes: r.plan.shapes }
+          plans.push(p)
+          cur = p
+          sel = pt = -1
+          tool = 'select'
+          picture = r.picture
+          if (r.behind) setTrace(Object.assign({ op: 0.4, id: p.id }, r.behind))
+          render()
+        }
+      })
+    }
 
     /* ---- shapes ---- */
     function remove () {
@@ -219,9 +257,12 @@
       const n = v => Number.isFinite(+v) ? +v : 0
       let s = `<defs><pattern id="plan-grid" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#ffffff22" stroke-width="${1 / k}"/></pattern></defs>`
       s += `<rect x="0" y="0" width="${W()}" height="${H()}" fill="${esc(E.T.bg)}" stroke="#4a5a6a" stroke-width="${1 / k}"/>`
-      if (trace) s += `<image href="${esc(trace.url)}" x="0" y="0" width="${W()}" height="${H()}" opacity="${n(trace.op)}" preserveAspectRatio="xMidYMid meet"/>`
+      const b = behind()
+      const picture = b && `<image href="${esc(b.url)}" x="${n(b.x)}" y="${n(b.y)}" width="${b.w ? n(b.w) : W()}" height="${b.h ? n(b.h) : H()}" opacity="${n(b.op)}" preserveAspectRatio="${b.w ? 'none' : 'xMidYMid meet'}" pointer-events="none"/>`
+      if (b && !b.w) s += picture
       if (grid > 1) s += `<rect x="0" y="0" width="${W()}" height="${H()}" fill="url(#plan-grid)" pointer-events="none"/>`
       out.shapes.forEach((c, i) => { if (c) s += `<g data-i="${i}" class="plan-shape">${Instruments.shapeSvg(c, E, k)}</g>` })
+      if (b && b.w) s += picture                        // over the traced shapes, which would cover it
       const r = 7 / k
       const dot = (q, a, cls) => `<circle cx="${n(q.x)}" cy="${n(q.y)}" r="${r}" ${a} class="${cls}" stroke-width="${2 / k}"/>`
       const act = draft || shape()
@@ -414,6 +455,7 @@
           const v = idIn.value.trim()
           if (!/^[A-Za-z_][A-Za-z0-9_]{0,14}$/.test(v) || plans.some(p => p !== cur && p.id === v)) { toast('Id: letters, digits and _ (max 15), not used by another drawing'); idIn.value = cur.id; return }
           mark()
+          if (trace && trace.id === cur.id) trace.id = v
           cur.id = v
           settle()
         }
@@ -428,7 +470,7 @@
       top.replaceChildren(
         h('h2', {}, 'Boat drawings'),
         h('select', { id: 'plan-pick', onchange: e => { cur = plans[+e.target.value]; sel = pt = -1; draft = null; render() } }, plans.map((p, i) => h('option', { value: String(i), selected: p === cur }, p.title || p.id))),
-        add2, idIn,
+        add2, h('button', { id: 'plan-import-open', title: 'Trace a side or top view from a picture', onclick: importPicture }, '⇪ Import…'), idIn,
         h('button', {
           class: 'danger',
           id: 'plan-delete',
@@ -478,14 +520,13 @@
         const file = h('input', { type: 'file', id: 'plan-trace', accept: 'image/*', onchange: () => {
           const f = file.files[0]
           if (!f) return
-          if (trace) URL.revokeObjectURL(trace.url)
-          trace = { url: URL.createObjectURL(f), op: 0.4 }
+          setTrace({ url: URL.createObjectURL(f), op: 0.4 })
           render()
         } })
-        els.push(field('Grid', g), field('Trace', file, 'A picture to draw over. It stays in this browser and is not saved'))
-        if (trace) {
+        els.push(field('Grid', g), field('Picture', file, 'To draw over by hand. It stays in this browser and is not saved. Import… traces one for you'))
+        if (behind()) {
           els.push(field('Opacity', h('input', { type: 'range', min: '0.1', max: '1', step: '0.1', value: String(trace.op), oninput: e => { trace.op = +e.target.value; draw() } })),
-            h('button', { class: 'small', onclick: () => { URL.revokeObjectURL(trace.url); trace = null; render() } }, 'Remove the picture'))
+            h('button', { class: 'small', onclick: () => { setTrace(null); render() } }, 'Remove the picture'))
         }
       }
       if (cur) {
@@ -507,9 +548,10 @@
 
     function render () { renderTop(); renderTools(); renderSide(); canvas.style.display = cur ? '' : 'none'; if (cur) draw(); else { status.textContent = 'No drawing: add one above'; doneBtn.disabled = false } }
 
-    box.replaceChildren(h('div', { class: 'dialog plan-dialog' }, top, h('div', { class: 'plan-main' }, h('div', { class: 'plan-center' }, tools, scroll, status), side)))
+    box.replaceChildren(h('div', { class: 'dialog plan-dialog' }, top, h('div', { class: 'plan-main' }, h('div', { class: 'plan-center' }, tools, scroll, status), side)), layer)
     box.classList.remove('hidden')
     render()
+    if (o.view === 'import') importPicture()
   }
 
   window.PlanEditor = { open, getPoints, setPoints }

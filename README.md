@@ -28,6 +28,12 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 [**preview.mp4**](docs/preview.mp4): every widget and the main features in 90 seconds, no sound. It is the boards' firmware on an emulated ESP32-P4, with simulated boat data; a real board draws at its own speed. How it is made: [docs/reproducibility.md](docs/reproducibility.md#the-preview-film).
 
+## Not released yet
+
+* **Import a boat drawing** in the editor: a side or top view from a picture, such as the drawings on Drawing Database, The-Blueprints or SailboatData, becomes a drawing you can edit and light up. See [Boat drawings](#import-a-drawing-from-a-picture).
+* **The demo's X-362 Sport has its real shape**: open transom, bulb keel, fractional rig, coachroof and bulkheads where they are on the boat ([what is measured and what is not](demo/README.md#how-true-to-the-boat-it-is)).
+* Only the editor plugin changes; displays with firmware or player 0.6.0 or later show the new drawings.
+
 ## What's new in v0.6.2
 
 [Download v0.6.2](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.6.2). Update the firmware of an Olimex board with the ESP32-C6, and the script on a Raspberry Pi with a protected card. Otherwise it is the same as v0.6.1.
@@ -287,13 +293,29 @@ The editor has three tabs.
 
 ![The editor of the boat's drawings](docs/screenshots/editor-boat-plan.png)
 
-* **Start from** the X-362 of the demo, another sloop, or an empty sheet (**+ Drawing…**). To follow your own boat's plan, choose a picture under **Trace** and draw over it. The picture stays in your browser and is not saved.
+* **Start from** the X-362 of the demo, another sloop, or an empty sheet (**+ Drawing…**), or from a picture of your own boat (**⇪ Import…**, below). To draw over a picture by hand, choose it under **Picture**: it stays in your browser and is not saved.
 * **Draw** with Area, Line, Box, Circle and Text. A click adds a point; a double click or Enter ends the shape, Esc drops it.
 * **Change** a shape with Select: drag it or its points, drag a small dot to add a point, double-click a point to make it round or sharp. Alt leaves the grid, the arrow keys nudge.
 * **Lights up**: give a shape a Signal K path and a color, and it takes that color while the path is on. **All lit** shows them all.
 * **Done** keeps every change as one undo step in the layout; **Cancel** drops them.
 
 Put a drawing on a page with the **boat** widget. In text: [MDL.md](MDL.md#boat-drawings).
+
+##### Import a drawing from a picture
+
+**⇪ Import**, next to **+ Side** and **+ Top**, traces a side or top view into shapes:
+
+![Tracing the top view of a sheet with two drawings](docs/screenshots/editor-plan-import.png)
+
+1. **Find your boat** on [Drawing Database](https://drawingdatabase.com/category/watercraft/yacht/), [The-Blueprints](https://www.the-blueprints.com/blueprints/ships/yachts/), [SailboatData](https://sailboatdata.com/) or in its brochure. Right-click the drawing, **Copy image**, and paste it in the dialog. You can also save it and choose the file, or drop it there. PNG, JPEG, GIF, WebP and SVG work; for a PDF, take a screenshot.
+2. **Choose the view.** The drawings found on the sheet are framed: click one, or drag around another part. **Turn** and **Mirror** bring the bow to the right.
+3. **Give the boat's length**, so that one unit of the drawing is 1 cm.
+4. **Choose the shapes**: the outline (blue), closed areas such as sails, cabins and windows (green), parts drawn solid (orange), and single lines such as wires (pink, off at first). Move **Detail**, **Smallest**, **Contrast** and **Close gaps** until the preview looks right.
+5. **Create drawing.** Then delete what you don't need, correct points and give the cabins their lights. The picture stays visible for that until you remove it; it is not saved. For the other view, press **⇪ Import…** again: the sheet is still there.
+
+The best sources are clean line drawings, 1000 pixels wide or more. Hatching, dimension lines and shaded pictures give extra shapes, and an outline with gaps may need **Close gaps**. A display takes at most 160 shapes and 2000 points in all its drawings; the import stays within what is left.
+
+The editor doesn't download from these sites: SailboatData refuses programs, and The-Blueprints asks people not to republish what they buy there. The picture is read in your browser and is not sent or saved anywhere; only the shapes go into the layout. **Most of these drawings are under copyright**: use them for your own boat's display, and ask the owner before you publish a layout made from one.
 
 ![The demo's Lights page in the editor](docs/screenshots/editor-x362-lights.png)
 
@@ -416,7 +438,7 @@ Settings from v0.1 and v0.2 are migrated automatically, to layout `default` on d
   * creating a landscape layout, mounting a display upside down (the display receives 1280×720 with rotation 180°), and switching an existing layout from portrait to landscape
   * the drawn widgets (`examples/instruments.mdl`): live values, zones, notification text escaped, every new type added from the palette, zones taken from the server's metadata, and the notice for a display with older firmware
   * the splash screen: a BMP uploaded and downloaded by a fake display, a large JPEG converted to PNG, a non-image refused, timeout and background saved, back to the logo
-  * `e2e_plan.py`, against the [demo](demo/README.md): the switch panel widgets' events carried out by the demo boat, their live previews, and the editor of the boat's drawings (every tool, points, curves, undo, lights, renaming, saving, what the display receives)
+  * `e2e_plan.py`, against the [demo](demo/README.md): the switch panel widgets' events carried out by the demo boat, their live previews, and the editor of the boat's drawings (every tool, points, curves, undo, lights, renaming, saving, what the display receives), and the import from a picture (a sheet with two views, a pasted picture, turning, mirroring, choosing a part)
 
 ## 2. Firmware (`firmware/`)
 

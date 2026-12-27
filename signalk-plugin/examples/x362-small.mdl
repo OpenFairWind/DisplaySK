@@ -5,26 +5,35 @@
 
 display orientation=landscape w=1280 h=768 swipe=horizontal indicator=off stale=10
 
-plan top "X-Yachts X-362 Sport, top" view=top w=1150 h=428
-  shape poly points="1110,214 950,127~ 736,57~ 489,40~ 254,54~ 40,96 40,332 254,374~ 489,388~ 736,371~ 950,301~" fill=bg stroke=fg width=7
-  shape poly points="147,89 254,68~ 404,57 404,179 147,179" fill=panel stroke=dim width=3 state=electrical.switches.aftPort.state oncolor=#ffe9a8
-  shape poly points="147,339 254,360~ 404,371 404,249 147,249" fill=panel stroke=dim width=3 state=electrical.switches.aftStarboard.state oncolor=#ffe9a8
-  shape poly points="415,57 532,54 532,162 415,162" fill=panel stroke=dim width=3 state=electrical.switches.head.state oncolor=#ffe9a8
-  shape poly points="415,371 554,374 554,266 415,266" fill=panel stroke=dim width=3 state=electrical.switches.galley.state oncolor=#ffe9a8
-  shape poly points="543,54 682,63~ 789,85 789,343 682,365~ 564,374 564,263 415,263 415,165 543,165" fill=panel stroke=dim width=3 state=electrical.switches.saloon.state oncolor=#ffe9a8
-  shape poly points="800,89 939,137~ 1035,188 1035,240 939,291~ 800,339" fill=panel stroke=dim width=3 state=electrical.switches.forecabin.state oncolor=#ffe9a8
-  shape poly points="596,186 746,186 746,242 596,242" stroke=dim width=3
-  shape line points="575,127 778,136" stroke=dim width=3
-  shape line points="575,301 778,292" stroke=dim width=3
-  shape line points="853,127 853,301" stroke=dim width=3
-  shape line points="853,214 1024,214" stroke=dim width=3
-  shape circle at=473,99 r=18,24 stroke=dim width=3
-  shape rect at=441,318 size=34,34 stroke=dim width=3
-  shape rect at=495,318 size=34,34 stroke=dim width=3
-  shape poly points="147,186 404,186 404,242 147,242" fill=line state=electrical.switches.cockpit.state oncolor=#c9b06a
-  shape circle at=1083,184 r=14 fill=line state=electrical.switches.navigation.state oncolor=#ff3b30
-  shape circle at=1083,244 r=14 fill=line state=electrical.switches.navigation.state oncolor=#30d158
-  shape circle at=56,214 r=14 fill=line state=electrical.switches.navigation.state oncolor=#ffffff
+plan top "X-Yachts X-362 Sport, top" view=top w=1153 h=428
+  shape poly points="1113,209 1000,168~ 898,129~ 770,87~ 566,48~ 441,40~ 282,47~ 163,61~ 104,77~ 67,106~ 48,141~ 40,176~ 40,252~ 48,287~ 67,322~ 104,351~ 163,367~ 282,381~ 441,388~ 566,380~ 770,341~ 898,299~ 1000,260~ 1113,219" fill=bg stroke=fg width=7
+  shape poly points="163,73 287,59~ 442,52 442,167 163,167" fill=panel stroke=dim width=3 state=electrical.switches.aftPort.state oncolor=#ffe9a8
+  shape poly points="163,355 287,369~ 442,376 442,261 163,261" fill=panel stroke=dim width=3 state=electrical.switches.aftStarboard.state oncolor=#ffe9a8
+  shape poly points="453,53 571,61 571,155 453,155" fill=panel stroke=dim width=3 state=electrical.switches.head.state oncolor=#ffe9a8
+  shape poly points="453,375 582,365 582,273 453,273" fill=panel stroke=dim width=3 state=electrical.switches.galley.state oncolor=#ffe9a8
+  shape poly points="582,63 684,83~ 764,98 764,330 684,345~ 593,363 593,263 453,263 453,165 582,165" fill=panel stroke=dim width=3 state=electrical.switches.saloon.state oncolor=#ffe9a8
+  shape poly points="775,101 898,141~ 990,176 990,252 898,287~ 775,327" fill=panel stroke=dim width=3 state=electrical.switches.forecabin.state oncolor=#ffe9a8
+  shape poly points="609,179 705,179 705,249 609,249" stroke=dim width=3
+  shape line points="593,137 761,151" stroke=dim width=3
+  shape line points="593,291 761,277" stroke=dim width=3
+  shape line points="823,118 823,310" stroke=dim width=3
+  shape line points="823,214 984,214" stroke=dim width=3
+  shape line points="1000,179 1000,249" stroke=dim width=3
+  shape line points="362,84 362,164" stroke=dim width=3
+  shape line points="362,345 362,264" stroke=dim width=3
+  shape circle at=491,96 r=18,24 stroke=dim width=3
+  shape rect at=469,322 size=40,34 stroke=dim width=3
+  shape circle at=550,301 r=15 stroke=dim width=3
+  shape line points="104,87 89,214~ 104,341" stroke=dim width=3
+  shape poly points="55,179 75,179 75,249 55,249" stroke=dim width=3
+  shape poly points="120,177 373,177 373,251 120,251" fill=line state=electrical.switches.cockpit.state oncolor=#c9b06a
+  shape line points="394,183 394,245" stroke=dim width=3
+  shape line points="416,183 416,245" stroke=dim width=3
+  shape line points="437,183 437,245" stroke=dim width=3
+  shape circle at=692,214 r=8,11 fill=fg
+  shape circle at=1072,179 r=14 fill=line state=electrical.switches.navigation.state oncolor=#ff3b30
+  shape circle at=1072,249 r=14 fill=line state=electrical.switches.navigation.state oncolor=#30d158
+  shape circle at=83,287 r=14 fill=line state=electrical.switches.navigation.state oncolor=#ffffff
 
 page sail "Sail"
   layout free

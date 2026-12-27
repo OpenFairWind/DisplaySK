@@ -392,7 +392,8 @@
     // drawings of the boat
     els.push(h('div', { class: 'row' }, h('h3', {}, 'Boat drawings'), h('span', { class: 'spacer' }),
       h('button', { class: 'small', id: 'plan-new-side', title: 'Draw the boat from the side', onclick: () => editPlan(null, 'side') }, '+ Side'),
-      h('button', { class: 'small', id: 'plan-new-top', title: 'Draw the boat from above', onclick: () => editPlan(null, 'top') }, '+ Top')))
+      h('button', { class: 'small', id: 'plan-new-top', title: 'Draw the boat from above', onclick: () => editPlan(null, 'top') }, '+ Top'),
+      h('button', { class: 'small', id: 'plan-new-import', title: 'Trace a side or top view from a picture', onclick: () => editPlan(null, 'import') }, '⇪ Import')))
     if ((d.plans || []).length) {
       els.push(h('ul', { class: 'list', id: 'plan-list' }, d.plans.map(x => h('li', { title: 'Edit this drawing', onclick: () => editPlan(x.id) },
         h('span', { class: 'tag' }, x.attrs.view || 'other'), h('span', { class: 'name' }, x.title || x.id), h('span', { class: 'muted' }, '✎')))))

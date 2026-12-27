@@ -82,18 +82,22 @@ Settings opens with F2, or by holding an empty spot of a page for 3 seconds.
 ## How true to the boat it is
 
 The boat is an example. This project has no connection with X-Yachts, and the drawings are our own,
-simplified, made from measures ([`plans.js`](../signalk-plugin/public/plans.js)). They are not the yard's plans.
+simplified, made from measures ([`plans.js`](../signalk-plugin/public/plans.js)). They are not the yard's plans, nor
+traced from them.
 
 | | Value | From |
 |---|---|---|
-| Hull length, waterline, beam | 10.70 m, 9.27 m, 3.48 m | published listings of the X-362 Sport |
-| Draft | 2.05 m | the listings give 1.94 to 2.25 m |
+| Hull length, waterline, beam | 10.73 m, 9.27 m, 3.48 m | Boat-Specs (some listings say 10.70 m) |
+| Draft | 2.05 m | Boat-Specs; the listings give 1.94 to 2.25 m |
+| Rig: I, J, P, E | 14.20, 3.81, 13.84, 4.69 m | Mauripro. ½ × I × J is 27 m², the area Boat-Specs gives for the solent, the jib drawn here |
 | Fuel, water | 79 l, 136 l | published listings |
-| Sail area | about 62 m² | published; mast, boom and sail measures are **estimated** to add up to it |
-| Freeboard, coachroof, cabins | | **estimated** |
+| Stem, open transom, L-shaped bulb keel, rudder, saildrive, coachroof, freeboard | | **by eye**, from the proportions of the Sport's sail plan |
+| Bulkheads, saloon, galley, head, forecabin | | **by eye**, from the accommodation plan |
+| Two aft cabins | | the plan we saw has one, to starboard; the three-cabin boat's second one is drawn as its mirror image: **estimated** |
 | Holding tank | 50 l | **estimated** |
 | Batteries, loads, shore power, hydraulics | | **invented** for the demo |
 
-Listings: [X-Yachts brokerage](https://www.x-yachts.com/en/brokerage/x-362-sport-95417/),
+Sources: [Boat-Specs](https://www.boat-specs.com/sailing/sailboats/x-yachts/x-362-sport) (data and brochure drawings),
+[X-Yachts brokerage](https://www.x-yachts.com/en/brokerage/x-362-sport-95417/),
 [Mauripro](https://www.mauripro.com/collections/sailboat-data-x-362-sport),
 [Scanboat](https://scanboat.com/en/boat-market/boats/sailing-boat-x-yachts-x-362-sport-17489618).

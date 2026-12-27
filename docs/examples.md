@@ -425,6 +425,11 @@ inverter, and on to the loads and the battery.*
 *Figure 21. The side view in the editor of the drawings, its hull selected. White points are
 corners, green ones curves ([how to use it](../README.md#boat-drawings)).*
 
+![A top view traced from a picture](screenshots/editor-plan-imported.png)
+
+*A top view just traced from a picture, which still shows through for corrections
+([how](../README.md#import-a-drawing-from-a-picture)).*
+
 <img src="players/player-x362-lights.png" width="640" alt="The Lights page on a player">
 
 *Figure 22. Lights on a player, after its taps: the demo boat switched on the navigation and deck

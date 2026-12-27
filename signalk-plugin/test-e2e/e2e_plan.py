@@ -133,7 +133,7 @@ with sync_playwright() as p:
     pg.select_option('#plan-pick', '0'); pg.click('#plan-delete')
     assert pg.locator('#plan-pick option').count() == 4
     pg.fill('#plan-id', 'profile'); pg.keyboard.press('Tab')
-    pg.locator('#plan-canvas [data-i="3"]').click(force=True)
+    pg.click('.plan-shapes li >> nth=-4')            # the hull
     pg.screenshot(path='25_plan_editor.png')
     pg.click('#plan-done')
     P = plans()
@@ -161,6 +161,74 @@ with sync_playwright() as p:
         try: return [x['id'] for x in value('displays.mast.config')['plans']]
         except (KeyError, urllib.error.HTTPError): return []
     until('the display gets the drawing', lambda: sorted(sent()) == ['dinghy', 'profile', 'top'])
+
+    # ---- a drawing traced from a picture: a sheet with the demo boat from above and from the side
+    n = len(plans())
+    pg.click('#plan-new-import')
+    pg.wait_for_selector('#imp-drop')
+    assert pg.is_disabled('#imp-create')
+    pg.set_input_files('#imp-file', {'name': 'plan.pdf.png', 'mimeType': 'image/png', 'buffer': b'%PDF-1.4 not a picture'})
+    pg.wait_for_selector('.toast:has-text("not a picture")')
+    sheet = pg.evaluate('''() => {
+      const c = MDL.compilePlans({ plans: ['side', 'top'].map(v => Plans.make(v, Plans.BOATS.x362)) })
+      const draw = (p, x, y, only) => `<g transform="translate(${x} ${y})" fill="none" stroke="#000" stroke-width="4">` + p.shapes.filter(only).map(s => {
+        const f = MDL.planFlatten(s.pts, s.s || '0'.repeat(s.pts.length / 2), s.k === 'poly')
+        return `<${s.k === 'poly' ? 'polygon' : 'polyline'} points="${f.join(' ')}"/>` }).join('') + '</g>'
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="2600" height="2100"><rect width="2600" height="2100" fill="#fff"/>` +
+        draw(c.side, 60, 40, s => s.k !== 'text' && !s.state) + draw(c.top, 1330, 700, s => s.sw > 2) + '<text x="1700" y="1300" font-size="40" font-family="sans-serif">A YACHT</text></svg>'
+    }''')
+    pg.set_input_files('#imp-file', {'name': 'sheet.svg', 'mimeType': 'image/svg+xml', 'buffer': sheet.encode()})
+    pg.wait_for_selector('.imp-traced')
+    views = pg.locator('#imp-views button').all_inner_texts()
+    assert sorted(v.split()[-1] for v in views) == ['side', 'top'], views
+    pg.click('#imp-views button:has-text("top")')
+    assert pg.input_value('#imp-view') == 'top'
+    pg.fill('#imp-length', '10.73')
+    until('the size in metres', lambda: '11.5 ×' in pg.inner_text('#imp-status'))
+    traced = lambda: pg.locator('.imp-traced').count()
+    n0 = traced(); assert n0 > 6, n0
+    pg.uncheck('#imp-areas'); assert traced() == 1
+    pg.check('#imp-lines'); assert traced() > 1
+    pg.uncheck('#imp-lines'); pg.check('#imp-areas'); assert traced() == n0
+    # turned and mirrored back again
+    for _ in range(4): pg.click('#imp-turn')
+    pg.click('#imp-mirror'); pg.click('#imp-mirror')
+    assert '11.5 ×' in pg.inner_text('#imp-status')
+    pg.screenshot(path='26_plan_import.png')
+    # a drag chooses another part, a click one of the drawings that were found
+    b2 = pg.locator('#imp-sheet svg').bounding_box()
+    pg.mouse.move(b2['x'] + 5, b2['y'] + 5); pg.mouse.down(); pg.mouse.move(b2['x'] + 100, b2['y'] + 60, steps=4); pg.mouse.up()
+    pg.locator('.imp-found').first.wait_for(); assert pg.locator('.imp-found').count() == 2
+    pg.click('#imp-views button:has-text("top")')
+    pg.click('#imp-create'); pg.wait_for_selector('#plan-canvas image')
+    assert pg.locator('#plan-canvas .plan-shape').count() == n0
+    assert pg.input_value('#plan-id') == 'top3', pg.input_value('#plan-id')
+    pg.screenshot(path='27_plan_imported.png')
+    # the picture belongs to this drawing only; the sheet is still there for the other view
+    pg.select_option('#plan-pick', '0'); assert pg.locator('#plan-canvas image').count() == 0
+    pg.click('#plan-import-open'); pg.wait_for_selector('.imp-traced')
+    pg.click('#imp-views button:has-text("side")'); pg.uncheck('#imp-behind'); pg.click('#imp-create')
+    pg.wait_for_selector('#plan-import', state='hidden')
+    assert pg.input_value('#plan-id') == 'side', pg.input_value('#plan-id')
+    pg.click('#plan-undo'); assert pg.locator('#plan-pick option').count() == n + 1
+    # Esc closes the import only; a picture from the clipboard
+    pg.click('#plan-import-open'); pg.wait_for_selector('.imp-traced'); pg.keyboard.press('Escape')
+    pg.wait_for_selector('#plan-import', state='hidden'); assert pg.is_visible('#plan-canvas')
+    pg.click('#plan-import-open')
+    pg.evaluate('''async () => {
+      const c = document.createElement('canvas'); c.width = 600; c.height = 300
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 300); g.lineWidth = 4; g.strokeRect(50, 50, 500, 200)
+      const d = new DataTransfer(); d.items.add(new File([await new Promise(r => c.toBlob(r))], 'image.png', { type: 'image/png' }))
+      window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))
+    }''')
+    until('the pasted picture', lambda: traced() == 1)
+    pg.click('#imp-create'); pg.wait_for_selector('#plan-import', state='hidden')
+    assert pg.locator('#plan-canvas .plan-shape').count() == 1
+    pg.click('#plan-done')
+    assert len(plans()) == n + 2 and pg.evaluate('window.__editor.compileError') is None
+    pg.click('#plan-list li >> nth=0'); pg.click('#plan-import-open'); pg.click('#imp-cancel'); pg.click('#plan-cancel')
+    assert len(plans()) == n + 2
+
     # a new layout from the demo
     pg.click('text=+ New'); pg.select_option('#new-layout-from', 'x362'); pg.fill('#new-layout-name', 'Second boat'); pg.click('text=Create')
     until('the example', lambda: len(plans()) == 2 and pg.evaluate(ed + '.pages.length') == 4)

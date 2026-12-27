@@ -184,7 +184,7 @@ stepper limit label="SHORE LIMIT" path=electrical.ac.shore.currentLimit unit=A s
 
 ![The demo's Overview page](docs/pages/x362/page1_overview.png)
 
-A `plan` is a drawing: a side view, a top view, or anything else. It comes before the pages, and `boat` widgets show it, scaled to fit. The editor draws them for you ([Boat drawings](README.md#boat-drawings)); this is the text it writes:
+A `plan` is a drawing: a side view, a top view, or anything else. It comes before the pages, and `boat` widgets show it, scaled to fit. The editor draws them for you, or traces them from a picture ([Boat drawings](README.md#boat-drawings)); this is the text it writes:
 
 ```
 plan top "Our boat" view=top w=1190 h=460
@@ -207,7 +207,7 @@ page lights "Lights"
 | `text` | `at=x,y`, up to 15 characters | `color` `font` `align` |
 
 * **Lights**: with `state=` (a path) and `oncolor=`, a shape takes that color while the path is on, read as a `switch` reads it.
-* Shapes are painted in order: the last one is in front. Coordinates are whole numbers, in units of your choice (1 cm in the demo).
+* Shapes are painted in order: the last one is in front. Coordinates are whole numbers, in units of your choice (1 cm in the demo and in traced drawings).
 * At night everything is red, a color of your own too.
 * Only the drawings a page shows are sent to the display.
 

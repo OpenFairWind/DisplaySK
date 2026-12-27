@@ -21,7 +21,7 @@ Read [docs/architecture.md](docs/architecture.md) and [docs/data-flow.md](docs/d
 | `firmware/profiles/` | Board profiles `olimex_p4_pc`, `olimex_p4_pc_c6`, `waveshare_p4_module_devkit`; chip revisions. `firmware/coprocessor/`: C6 ESP-Hosted slave (config, reset handler, prepare script) |
 | `signalk-plugin/index.js` | Plugin: displays, PUT handlers, actions, scenes, REST API |
 | `signalk-plugin/public/mdl.js` | MDL compiler, the editor's page generator (`generate`) and KIP/SKip importer (`importKip`), **UMD**: loaded by Node, the browser and the simulator build |
-| `signalk-plugin/public/` | Layout editor web app; `plan-editor.js` edits the boat's drawings, `plans.js` makes them from a yacht's measures |
+| `signalk-plugin/public/` | Layout editor web app; `plan-editor.js` edits the boat's drawings, `plans.js` makes them from a yacht's measures, `plan-import.js` and `trace.js` (pure: Node and browser) trace them from a picture. Never commit a third party's drawing or a tracing of one |
 | `demo/` | A pretend X-Yachts X-362 Sport and its server (`run.sh`, plugin `boat/`): never on a real boat's server |
 | `signalk-remote/public/` | DisplaySK Remote web app |
 | `players/` | DisplaySK players for Raspberry Pi (64- and 32-bit), Linux, Windows, macOS, Android, iOS and iPadOS: the firmware's UI, Settings and Signal K client compiled unchanged on a portable ESP-IDF shim (`players/common/shim/`); one Qt C++ application (`players/qt/`) for all but the Raspberry Pi, which has DRM/KMS, fbdev and SDL back ends (`players/README.md`, design in `docs/players.md`) |

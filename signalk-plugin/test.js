@@ -217,6 +217,68 @@ assert.strictEqual(mdl.uniqueId('value', new Set(['value', 'value2'])), 'value3'
     assert.deepStrictEqual(mdl.compilePlans({ plans: [Plans.make(v, Plans.BOATS.x362)] })[v], xc.layout.plans.find(p => p.id === v))
     for (const b of Object.values(Plans.BOATS)) assert.ok(mdl.compilePlans({ plans: [Plans.make(v, b)] })[v].shapes.length > 10)
   }
+  // a sheet with both of its drawings, as the black lines of a scan, traced back into plans
+  const Trace = require('./public/trace.js')
+  const paper = (w, h, v = 255) => ({ w, h, d: new Uint8ClampedArray(w * h * 4).fill(v) })
+  const pen = (P, pts, s, closed, k, x0, y0, th, v = 0) => {
+    const f = mdl.planFlatten(pts, s || '0'.repeat(pts.length / 2), closed)
+    for (let i = 0; i + 3 < f.length; i += 2) {
+      const n = Math.ceil(Math.hypot(f[i + 2] - f[i], f[i + 3] - f[i + 1]) * k * 2) + 1
+      for (let j = 0; j <= n; j++) {
+        const x = Math.round(x0 + (f[i] + (f[i + 2] - f[i]) * j / n) * k); const y = Math.round(y0 + (f[i + 1] + (f[i + 3] - f[i + 1]) * j / n) * k)
+        for (let a = 0; a < th; a++) for (let b = 0; b < th; b++) { const p = ((y + b) * P.w + x + a) * 4; P.d[p] = P.d[p + 1] = P.d[p + 2] = v }
+      }
+    }
+  }
+  const both = xc.layout.plans
+  const isHull = c => c.k === 'poly' && c.stroke === 'fg' && c.sw >= 6
+  const sheet = (bg, fg) => {
+    const P = paper(1300, 1500, bg)
+    for (let i = 3; i < P.d.length; i += 4) P.d[i] = 255
+    // from the side: the hull, keel and rudder; from above: the hull and its cabins
+    for (const c of both[0].shapes) if (c.k === 'poly' && (isHull(c) || (c.fill === 'dim' && !c.state))) pen(P, c.pts, c.s, true, 1, 40, -1200, 2, fg)
+    for (const c of both[1].shapes) if (c.k === 'poly' && c.stroke && c.sw >= 3 && (isHull(c) || c.state)) pen(P, c.pts, c.s, true, 1, 60, 950, 2, fg)
+    return Trace.ink(Trace.gray(P.d, P.w, P.h))
+  }
+  for (const [bg, fg] of [[255, 0], [245, 120], [20, 230]]) {          // black on white, pale pencil, a blueprint
+    const I = sheet(bg, fg)
+    const V = Trace.views(I)
+    assert.deepStrictEqual(V.map(v => v.view).sort(), ['side', 'top'], JSON.stringify(V))
+    for (const v of V) {
+      const t = Trace.trace(I, { box: v })
+      const p = Trace.plan(t, { length: 10.73, view: v.view })
+      const c = mdl.compilePlans({ plans: [{ id: 'p', attrs: { view: v.view, w: String(p.w), h: String(p.h) }, shapes: p.shapes }] }).p
+      assert.ok(Math.abs(p.w - 1153) <= 3 && t.shapes[0].role === 'outline' && t.shapes.filter(s => s.role === 'outline').length === 1, `${v.view} ${p.w}`)
+      for (const s of t.shapes) assert.ok(s.pts.length <= mdl.LIMITS.shapePoints)
+      if (v.view !== 'top') { assert.ok(p.h > 200 && p.h < 420, 'hull, keel and rudder: ' + p.h); continue }
+      // the traced hull lies on the drawn one: both have the same frame, 40 units around a boat 1 cm to the unit
+      const hull = both[1].shapes.find(isHull); const want = mdl.planFlatten(hull.pts, hull.s, true); const got = mdl.planFlatten(c.shapes[0].pts, c.shapes[0].s, true)
+      const seg = (x, y, f) => { let m = 1e9; for (let i = 0; i + 3 < f.length; i += 2) { const dx = f[i + 2] - f[i]; const dy = f[i + 3] - f[i + 1]; const u = Math.max(0, Math.min(1, ((x - f[i]) * dx + (y - f[i + 1]) * dy) / (dx * dx + dy * dy || 1))); m = Math.min(m, Math.hypot(x - f[i] - u * dx, y - f[i + 1] - u * dy)) } return m }
+      for (let i = 0; i < got.length; i += 2) assert.ok(seg(got[i], got[i + 1], want) < 6, `off by ${seg(got[i], got[i + 1], want)} at ${got[i]},${got[i + 1]}`)
+      for (let i = 0; i < want.length; i += 2) assert.ok(seg(want[i], want[i + 1], got) < 6, 'a part of the hull is missing')
+      assert.ok(c.shapes.length === 7, 'the hull and its six cabins: ' + c.shapes.length)
+      assert.ok(Trace.trace(I, { box: v, small: 8 }).shapes.length < c.shapes.length, 'small areas left out')
+      assert.strictEqual(Trace.trace(I, { box: v, areas: false }).shapes.length, 1)
+      const tight = Trace.trace(I, { box: v, maxShapes: 4, maxPoints: 40 })
+      assert.ok(tight.shapes.length <= 4 && tight.shapes.reduce((a, s) => a + s.pts.length, 0) <= 40, 'what still fits on the display')
+      assert.deepStrictEqual(Trace.trace(I, { box: v }), t, 'the same picture gives the same drawing')
+    }
+  }
+  // a gap in the outline, a single line, an empty and a tiny picture
+  const G = paper(400, 200)
+  pen(G, [20, 20, 380, 20, 380, 180, 20, 180, 20, 30], '', false, 1, 0, 0, 2)
+  const gI = Trace.ink(Trace.gray(G.d, 400, 200))
+  assert.ok(!Trace.trace(gI, { gap: 1 }).shapes.some(s => s.role === 'outline' && s.pts.length === 4))
+  assert.strictEqual(Trace.trace(gI, { gap: 6, areas: false }).shapes[0].pts.length, 4, 'a closed box has four corners')
+  const S = paper(300, 100)
+  pen(S, [10, 50, 290, 50], '', false, 1, 0, 0, 8); pen(S, [50, 10, 250, 20], '', false, 1, 0, 0, 1)
+  const one1 = Trace.trace(Trace.ink(Trace.gray(S.d, 300, 100)), { areas: false, lines: true }).shapes.filter(s => s.role === 'line')
+  assert.ok(one1.length === 1 && one1[0].pts.length <= 4, JSON.stringify(one1))
+  for (const [w, h] of [[50, 50], [1, 1]]) {
+    const e = Trace.ink(Trace.gray(paper(w, h).d, w, h))
+    assert.deepStrictEqual([Trace.views(e), Trace.trace(e).shapes, Trace.plan(Trace.trace(e))], [[], [], null])
+  }
+  assert.deepStrictEqual([...Trace.gray(new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 255]), 2, 1).d], [255, 0], 'see-through is paper')
   // compiled keys
   assert.deepStrictEqual([one('tabs t').pages, one('tabs t pages=b').pages, one('tabs t').ev], [[0, 1], [1], undefined])
   assert.deepStrictEqual([one('switch s path=a.state').ev, one('switch s path=a.state').vals], [['change'], undefined])
