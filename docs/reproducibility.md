@@ -51,7 +51,7 @@ range is expected to give the same results.
 | signalk-server (e2e) | **2.38.0** | yes, in the commands below | only 2.38.0 tested |
 | Playwright (Python) | 1.64 | — | ≥ 1.40 |
 | Chromium / Chrome | Chrome 159 (local); Playwright's Chromium (CI) | — | any current |
-| ESP-IDF (firmware) | v5.5.7 (CI container `espressif/idf:release-v5.5`) | no | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
+| ESP-IDF (firmware) | v5.5.6 (CI container `espressif/idf:v5.5.6`) | yes, in CI | 5.5.3 ≤ v < 5.6 (`idf_component.yml`) |
 | Firmware components | `esp_hosted` 2.13.1, `esp_wifi_remote` 1.6.5, `esp_websocket_client` 1.9.0, `usb_host_hid` 1.3.0, `mdns` 1.16.1 | no | resolved by the component manager on 2026-12-19; the CI build uploads `dependencies.lock` |
 | Olimex BSP | OLIMEX/ESP32-P4-PC `main` | no | pins `lvgl/lvgl 9.6.0~1`, `esp_lvgl_port 2.7.0` (vendored), `esp_video 1.4.1` |
 | Players: build | CMake ≥ 3.21 (Raspberry Pi only: 3.16), Ninja; Linux: `debian:bookworm` (gcc 12, Qt 6.4.2, SDL 2.26 for the Pi, libdrm 2.4.114); Windows: MSYS2 UCRT64 and its Qt 6, or Fedora 42's MinGW; macOS, Android, iOS: Qt **6.8.3**; Android: NDK 26.1, JDK 17 | Qt on macOS, Android, iOS: yes | LVGL and cJSON as above |
@@ -233,7 +233,8 @@ idf.py -B build/pcc6 -DMAST_BOARD=olimex_p4_pc_c6 set-target esp32p4 && idf.py -
 ```
 
 Use ESP-IDF 5.5.x (`. $IDF_PATH/export.sh`). The CI workflow runs the same three
-builds in the `espressif/idf:release-v5.5` container and fails if either breaks.
+builds in the `espressif/idf:v5.5.6` container and fails if either breaks. Use that version for a
+board: v5.5.7-324, in the v0.6.0 and v0.6.1 releases, lost packets between the Olimex board and its C6.
 Expected result (ESP-IDF v5.5.7, 2026-12-19): `Project build complete`, no compiler
 warnings, and an application image of 0x195aa0 bytes for `olimex_p4_pc` and 0x1d6640
 bytes for `waveshare_p4_module_devkit`, which leaves 60 % and 54 % of the 4 MB app
