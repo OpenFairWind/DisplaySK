@@ -338,7 +338,8 @@ Raspberry Pi OS bookworm, Debian 12 and newer distributions.
 | `players/common/test/tls.js` | a real build against its own signalk-server with SSL and security on: certificate remembered, access request, changed certificate refused then trusted, a deleted device asks again | CI (Linux x86_64), by hand on the others |
 | `players/common/test/mdns.py` | which announced server is chosen (TLS first) | by hand, in a container |
 | `players/common/test/instruments.sh` | the drawn widgets, the selector, the timer and the autopilot buttons, with a pretend boat and autopilot | by hand |
-| `players/common/test/x362.sh` | tabs, switches, a dragged dimmer, a stepper and a selector carried out by the demo boat, and its drawings | CI (Linux x86_64), by hand on the others |
+| `players/common/test/x362.sh` | tabs, switches, a dragged dimmer, a stepper and a selector carried out by the demo boat, and its drawings | CI (Linux x86_64), by hand on the others, Android included |
+| `players/qt/test/sideways-android.py` | opened with the phone held sideways, and turned while it runs: the picture stays centred | by hand, Android emulator |
 | `players/common/test/screenshots.sh` | regenerates the computers' images in this document (`desktop`, `nm`, `instruments` and `x362` modes) | by hand, see [reproducibility.md §3.8](reproducibility.md#38-players) |
 | `players/qt/test/screenshots-mobile.sh` | regenerates the phones' and tablets' images (`pages` and `instruments` modes), from simulators and emulators | by hand, as above |
 | `host-test/sim` scenario "settings on a player whose network the operating system manages" | `NET_WIFI_SYSTEM` in `settings_ui.c` | CI |

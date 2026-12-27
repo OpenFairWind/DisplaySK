@@ -39,6 +39,14 @@ PanelWindow::PanelWindow(QScreen *screen) : m_view(Panel::self().viewSize())
 
 void PanelWindow::open()
 {
+#ifdef Q_OS_ANDROID
+    // Started while the device turns (held sideways, opened from an upright home screen): Qt 6.8 learns
+    // the screen's new size after the window has opened and leaves the window at the old one.
+    connect(screen(), &QScreen::geometryChanged, this, [this](const QRect &g) {
+        if (geometry() != g) setGeometry(g);
+        update();
+    });
+#endif
     if (g_cfg.fullscreen || kMobile) showFullScreen();
     else show();
     updateCursor();

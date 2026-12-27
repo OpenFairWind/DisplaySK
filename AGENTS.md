@@ -135,7 +135,8 @@ in CI on every push, headless smoke tests on Linux x86_64/arm64, Windows and mac
 build started under `qemu-arm`.
 The Qt application that replaced the SDL desktop players (2026-12-23): headless on macOS arm64 and Intel (Rosetta), Linux arm64 and
 x86_64 (Docker) and Windows (Wine); an Android emulator with touch; iPhone and iPad simulators. On 2026-12-26 all the default pages, Settings and the drawn
-widgets in landscape on iPhone, iPad, Android phone and tablet simulators, by scripted keys. Not on a real phone or tablet.
+widgets in landscape on iPhone, iPad, Android phone and tablet simulators, by scripted keys. On 2026-12-27 the 0.6.0 demo on Android phone and tablet
+emulators, with Android's own touch events too, and opened with the phone on its side. Not on a real phone or tablet.
 On a real Raspberry Pi 3 B+ (desktop, SDL, 800x480 DSI display) on 2026-12-23: approval, live values, start after a reboot;
 the same Pi with SDL on the console (`SDL_VIDEODRIVER=kmsdrm`, no desktop): start at boot, live values, touch.
 **Not verified**: a Raspberry Pi with the DRM back-end;
