@@ -42,7 +42,7 @@ static const char *TAG = "sk";
 #endif
 
 #define RX_MAX        (96 * 1024)
-#define FW_VERSION    "0.6.2"
+#define FW_VERSION    "0.6.3"
 #define ANNOUNCE_MS   60000
 #define EVQ_LEN       16
 
