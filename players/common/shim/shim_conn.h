@@ -10,8 +10,9 @@ typedef esp_err_t (*shim_attach_t)(void *ssl_config);   /* crt_bundle_attach: se
 
 /* TCP connect; NULL on failure. */
 shim_conn_t *conn_open(const char *host, int port, int timeout_ms);
-/* TLS handshake on an open connection; *stop (may be NULL) ends it early. Without attach every certificate is refused. */
-bool conn_start_tls(shim_conn_t *c, shim_attach_t attach, int timeout_ms, const volatile bool *stop);
+/* TLS handshake on an open connection; *stop (may be NULL) ends it early. Without attach every
+   certificate is refused. name: sent to the server (SNI) and checked, unless attach ignores that; NULL: neither. */
+bool conn_start_tls(shim_conn_t *c, shim_attach_t attach, const char *name, int timeout_ms, const volatile bool *stop);
 int conn_wait(shim_conn_t *c, int timeout_ms);            /* as plat_sock_wait */
 int conn_send_all(shim_conn_t *c, const void *buf, int len);   /* len, or -1 */
 #define CONN_AGAIN (-2)

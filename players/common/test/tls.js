@@ -10,6 +10,8 @@
 //   4. the display's device is deleted in the admin: the 401 drops the stored token, access is
 //      asked for again and approved; the same when it expires; a server that is away for a while does not
 //   5. ws:// to the http port, which only redirects: the display says that SSL is on
+//   6. a proxy that must be told its name (SNI), as Caddy: connected, https requests too. BY_ADDRESS=1 leaves
+//      this out: the player reaches this computer by its address, which has no name to send (QEMU, Android)
 const { spawn } = require('child_process')
 const crypto = require('crypto')
 const fs = require('fs')
@@ -23,6 +25,7 @@ const out = path.resolve(outArg)
 const conf = path.join(out, 'conf')
 const HTTP = process.env.HTTP_PORT || '3310'
 const SSL = process.env.SSL_PORT || '3453'
+const PROXY = process.env.PROXY_PORT || String(+SSL + 100)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const write = (f, o) => { fs.mkdirSync(path.dirname(path.join(conf, f)), { recursive: true }); fs.writeFileSync(path.join(conf, f), JSON.stringify(o, null, 2), { mode: 0o600 }) }
 let server, player
@@ -185,6 +188,29 @@ async function main () {
   startPlayer(`ws://localhost:${HTTP}`)
   await saw('SSL is on, use wss://')
   await quit()
+
+  if (process.env.BY_ADDRESS === '1') return
+  step('a proxy that must be told its name')
+  const pem = f => fs.readFileSync(path.join(conf, f))
+  const names = []
+  const proxy = tls.createServer({ key: pem('ssl-key.pem'), cert: pem('ssl-cert.pem') }, s => {
+    names.push(s.servername)
+    s.on('error', () => {})
+    if (!s.servername) return s.destroy()
+    const t = tls.connect({ host: '127.0.0.1', port: SSL, rejectUnauthorized: false })
+    t.on('error', () => s.destroy())
+    s.on('close', () => t.destroy())
+    s.pipe(t).pipe(s)
+  })
+  await new Promise(resolve => proxy.listen(PROXY, resolve))
+  try {
+    fs.rmSync(path.join(out, 'data'), { recursive: true })   // no token: the access request is an https request
+    startPlayer(`wss://localhost:${PROXY}`)
+    await approve()
+    await saw('new layout: ')
+    check(names.length > 2 && names.every(n => n && n === names[0]), 'its name in every connection: ' + names)
+    await quit()
+  } finally { proxy.close() }
 }
 
 main().then(() => { console.log('TLS test passed'); return 0 }, e => { console.error('FAIL: ' + e.message); console.error(log.slice(-40).join('\n')); return 1 })

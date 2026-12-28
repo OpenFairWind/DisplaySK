@@ -28,11 +28,16 @@ A portrait or landscape, touch-enabled mast display that works like a smart disp
 
 [**preview.mp4**](docs/preview.mp4): every widget and the main features in 90 seconds, no sound. It is the boards' firmware on an emulated ESP32-P4, with simulated boat data; a real board draws at its own speed. How it is made: [docs/reproducibility.md](docs/reproducibility.md#the-preview-film).
 
-## Not released yet
+## What's new in v0.6.3
 
+[Download v0.6.3](https://github.com/OpenFairWind/DisplaySK/releases/tag/v0.6.3): boat drawings from a picture, in the editor, and two fixes.
+
+* **Fixed**: a board or a player could not connect through a reverse proxy that picks its certificate by name, such as Caddy. How to set up nginx or Caddy: [docs/tls.md](docs/tls.md#behind-a-reverse-proxy).
+* **Fixed** on a Raspberry Pi with a protected card: a file that could not be read for a moment stopped `displaysk-protect-sd update` before the new player was on the card. It tries again now.
 * **Import a boat drawing** in the editor: a side or top view from a picture, such as the drawings on Drawing Database, The-Blueprints or SailboatData, becomes a drawing you can edit and light up. See [Boat drawings](#import-a-drawing-from-a-picture).
 * **The demo's X-362 Sport has its real shape**: open transom, bulb keel, fractional rig, coachroof and bulkheads where they are on the boat ([what is measured and what is not](demo/README.md#how-true-to-the-boat-it-is)).
-* Only the editor plugin changes; displays with firmware or player 0.6.0 or later show the new drawings.
+* Versions: firmware, players and `displaysk-editor` 0.6.3; the remote is still 0.2.0. Displays with firmware or player 0.6.0 or later show the imported drawings. From v0.4.4 or later, flashing the app alone is enough.
+* Tested on computers and with the firmware in QEMU, not yet on a board or a Raspberry Pi.
 
 ## What's new in v0.6.2
 

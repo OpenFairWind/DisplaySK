@@ -42,7 +42,7 @@ static const char *TAG = "sk";
 #endif
 
 #define RX_MAX        (96 * 1024)
-#define FW_VERSION    "0.6.2"
+#define FW_VERSION    "0.6.3"
 #define ANNOUNCE_MS   60000
 #define EVQ_LEN       16
 
@@ -651,7 +651,7 @@ static int sk_http(const char *path, const char *body, char *resp, size_t rn, si
     esp_http_client_config_t cfg = { .url = url, .timeout_ms = 5000, .disable_auto_redirect = true };
     if (s_tls) {
         cfg.crt_bundle_attach = sk_tls_attach;
-        cfg.skip_cert_common_name_check = true;
+        cfg.skip_cert_common_name_check = !sk_url_is_name(s_host);   /* see start_ws() */
     }
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return 0;
@@ -692,7 +692,7 @@ static uint8_t *splash_fetch(const splash_cfg_t *w)
     esp_http_client_config_t cfg = { .url = url, .timeout_ms = 20000, .disable_auto_redirect = true };
     if (tls) {
         cfg.crt_bundle_attach = sk_tls_attach;
-        cfg.skip_cert_common_name_check = true;
+        cfg.skip_cert_common_name_check = !sk_url_is_name(host);
     }
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return NULL;
@@ -976,8 +976,7 @@ static void client_task(void *arg)
                 s_auth = SK_AUTH_UNKNOWN;
             }
             resolve_uri();
-            esp_websocket_client_set_uri(s_ws, s_uri);
-            esp_websocket_client_start(s_ws);
+            restart_ws();
             down_since = 0;
             if (s_auth == SK_AUTH_UNKNOWN) next_access = 1;
         }
@@ -1005,8 +1004,7 @@ static void client_task(void *arg)
             if (now_ms() - down_since > 60000) {
                 esp_websocket_client_stop(s_ws);
                 resolve_uri();
-                esp_websocket_client_set_uri(s_ws, s_uri);
-                esp_websocket_client_start(s_ws);
+                restart_ws();
                 down_since = 0;
             }
         } else {
@@ -1187,7 +1185,10 @@ static void start_ws(void)
         .enable_close_reconnect = true,
         /* used for wss:// only; set always, as set_uri may change the scheme */
         .crt_bundle_attach = sk_tls_attach,
-        .skip_cert_common_name_check = true,
+        /* false also sends the server its name (SNI): a proxy with several names (Caddy) refuses a
+           connection without it. sk_tls.c ignores what the check says of the name. Not for an
+           address. Fixed for the life of the client: another server needs a new one, restart_ws() */
+        .skip_cert_common_name_check = !sk_url_is_name(s_host),
     };
     ESP_LOGI(TAG, "Signal K at %s", s_uri);
     s_ws = esp_websocket_client_init(&cfg);

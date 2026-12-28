@@ -1,5 +1,5 @@
 // A pretend boat for the drawn widgets: gives a display the example with all of them
-// (examples/instruments.mdl) on a test Signal K server (security off), and sends the
+// (examples/instruments.mdl) on a test Signal K server (security on: SK_TOKEN of an admin), and sends the
 // values it shows once a second. It is also the charger: when the display's CHARGER
 // select sends an event, the mode changes. For the players and the real boards.
 //
@@ -13,11 +13,12 @@ const path = require('path')
 const WebSocket = require(process.env.WS_MODULE || 'ws')
 const port = process.env.SK_PORT || 3300
 const id = process.argv[2] || 'mast'
+const auth = process.env.SK_TOKEN ? { Authorization: 'Bearer ' + process.env.SK_TOKEN } : {}
 const mdl = fs.readFileSync(process.argv[3] || path.join(__dirname, '..', 'examples', 'instruments.mdl'), 'utf8')
 
 function api (method, url, body) {
   return new Promise((resolve, reject) => {
-    const r = http.request({ host: 'localhost', port, method, path: '/plugins/displaysk-editor/api' + url, headers: { 'Content-Type': 'application/json' } }, res => {
+    const r = http.request({ host: 'localhost', port, method, path: '/plugins/displaysk-editor/api' + url, headers: { 'Content-Type': 'application/json', ...auth } }, res => {
       let s = ''
       res.on('data', c => { s += c })
       res.on('end', () => res.statusCode < 300 ? resolve(JSON.parse(s || '{}')) : reject(new Error(`HTTP ${res.statusCode} ${s}`)))
@@ -69,7 +70,7 @@ async function main () {
   await api('PUT', '/config', { nightMode: 'day', layouts, displays })
   console.log(`layout "instruments" given to ${id}`)
   await new Promise(resolve => setTimeout(resolve, 1500))          // the plugin restarts
-  const ws = new WebSocket(`ws://localhost:${port}/signalk/v1/stream?subscribe=none`)
+  const ws = new WebSocket(`ws://localhost:${port}/signalk/v1/stream?subscribe=none`, { headers: auth })
   const send = () => ws.send(JSON.stringify({ context: 'vessels.self', updates: [{ source: { label: 'boat' }, timestamp: new Date().toISOString(), values: Object.entries(values()).map(([path, value]) => ({ path, value })) }] }))
   ws.on('open', () => {
     ws.send(JSON.stringify({ context: 'vessels.self', subscribe: [{ path: `displays.${id}.event`, policy: 'instant' }, { path: `displays.${id}.page`, policy: 'instant' }] }))

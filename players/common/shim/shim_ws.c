@@ -41,6 +41,7 @@ struct shim_ws {
     plat_mutex_t sock_m;         /* conn + connected */
     shim_conn_t *conn;           /* NULL: none */
     shim_attach_t attach;        /* the certificate check, for wss:// */
+    bool no_name;                /* skip_cert_common_name_check */
     volatile bool connected;
     bool close_reconnect;
 };
@@ -63,6 +64,7 @@ esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_clie
     w->ping_s = cfg->ping_interval_sec > 0 ? cfg->ping_interval_sec : 10;
     w->pong_s = cfg->pingpong_timeout_sec > 0 ? cfg->pingpong_timeout_sec : 120;
     w->attach = cfg->crt_bundle_attach;
+    w->no_name = cfg->skip_cert_common_name_check;
     w->close_reconnect = cfg->enable_close_reconnect;
     return w;
 }
@@ -243,7 +245,7 @@ static void session(struct shim_ws *w, const char *host, int port, bool tls, con
     plat_mutex_unlock(&w->sock_m);
     if (w->stop_req) conn_shutdown(s);
 
-    if (tls && !conn_start_tls(s, w->attach, w->net_ms, &w->stop_req)) {
+    if (tls && !conn_start_tls(s, w->attach, w->no_name ? NULL : host, w->net_ms, &w->stop_req)) {
         fail(w, WEBSOCKET_ERROR_TYPE_TCP_TRANSPORT);
         goto out;
     }

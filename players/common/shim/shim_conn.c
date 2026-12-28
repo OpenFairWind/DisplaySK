@@ -88,7 +88,7 @@ static void tls_free(tls_t *t)
     free(t);
 }
 
-bool conn_start_tls(shim_conn_t *c, shim_attach_t attach, int timeout_ms, const volatile bool *stop)
+bool conn_start_tls(shim_conn_t *c, shim_attach_t attach, const char *name, int timeout_ms, const volatile bool *stop)
 {
     tls_t *t = calloc(1, sizeof *t);
     if (!t) return false;
@@ -104,7 +104,7 @@ bool conn_start_tls(shim_conn_t *c, shim_attach_t attach, int timeout_ms, const 
         if (attach) attach(&t->conf);
         r = mbedtls_ssl_setup(&t->ssl, &t->conf);
     }
-    if (!r) r = mbedtls_ssl_set_hostname(&t->ssl, NULL);   /* no name check: as skip_cert_common_name_check */
+    if (!r) r = mbedtls_ssl_set_hostname(&t->ssl, name);
     if (!r) {
         mbedtls_ssl_set_bio(&t->ssl, c, bio_send, bio_recv, NULL);
         int64_t end = plat_mono_us() + (int64_t)timeout_ms * 1000;

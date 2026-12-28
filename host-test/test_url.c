@@ -74,6 +74,9 @@ int main(void)
     memset(longh, 'a', 99); longh[99] = 0;
     assert(P(longh) == SKU_TOO_LONG);
 
+    assert(sk_url_is_name("signalk.local") && sk_url_is_name("pi") && sk_url_is_name("10-0") && sk_url_is_name("1a.2"));
+    assert(!sk_url_is_name("192.168.1.113") && !sk_url_is_name(""));
+
     for (int e = SKU_OK; e <= SKU_TOO_LONG; e++) assert(sk_url_error_text((sku_err_t)e));
 
     /* display id */

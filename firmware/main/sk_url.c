@@ -77,6 +77,8 @@ sku_err_t sk_url_parse(const char *in, char *host, size_t hn, int *port, bool *t
     return SKU_OK;
 }
 
+bool sk_url_is_name(const char *host) { return host[strspn(host, "0123456789.")] != 0; }
+
 void sk_url_format(char *out, size_t n, const char *host, int port, bool tls)
 {
     snprintf(out, n, "%s%s:%d", tls ? "wss://" : "", host, port);
